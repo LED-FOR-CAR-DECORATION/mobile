@@ -17,7 +17,6 @@ import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.model.scrollFrames
 import com.carled.app.domain.repository.CharacterRepository
 import com.carled.app.domain.usecase.ble.BleUseCases
-import com.carled.app.presentation.screens.upload.DitherMode
 import com.carled.app.presentation.screens.upload.FitMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -59,7 +58,6 @@ sealed class QuickProjectionStatus {
 data class LibraryProjectionEditorState(
     val isPreparing: Boolean = false,
     val fitMode: FitMode = FitMode.CONTAIN,
-    val ditherMode: DitherMode = DitherMode.NONE,
     val brightnessPercent: Int = 100,
     val contrastPercent: Int = 100,
     val frameCount: Int = 0,
@@ -114,7 +112,6 @@ internal class ContentLibraryViewModel(
             it.copy(
                 isPreparing = true,
                 fitMode = FitMode.CONTAIN,
-                ditherMode = DitherMode.NONE,
                 brightnessPercent = 100,
                 contrastPercent = 100,
                 frameCount = 0,
@@ -176,7 +173,6 @@ internal class ContentLibraryViewModel(
             it.copy(
                 isPreparing = true,
                 fitMode = FitMode.CONTAIN,
-                ditherMode = DitherMode.NONE,
                 brightnessPercent = 100,
                 contrastPercent = 100,
                 frameCount = 0,
@@ -219,13 +215,12 @@ internal class ContentLibraryViewModel(
 
     fun setFitMode(mode: FitMode) {
         if (_editorState.value.status.isBusy) return
-        _editorState.update { it.copy(fitMode = mode) }
-        rasterizeCurrentFrames()
-    }
-
-    fun setDitherMode(mode: DitherMode) {
-        if (_editorState.value.status.isBusy) return
-        _editorState.update { it.copy(ditherMode = mode) }
+        _editorState.update {
+            it.copy(
+                fitMode = mode,
+                status = if (it.status is QuickProjectionStatus.Success) QuickProjectionStatus.Idle else it.status
+            )
+        }
         rasterizeCurrentFrames()
     }
 
@@ -254,7 +249,6 @@ internal class ContentLibraryViewModel(
                     FitMode.COVER -> PhotoFit.COVER
                     FitMode.CONTAIN -> PhotoFit.CONTAIN
                 }
-                val dither = options.ditherMode == DitherMode.FLOYD_STEINBERG
 
                 val docs = withContext(Dispatchers.Default) {
                     frames.map { frame ->
@@ -266,7 +260,7 @@ internal class ContentLibraryViewModel(
                             fit,
                             options.brightnessPercent,
                             options.contrastPercent,
-                            dither
+                            dither = false
                         )
                     }
                 }

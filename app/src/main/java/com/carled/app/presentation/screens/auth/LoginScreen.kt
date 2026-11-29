@@ -1,8 +1,10 @@
 package com.carled.app.presentation.screens.auth
 
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,7 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,6 +20,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.GetCredentialResponse
+import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.carled.app.R
 import com.carled.app.core.di.ServiceLocator
 import com.carled.app.presentation.components.HardButton
@@ -48,15 +51,13 @@ import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.ErrorRed
 import com.carled.app.presentation.theme.GreenDark
 import com.carled.app.presentation.theme.Ink
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-private val SocialProviders = listOf("Google", "Apple", "Facebook", "Guest")
+private val SocialProviders = listOf("Google")
 
 @SuppressLint("LocalContextGetResourceValueCall")
 @Composable
@@ -64,10 +65,6 @@ fun LoginScreen(
     viewModel: LoginViewModel,
     onLoginSuccess: () -> Unit,
     modifier: Modifier = Modifier,
-    // Default-constructed from ServiceLocator so "forgot password" works without
-    // any nav-graph wiring. Swap this for your own factory/DI if you have one —
-    // remember{} here won't survive process death, only config changes within
-    // this composition.
     forgotPasswordViewModel: ForgotPasswordViewModel = remember {
         ForgotPasswordViewModel(
             forgotPasswordUseCase = ServiceLocator.forgotPasswordUseCase,
@@ -105,18 +102,23 @@ fun LoginScreen(
                     scope = signInScope,
                     context = context,
                     webClientId = context.getString(R.string.default_web_client_id),
-                    onTokenReceived = { idToken ->
-                        viewModel.loginWithGoogle(idToken, onSuccess = onLoginSuccess)
+                    onTokenReceived = { idToken, email ->
+                        viewModel.loginWithGoogle(idToken, email, onSuccess = onLoginSuccess)
                     },
                     onError = { errorMessage ->
-                        android.widget.Toast.makeText(context, "Sign-In Error: $errorMessage", android.widget.Toast.LENGTH_LONG).show()
+                        android.widget.Toast.makeText(
+                            context,
+                            "Lỗi đăng nhập: $errorMessage",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
                     }
                 )
-            } else {
-                viewModel.loginWithSocial(provider, onSuccess = onLoginSuccess)
             }
         },
-        onClose = { focusManager.clearFocus() },
+        onClose = {
+            focusManager.clearFocus()
+            context.findActivity()?.finish()
+        },
         onAuthCodeChange = viewModel::onAuthCodeChange,
         onResendCode = viewModel::resendVerificationCode,
         onVerifySubmit = viewModel::submitVerifyEmail,
@@ -161,7 +163,7 @@ private fun LoginScreenContent(
 
     AuthScaffold(
         heroTitle = "",
-        windowTitle = if (state.isRegisterMode) "Sign up for an account" else "Login",
+        windowTitle = if (state.isRegisterMode) "Đăng ký tài khoản" else "Đăng nhập",
         modifier = modifier,
         onClose = onClose,
         hero = { LoginHero() },
@@ -176,7 +178,7 @@ private fun LoginScreenContent(
         HardTextField(
             value = state.email,
             onValueChange = onEmailChange,
-            label = "Email/Phone",
+            label = "Email:",
             enabled = !state.isLoading,
             keyboardType = KeyboardType.Email,
             onImeAction = moveFocusDown,
@@ -187,7 +189,7 @@ private fun LoginScreenContent(
         HardTextField(
             value = state.password,
             onValueChange = onPasswordChange,
-            label = "Password",
+            label = "Mật khẩu:",
             enabled = !state.isLoading,
             isPassword = true,
             imeAction = if (passwordIsLastField) ImeAction.Done else ImeAction.Next,
@@ -200,7 +202,7 @@ private fun LoginScreenContent(
             HardTextField(
                 value = state.confirmPassword,
                 onValueChange = onConfirmPasswordChange,
-                label = "Confirm password",
+                label = "Xác nhận mật khẩu:",
                 enabled = !state.isLoading,
                 isPassword = true,
                 imeAction = ImeAction.Done,
@@ -213,13 +215,13 @@ private fun LoginScreenContent(
                 HardCheckbox(
                     checked = state.rememberMe,
                     onCheckedChange = onRememberMeChange,
-                    label = "Remember me",
+                    label = "Lưu thông tin đăng nhập",
                     enabled = !state.isLoading
                 )
                 HardCheckbox(
                     checked = state.acceptTerms,
                     onCheckedChange = onAcceptTermsChange,
-                    label = "I have read and accept Term of Service",
+                    label = "Chấp nhận điều khoản sử dụng",
                     enabled = !state.isLoading
                 )
             }
@@ -232,12 +234,13 @@ private fun LoginScreenContent(
                 HardCheckbox(
                     checked = state.rememberMe,
                     onCheckedChange = onRememberMeChange,
-                    label = "Remember me",
+                    label = "Ghi nhớ thông tin đăng nhập",
                     enabled = !state.isLoading
                 )
                 Text(
-                    "Forgot Password?",
-                    color = Ink,
+                    "Quên mật khẩu?",
+                    color = GreenDark,
+                    fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
                     modifier = Modifier.clickable(onClick = onForgotPasswordClick)
                 )
@@ -250,17 +253,25 @@ private fun LoginScreenContent(
         }
 
         HardButton(
-            text = if (state.isRegisterMode) "Sign-up" else "Login",
+            text = if (state.isRegisterMode) "Đăng ký" else "Đăng nhập",
             onClick = onSubmit,
             loading = state.isLoading,
             textColor = Cream,
             shadowOffset = 0.dp,
-            modifier = Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(0.5f).widthIn(max = 160.dp)
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .fillMaxWidth(0.5f)
+                .widthIn(max = 160.dp)
         )
 
         Text(
-            text = if (state.isRegisterMode) "Already have an account? Sign in now!" else "No account? Sign up now!",
-            color = Ink,
+            text = if (state.isRegisterMode) {
+                "Đã có tài khoản? Đăng nhập ngay!"
+            } else {
+                "Không có tài khoản? Đăng ký ngay!"
+            },
+            color = GreenDark,
+            fontWeight = FontWeight.Bold,
             fontSize = 12.sp,
             modifier = Modifier
                 .align(Alignment.CenterHorizontally)
@@ -295,11 +306,17 @@ private fun BoxScope.LoginHero() {
     }
 }
 
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 @Preview(showBackground = true, showSystemUi = true)
 @Composable
 private fun LoginScreenPreview() {
     LoginScreenContent(
-        state = LoginUiState(errorMessage = "Wrong email or password"),
+        state = LoginUiState(errorMessage = "Sai email hoặc mật khẩu"),
         onEmailChange = {}, onPasswordChange = {}, onConfirmPasswordChange = {},
         onRememberMeChange = {}, onAcceptTermsChange = {}, onSubmit = {},
         onForgotPasswordClick = {}, onToggleMode = {}, onSocialClick = {}, onClose = {},
@@ -337,9 +354,9 @@ private fun VerifyDialogPreview() {
 
 private fun handleGoogleSignIn(
     scope: CoroutineScope,
-    context: android.content.Context,
+    context: Context,
     webClientId: String,
-    onTokenReceived: (String) -> Unit,
+    onTokenReceived: (idToken: String, email: String) -> Unit,
     onError: (String) -> Unit
 ) {
     val credentialManager = CredentialManager.create(context)
@@ -362,17 +379,30 @@ private fun handleGoogleSignIn(
                 credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
             ) {
                 val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
-                val idToken = googleIdTokenCredential.idToken
-                onTokenReceived(idToken)
+                // .id is the Google account's email. We need it (not just the idToken) so
+                // that if the backend reports this account as unverified, the resulting
+                // AuthCodeDialog knows which address to show/resend the code to — the
+                // login form's email field is typically blank during a Google sign-in.
+                onTokenReceived(googleIdTokenCredential.idToken, googleIdTokenCredential.id)
             } else {
                 onError("Unexpected credential type received.")
             }
         } catch (_: GetCredentialCancellationException) {
+            // The system picker closed without returning a credential (user backed out,
+            // dismissed it, or found no eligible account). This used to exit silently
+            // with no log and no toast, which is indistinguishable from "the button did
+            // nothing" when watching logcat.
+            android.util.Log.w("GoogleSignIn", "Credential Manager returned no credential (cancelled or no account)")
             return@launch
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            onError(e.localizedMessage ?: "Google Sign-In failed")
+            // Any other failure (bad webClientId / audience mismatch, network error,
+            // GoogleIdTokenCredential parsing failure, etc). Logged with the full
+            // exception so the real cause shows up in logcat instead of only as a
+            // brief toast that's easy to miss.
+            android.util.Log.e("GoogleSignIn", "Google sign-in failed", e)
+            onError(e.localizedMessage ?: "Đăng nhập google thất bại.")
         }
     }
 }

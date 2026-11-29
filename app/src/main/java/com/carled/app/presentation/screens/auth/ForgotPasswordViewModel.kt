@@ -1,5 +1,6 @@
 package com.carled.app.presentation.screens.auth
 
+import android.util.Patterns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.carled.app.core.common.Resource
@@ -11,12 +12,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/**
- * Logged-out password reset. Same OTP pair as the account-security
- * ChangePasswordViewModel (forgot-password -> reset-password) — the account
- * isn't known yet here, so email is part of the form instead of being
- * supplied by the caller.
- */
 class ForgotPasswordViewModel(
     private val forgotPasswordUseCase: ForgotPasswordUseCase,
     private val resetPasswordUseCase: ResetPasswordUseCase
@@ -34,19 +29,20 @@ class ForgotPasswordViewModel(
     fun onConfirmPasswordChange(value: String) =
         _uiState.update { it.copy(confirmPassword = value, errorMessage = null) }
 
-    /** Clears the form — call when the sheet is reopened after a previous attempt. */
     fun reset() {
         _uiState.value = ForgotPasswordUiState()
     }
 
-    // Step 1: validate locally (so we don't burn an OTP request on an obviously
-    // bad password), then request the OTP.
     fun submit() {
         val state = _uiState.value
         val email = state.email.trim()
 
         if (email.isBlank()) {
             _uiState.update { it.copy(errorMessage = "Vui lòng nhập email") }
+            return
+        }
+        if (!Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+            _uiState.update { it.copy(errorMessage = "Định dạng email không hợp lệ") }
             return
         }
         if (state.newPassword != state.confirmPassword) {
@@ -63,7 +59,12 @@ class ForgotPasswordViewModel(
 
             when (val result = forgotPasswordUseCase(email)) {
                 is Resource.Success -> _uiState.update {
-                    it.copy(isLoading = false, showVerifyDialog = true, verificationCode = "", verifyError = null)
+                    it.copy(
+                        isLoading = false,
+                        showVerifyDialog = true,
+                        verificationCode = "",
+                        verifyError = null
+                    )
                 }
                 is Resource.Error -> _uiState.update {
                     it.copy(isLoading = false, errorMessage = result.message)
@@ -78,8 +79,12 @@ class ForgotPasswordViewModel(
             _uiState.update { it.copy(isVerifying = true, verifyError = null) }
 
             when (val result = forgotPasswordUseCase(_uiState.value.email.trim())) {
-                is Resource.Success -> _uiState.update { it.copy(isVerifying = false, verifyError = null) }
-                is Resource.Error -> _uiState.update { it.copy(isVerifying = false, verifyError = result.message) }
+                is Resource.Success -> _uiState.update {
+                    it.copy(isVerifying = false, verifyError = null)
+                }
+                is Resource.Error -> _uiState.update {
+                    it.copy(isVerifying = false, verifyError = result.message)
+                }
                 is Resource.Loading -> _uiState.update { it.copy(isVerifying = true) }
             }
         }
@@ -88,7 +93,6 @@ class ForgotPasswordViewModel(
     fun onVerificationCodeChange(code: String) =
         _uiState.update { it.copy(verificationCode = code, verifyError = null) }
 
-    // Step 2: confirming the OTP is what actually resets the password server-side.
     fun confirmReset(onSuccess: (email: String) -> Unit) {
         val state = _uiState.value
         val email = state.email.trim()
@@ -98,7 +102,7 @@ class ForgotPasswordViewModel(
 
             when (val result = resetPasswordUseCase(
                 email = email,
-                otp = state.verificationCode,
+                otp = state.verificationCode.trim(),
                 newPassword = state.newPassword,
                 confirmPassword = state.confirmPassword
             )) {
@@ -114,7 +118,6 @@ class ForgotPasswordViewModel(
         }
     }
 
-    /** Closing without verifying leaves the old password in place. */
     fun dismissVerifyDialog() = _uiState.update {
         it.copy(showVerifyDialog = false, verificationCode = "", verifyError = null)
     }

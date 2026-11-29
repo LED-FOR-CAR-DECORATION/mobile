@@ -239,15 +239,18 @@ fun SocialLoginBar(
 ) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val wide = maxWidth >= 360.dp
-        Row(Modifier.fillMaxWidth()) {
-            LoginWithLabel(Modifier.padding(end = 20.dp))
+
+        Box(Modifier.fillMaxWidth()) {
+            LoginWithLabel(Modifier.align(Alignment.CenterStart))
+
             Box(
-                Modifier.weight(1f).padding(top = 10.dp),
-                contentAlignment = Alignment.Center
+                Modifier
+                    .align(Alignment.Center)
+                    .padding(top = 10.dp)
             ) {
                 SocialButtons(
                     providers = providers,
-                    size = if (wide) 32.dp else 30.dp,
+                    size = if (wide) 40.dp else 38.dp,
                     spacing = if (wide) 14.dp else 10.dp,
                     enabled = enabled,
                     onProviderClick = onProviderClick
@@ -270,15 +273,24 @@ private fun SocialButtons(
         providers.forEach { name ->
             Box(
                 Modifier
-                    .size(size)
-                    .clip(CircleShape)
-                    .background(FieldGrey)
+                    .height(size)
+                    .hardSurface(
+                        color = Cream,
+                        offset = HardStyle.SmallOffset,
+                        shadowColor = Ink
+                    )
                     .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Login with $name") {
                         onProviderClick(name)
-                    },
+                    }
+                    .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(name.first().toString(), color = Ink, fontSize = 13.sp)
+                Text(
+                    name.uppercase(),
+                    color = Ink,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }
@@ -290,6 +302,7 @@ private fun LoginWithLabel(modifier: Modifier = Modifier) {
         "Login with",
         color = Ink,
         fontSize = 16.sp,
+        fontWeight = FontWeight.Bold,
         modifier = modifier.drawBehind {
             drawRect(
                 color = GreenDark,

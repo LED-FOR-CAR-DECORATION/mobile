@@ -78,8 +78,8 @@ class LoginViewModel(
         }
     }
 
-    fun loginWithGoogle(idToken: String, onSuccess: () -> Unit) {
-        authenticate(onSuccess) {
+    fun loginWithGoogle(idToken: String, email: String, onSuccess: () -> Unit) {
+        authenticate(onSuccess, googleEmail = email) {
             googleAuthUseCase(idToken)
         }
     }
@@ -209,6 +209,7 @@ class LoginViewModel(
     private fun authenticate(
         onSuccess: () -> Unit,
         successMessage: String? = null,
+        googleEmail: String? = null,
         call: suspend () -> Resource<User>
     ) {
         viewModelScope.launch {
@@ -238,7 +239,10 @@ class LoginViewModel(
                             it.copy(
                                 isLoading = false,
                                 showVerifyDialog = true,
-                                verificationEmail = state.email.trim(),
+                                // Google sign-in leaves the login form's email field blank,
+                                // so prefer the account email handed back from Google when
+                                // we have one; only fall back to the typed field otherwise.
+                                verificationEmail = googleEmail ?: state.email.trim(),
                                 verificationCode = "",
                                 verifyError = null,
                                 errorMessage = null

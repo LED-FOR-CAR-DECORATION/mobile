@@ -3,6 +3,7 @@ package com.carled.app.presentation.screens.marquee
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.carled.app.domain.model.LedMode
 import com.carled.app.domain.model.TelemetryEvent
 import com.carled.app.domain.model.MarqueeLayout
 import com.carled.app.domain.model.ServerTextProfilePlanProvider
@@ -30,14 +31,6 @@ import kotlinx.coroutines.flow.first
 data class TextProfilesState(val entries: List<TextProfile> = emptyList(), val plan: TextProfilePlan = TextProfilePlan.BASIC,
                              val selectedId: String? = null, val busy: Boolean = false, val loaded: Boolean = false, val error: String? = null)
 
-/**
- * [planProvider] is optional and defaults to null so existing call sites that
- * construct MarqueeViewModel without it keep compiling — pass
- * ServiceLocator.textProfilePlanProvider in from wherever this ViewModel is
- * built (e.g. its factory / Composable) to have the profile-slot limit driven
- * by the customer's real subscription entitlement instead of staying pinned
- * to TextProfilePlan.BASIC.
- */
 class MarqueeViewModel(
     private val bleUseCases: BleUseCases,
     private val profileStore: TextProfileRepository? = null,
@@ -56,14 +49,6 @@ class MarqueeViewModel(
         refreshPlan()
     }
 
-    /**
-     * Re-fetches the subscription entitlement and pushes the result into
-     * [profiles] directly. Called from init AND from AppNavigation whenever this
-     * ViewModel is (re)attached after a login — a same-account re-login reuses
-     * this instance, so init{} alone would never run again. The plan is set
-     * directly instead of via reloadProfiles(), which returns early while busy
-     * and could silently drop the refreshed value.
-     */
     fun refreshPlan() {
         val provider = planProvider ?: return
         viewModelScope.launch {
@@ -140,12 +125,10 @@ class MarqueeViewModel(
         _uiState.update { it.copy(speed = speed.coerceIn(1, 100)) }
     }
 
-    /** Letter scale, freely typable in the editor (1..4 — see MarqueeLayout.SCALE_RANGE). */
     fun updateSize(size: Int) {
         _uiState.update { it.copy(size = size.coerceIn(MarqueeLayout.SCALE_RANGE.first, MarqueeLayout.SCALE_RANGE.last)) }
     }
 
-    /** Nhấp nháy (blink) speed, independent of the scroll speed slider. */
     fun updateBlinkSpeed(speed: Int) {
         _uiState.update { it.copy(blinkSpeed = speed.coerceIn(1, 100)) }
     }
@@ -167,14 +150,29 @@ class MarqueeViewModel(
     }
 
     fun stopMarquee() {
+        if (_uiState.value.isSending) return
+        if (bleUseCases.getConnectionState().value !is ConnectionState.Connected) {
+            _uiState.update { it.copy(feedbackMessage = "Kết nối LED trước khi dừng chạy chữ.") }
+            return
+        }
+        _uiState.update { it.copy(isSending = true, feedbackMessage = null) }
         viewModelScope.launch {
-            // Chuyển về Mode 1: Static Color
-            bleUseCases.sendModeCommand(com.carled.app.domain.model.LedMode.STATIC_COLOR, 50)
-            _uiState.update {
-                it.copy(
-                    lastEventText = null,
-                    feedbackMessage = "Đã dừng chạy chữ (chuyển về Màu tĩnh)"
-                )
+            try {
+                bleUseCases.sendModeCommand(LedMode.STATIC_COLOR, 50)
+                _uiState.update {
+                    it.copy(
+                        lastEventText = null,
+                        feedbackMessage = "Đã dừng chạy chữ (chuyển về Màu tĩnh)"
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(feedbackMessage = "Không dừng được chạy chữ: ${e.message}")
+                }
+            } finally {
+                _uiState.update { it.copy(isSending = false) }
             }
         }
     }
@@ -250,7 +248,6 @@ class MarqueeViewModel(
     }
 
     companion object {
-        /** Maps the 1..100 "Tốc độ nhấp nháy" slider to a firmware frame delay in ms — higher speed, shorter delay. */
         fun blinkDelayMs(speed: Int): Int = (1050 - speed.coerceIn(1, 100) * 9).coerceIn(150, 1000)
 
         fun removeVietnameseTones(str: String): String {

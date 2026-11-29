@@ -2,6 +2,8 @@ package com.carled.app.presentation.screens.auth
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,14 +25,6 @@ import com.carled.app.presentation.components.WindowFrame
 import com.carled.app.presentation.theme.ErrorRed
 import com.carled.app.presentation.theme.Ink
 
-/**
- * Shown as a full-screen overlay Dialog on top of LoginScreen, the same way
- * AuthCodeDialog overlays on top of it during registration — no nav-graph
- * entry required. The server has no "forgot password" verb beyond the OTP
- * pair (forgot-password -> reset-password), so this collects the new
- * password up front and only commits it once [AuthCodeDialog]'s code is
- * confirmed.
- */
 @Composable
 fun ForgotPasswordScreen(
     viewModel: ForgotPasswordViewModel,
@@ -39,15 +33,21 @@ fun ForgotPasswordScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         WindowFrame(
-            title = "Reset password",
+            title = "Đặt lại mật khẩu",
             onClose = onDismiss,
             compact = true,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .imePadding()
         ) {
             Text(
-                "Enter your email to get a reset code, then choose a new password.",
+                "Nhập email để nhận mã xác thực, sau đó chọn mật khẩu mới.",
                 color = Ink,
                 fontSize = 13.sp,
                 modifier = Modifier.fillMaxWidth()
@@ -56,7 +56,7 @@ fun ForgotPasswordScreen(
             HardTextField(
                 value = uiState.email,
                 onValueChange = viewModel::onEmailChange,
-                label = "Email",
+                label = "Email:",
                 enabled = !uiState.isLoading,
                 keyboardType = KeyboardType.Email,
                 leadingIcon = { PersonGlyph() },
@@ -66,7 +66,7 @@ fun ForgotPasswordScreen(
             HardTextField(
                 value = uiState.newPassword,
                 onValueChange = viewModel::onNewPasswordChange,
-                label = "New password",
+                label = "Mật khẩu mới:",
                 enabled = !uiState.isLoading,
                 isPassword = true,
                 imeAction = ImeAction.Next,
@@ -77,7 +77,7 @@ fun ForgotPasswordScreen(
             HardTextField(
                 value = uiState.confirmPassword,
                 onValueChange = viewModel::onConfirmPasswordChange,
-                label = "Confirm new password",
+                label = "Xác nhận mật khẩu mới:",
                 enabled = !uiState.isLoading,
                 isPassword = true,
                 imeAction = ImeAction.Done,
@@ -89,7 +89,7 @@ fun ForgotPasswordScreen(
             uiState.errorMessage?.let { Text(it, color = ErrorRed, fontSize = 13.sp) }
 
             HardButton(
-                text = "Send reset code",
+                text = "Gửi mã xác thực",
                 onClick = viewModel::submit,
                 enabled = uiState.email.isNotBlank() &&
                         uiState.newPassword.isNotBlank() &&
@@ -112,7 +112,7 @@ fun ForgotPasswordScreen(
             onDismiss = viewModel::dismissVerifyDialog,
             loading = uiState.isVerifying,
             error = uiState.verifyError,
-            confirmLabel = "Confirm"
+            confirmLabel = "Xác nhận"
         )
     }
 }

@@ -71,7 +71,7 @@ private fun ChangePasswordScreenContent(
         contentAlignment = Alignment.Center
     ) {
         WindowFrame(
-            title = "Account security",
+            title = "Bảo mật tải khoản",
             onClose = onClose,
             compact = true,
             modifier = Modifier
@@ -79,7 +79,7 @@ private fun ChangePasswordScreenContent(
                 .wrapContentHeight()
         ) {
             Text(
-                "Change your password",
+                "Đổi mật khẩu tài khoản của bạn",
                 color = Ink,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.ExtraBold
@@ -88,7 +88,7 @@ private fun ChangePasswordScreenContent(
             HardTextField(
                 value = state.oldPassword,
                 onValueChange = onOldPasswordChange,
-                label = "Old password",
+                label = "Mật khẩu cũ",
                 enabled = !state.isLoading,
                 isPassword = true,
                 imeAction = ImeAction.Next,
@@ -99,7 +99,7 @@ private fun ChangePasswordScreenContent(
             HardTextField(
                 value = state.newPassword,
                 onValueChange = onNewPasswordChange,
-                label = "New password",
+                label = "Mật khẩu mới",
                 enabled = !state.isLoading,
                 isPassword = true,
                 imeAction = ImeAction.Next,
@@ -110,7 +110,7 @@ private fun ChangePasswordScreenContent(
             HardTextField(
                 value = state.confirmPassword,
                 onValueChange = onConfirmPasswordChange,
-                label = "Confirm new password",
+                label = "Xác nhận mật khẩu mới",
                 enabled = !state.isLoading,
                 isPassword = true,
                 imeAction = ImeAction.Done,
@@ -125,7 +125,7 @@ private fun ChangePasswordScreenContent(
             }
 
             HardButton(
-                text = "Change password",
+                text = "Đổi mật khẩu",
                 onClick = onSubmit,
                 enabled = state.oldPassword.isNotBlank() &&
                         state.newPassword.isNotBlank() &&
@@ -152,7 +152,7 @@ private fun ChangePasswordScreenContent(
             onDismiss = onDismissVerifyDialog,
             loading = state.isVerifying,
             error = state.verifyError,
-            confirmLabel = "Confirm"
+            confirmLabel ="Xác nhận"
         )
     }
 }

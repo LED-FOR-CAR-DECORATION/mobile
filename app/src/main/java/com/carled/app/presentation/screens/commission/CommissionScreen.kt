@@ -33,7 +33,7 @@ private enum class CommissionTab(val label: String) {
 }
 
 @Composable
-internal fun CommissionScreen(user: User, modifier: Modifier = Modifier) {
+internal fun CommissionScreen(user: User, modifier: Modifier = Modifier, back: () -> Unit = {}) {
     val model: CommissionViewModel = viewModel(key = "commission:${user.id}")
     var tab by rememberSaveable(user.id) { mutableStateOf(CommissionTab.CREATE) }
     var selectedId by rememberSaveable(user.id) { mutableStateOf<Long?>(null) }
@@ -53,6 +53,7 @@ internal fun CommissionScreen(user: User, modifier: Modifier = Modifier) {
 
     WindowFrame(
         title = "Commission",
+        onClose = back,
         modifier = modifier.fillMaxSize()
     ) {
         Column(Modifier.fillMaxWidth()) {

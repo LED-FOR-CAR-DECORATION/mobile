@@ -1,12 +1,17 @@
 package com.carled.app.presentation.screens.auth
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,18 +33,26 @@ fun AuthCodeDialog(
     onDismiss: () -> Unit,
     loading: Boolean = false,
     error: String? = null,
-    confirmLabel: String = "Sign up",
+    confirmLabel: String = "Đăng ký",
     loadingLabel: String = "Đang xác thực…"
 ) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         WindowFrame(
-            title = "Authentication",
+            title = "Xác thực tài khoản",
             onClose = onDismiss,
             compact = true,
-            modifier = Modifier.widthIn(max = 420.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 420.dp)
+                .padding(horizontal = 16.dp)
+                .systemBarsPadding()
+                .imePadding(),
             footer = {
                 Text(
-                    "Please check your email for an authentication code .",
+                    "Vui lòng kiểm tra email để lấy mã xác thực.",
                     color = Ink,
                     fontSize = 13.sp,
                     textAlign = TextAlign.Center,
@@ -50,15 +63,16 @@ fun AuthCodeDialog(
             HardTextField(
                 value = code,
                 onValueChange = onCodeChange,
-                label = "Authcode",
+                label = "Mã xác thực:",
                 enabled = !loading,
+                keyboardType = KeyboardType.Number,
                 error = error,
                 leadingIcon = { PersonGlyph() },
                 modifier = Modifier.fillMaxWidth()
             )
 
             Text(
-                "Resend code",
+                "Gửi lại mã",
                 color = GreenDark,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,

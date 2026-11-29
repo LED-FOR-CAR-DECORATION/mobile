@@ -52,7 +52,6 @@ import com.carled.app.domain.model.device.isValidDeviceName
 import com.carled.app.presentation.components.ChevronGlyph
 import com.carled.app.presentation.components.DeviceSection
 import com.carled.app.presentation.components.EmptyRow
-import com.carled.app.presentation.components.HardButton
 import com.carled.app.presentation.components.HardNavBar
 import com.carled.app.presentation.components.HardStyle
 import com.carled.app.presentation.components.MirageBackground
@@ -184,7 +183,11 @@ fun MirageHomeScreen(
         when (tab) {
             HOME_TAB_HOME -> {
                 Box(Modifier.padding(padding).fillMaxSize()) {
-                    WindowFrame(title = "Home", modifier = Modifier.fillMaxSize()) {
+                    WindowFrame(
+                        title = "Home",
+                        onClose = null,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -375,7 +378,7 @@ fun MirageHomeScreen(
             }
             HOME_TAB_LIBRARY -> {
                 Box(Modifier.padding(padding).fillMaxSize()) {
-                    ContentLibraryScreen(user?.id ?: "", openCanvas)
+                    ContentLibraryScreen(user?.id ?: "", openCanvas, back = { setTab(HOME_TAB_HOME) })
                 }
             }
             HOME_TAB_CONTROL -> {
@@ -430,7 +433,7 @@ fun MirageHomeScreen(
                 }
             }
             HOME_TAB_COMMISSION -> {
-                user?.let { CommissionScreen(it, Modifier.padding(padding)) }
+                user?.let { CommissionScreen(it, Modifier.padding(padding), back = { setTab(HOME_TAB_HOME) }) }
             }
         }
     }

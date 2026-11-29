@@ -6,11 +6,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -21,7 +23,6 @@ import com.carled.app.data.local.PixelDraft
 import com.carled.app.data.local.PixelDraftStore
 import com.carled.app.domain.model.CustomerOwnedCharacterResponse
 import com.carled.app.presentation.components.*
-import com.carled.app.presentation.screens.upload.DitherMode
 import com.carled.app.presentation.screens.upload.FitMode
 import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.Green
@@ -48,12 +49,17 @@ private sealed interface PictureDetailItem {
 }
 
 @Composable
-fun ContentLibraryScreen(userId: String, openCanvas: (String?) -> Unit) {
+fun ContentLibraryScreen(
+    userId: String,
+    openCanvas: (String?) -> Unit,
+    back: () -> Unit = {}
+) {
     var tab by remember { mutableStateOf(LibraryTab.GALLERY) }
     val tabLabels = remember { LibraryTab.entries.map { it.label } }
 
     WindowFrame(
         title = "Thư viện nội dung",
+        onClose = back,
         modifier = Modifier.fillMaxSize()
     ) {
         HardTabRow(
@@ -385,27 +391,13 @@ private fun PictureGridContent(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 rowItems.forEach { draft ->
-                                    Column(
-                                        Modifier
-                                            .weight(1f)
-                                            .flatSurface(color = Cream, borderWidth = LibraryCardBorder)
-                                            .clickable {
-                                                selectedItem = PictureDetailItem.LocalDraft(draft)
-                                            }
-                                            .padding(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        PixelPreview(
-                                            draft.document,
-                                            Modifier.fillMaxWidth().aspectRatio(1f)
-                                        )
-                                        Text(
-                                            draft.name,
-                                            color = Ink,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
+                                    LocalDraftCell(
+                                        draft = draft,
+                                        onClick = {
+                                            selectedItem = PictureDetailItem.LocalDraft(draft)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
                                 }
                                 if (rowItems.size == 1) {
                                     Spacer(Modifier.weight(1f))
@@ -437,9 +429,6 @@ private fun PictureGridContent(
             item = item,
             editorState = editorState,
             onFitModeChange = viewModel::setFitMode,
-            onDitherChange = { enabled ->
-                viewModel.setDitherMode(if (enabled) DitherMode.FLOYD_STEINBERG else DitherMode.NONE)
-            },
             onBrightnessChange = viewModel::setBrightness,
             onContrastChange = viewModel::setContrast,
             onDismiss = {
@@ -487,7 +476,6 @@ private fun PictureDetailModal(
     item: PictureDetailItem,
     editorState: LibraryProjectionEditorState,
     onFitModeChange: (FitMode) -> Unit,
-    onDitherChange: (Boolean) -> Unit,
     onBrightnessChange: (Int) -> Unit,
     onContrastChange: (Int) -> Unit,
     onDismiss: () -> Unit,
@@ -501,22 +489,6 @@ private fun PictureDetailModal(
         unselectedColor = Ink,
         disabledSelectedColor = Ink.copy(alpha = 0.4f),
         disabledUnselectedColor = Ink.copy(alpha = 0.4f)
-    )
-    val switchColors = SwitchDefaults.colors(
-        checkedThumbColor = Ink,
-        checkedTrackColor = Green,
-        checkedBorderColor = Ink,
-        uncheckedThumbColor = Ink,
-        uncheckedTrackColor = Cream,
-        uncheckedBorderColor = Ink
-    )
-    val sliderColors = SliderDefaults.colors(
-        thumbColor = Ink,
-        activeTrackColor = Green,
-        inactiveTrackColor = Cream,
-        disabledThumbColor = Ink.copy(alpha = 0.4f),
-        disabledActiveTrackColor = Green.copy(alpha = 0.4f),
-        disabledInactiveTrackColor = Cream
     )
 
     Dialog(
@@ -571,16 +543,18 @@ private fun PictureDetailModal(
                     val c = item.character
                     Text("ID: #${c.characterId}", color = MirageMuted, style = MaterialTheme.typography.bodySmall)
                     Text(
-                        "Frames: ${editorState.frameCount.coerceAtLeast(1)} · Delay: ${editorState.frameDelayMs} ms",
+                        text = "Số khung hình: ${editorState.frameCount.coerceAtLeast(1)} · Delay: ${editorState.frameDelayMs} ms",
                         color = Ink,
+                        fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
                 is PictureDetailItem.LocalDraft -> {
                     val d = item.draft
                     Text(
-                        "Resolution: ${d.document.width}×${d.document.height} · Frames: ${editorState.frameCount.coerceAtLeast(1)}",
+                        text = "Resolution: ${d.document.width}×${d.document.height} · Số khung hình: ${editorState.frameCount.coerceAtLeast(1)} · Delay: ${editorState.frameDelayMs} ms",
                         color = Ink,
+                        fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -600,20 +574,6 @@ private fun PictureDetailModal(
                     )
                     Text(mode.displayName, color = Ink)
                 }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Dithering · Floyd–Steinberg", color = Ink)
-                Switch(
-                    checked = editorState.ditherMode != DitherMode.NONE,
-                    onCheckedChange = onDitherChange,
-                    enabled = !busy,
-                    colors = switchColors
-                )
             }
 
             Text("Độ sáng ảnh · ${editorState.brightnessPercent}%", color = Ink)
@@ -666,6 +626,82 @@ private fun QuickProjectionStatusRow(status: QuickProjectionStatus) {
 }
 
 @Composable
+private fun TruncatableTitle(
+    title: String,
+    modifier: Modifier = Modifier
+) {
+    var expanded by rememberSaveable(title) { mutableStateOf(false) }
+    var hasOverflow by remember(title, expanded) { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = title,
+            color = Ink,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            maxLines = if (expanded) Int.MAX_VALUE else 2,
+            overflow = if (expanded) TextOverflow.Clip else TextOverflow.Ellipsis,
+            onTextLayout = { result ->
+                if (!expanded) {
+                    hasOverflow = result.hasVisualOverflow
+                }
+            }
+        )
+        if (!expanded && hasOverflow) {
+            Text(
+                text = "Xem thêm",
+                color = Green,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable(
+                    role = Role.Button,
+                    onClickLabel = "Xem thêm tiêu đề"
+                ) {
+                    expanded = true
+                }
+            )
+        } else if (expanded) {
+            Text(
+                text = "Rút gọn",
+                color = Green,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable(
+                    role = Role.Button,
+                    onClickLabel = "Rút gọn tiêu đề"
+                ) {
+                    expanded = false
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun LocalDraftCell(
+    draft: PixelDraft,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier
+            .flatSurface(color = Cream, borderWidth = LibraryCardBorder)
+            .clickable(onClick = onClick)
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        PixelPreview(
+            draft.document,
+            Modifier.fillMaxWidth().aspectRatio(1f)
+        )
+        TruncatableTitle(title = draft.name)
+    }
+}
+
+@Composable
 private fun OwnedCharacterCell(
     character: CustomerOwnedCharacterResponse,
     modifier: Modifier = Modifier,
@@ -679,12 +715,7 @@ private fun OwnedCharacterCell(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         RemoteThumbnail(character.previewGifUrl, character.characterName, Modifier.fillMaxWidth().aspectRatio(1f))
-        Text(
-            character.characterName,
-            color = Ink,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold
-        )
+        TruncatableTitle(title = character.characterName)
         Text("${character.frameCount} khung hình", color = MirageMuted, style = MaterialTheme.typography.labelSmall)
     }
 }

@@ -2,6 +2,7 @@ package com.carled.app.presentation.screens.marquee
 
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -13,14 +14,18 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.carled.app.R
 import com.carled.app.domain.model.RgbColor
 import com.carled.app.domain.model.TextProfile
 import com.carled.app.presentation.components.*
@@ -28,6 +33,9 @@ import com.carled.app.presentation.screens.canvas.ColorEditor
 import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.GreenLight
 import com.carled.app.presentation.theme.Ink
+import kotlin.math.ceil
+
+private const val ProfilePageSize = 3
 
 internal data class CanvasSizeOption(val width: Int, val height: Int, val label: String)
 
@@ -38,8 +46,6 @@ internal fun MarqueeMenuSheet(
     canSend: Boolean,
     connected: Boolean,
     enabled: Boolean,
-    menuAnchor: MenuAnchor,
-    onToggleMenuAnchor: () -> Unit,
     onOpenDeviceInfo: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
@@ -70,13 +76,6 @@ internal fun MarqueeMenuSheet(
                 enabled = enabled,
                 shadowOffset = 3.dp,
                 modifier = Modifier.fillMaxWidth().height(48.dp).testTag("connectLedButton")
-            )
-            HardButton(
-                text = if (menuAnchor == MenuAnchor.TOP) "Chuyển menu xuống dưới" else "Chuyển menu lên trên",
-                onClick = { onToggleMenuAnchor(); onDismiss() },
-                filled = false,
-                shadowOffset = 3.dp,
-                modifier = Modifier.fillMaxWidth().height(48.dp)
             )
             HardButton(
                 text = if (isSending) "Đang gửi…" else "Hiển thị trên LED",
@@ -213,14 +212,15 @@ internal fun MarqueeColorWheelDialog(
             title = "Màu sắc & bảng màu",
             onClose = onDismiss,
             modifier = Modifier
-                .padding(20.dp)
-                .widthIn(max = 420.dp)
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 540.dp)
+                .padding(12.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Cream)
-                    .heightIn(max = 520.dp)
+                    .heightIn(max = 700.dp)
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -258,7 +258,7 @@ internal fun MarqueeColorWheelDialog(
                         onDismiss()
                     },
                     shadowOffset = 3.dp,
-                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
                 )
             }
         }
@@ -269,12 +269,16 @@ internal fun MarqueeColorWheelDialog(
 internal fun MarqueeProfileDialogs(
     profiles: TextProfilesState,
     editable: Boolean,
+    canUpdateNow: Boolean,
+    canCreateNow: Boolean,
     choosing: Boolean,
     saving: Boolean,
     updating: Boolean,
     dialogNameInput: String,
     deleting: TextProfile?,
     upgrade: Boolean,
+    onUpdateProfile: () -> Unit,
+    onCreateProfile: () -> Unit,
     onDialogNameChange: (String) -> Unit,
     onDismissChoosing: () -> Unit,
     onSelectProfile: (TextProfile) -> Unit,
@@ -286,101 +290,305 @@ internal fun MarqueeProfileDialogs(
     onDismissUpgrade: () -> Unit
 ) {
     if (choosing) {
-        AlertDialog(
+        var page by remember(choosing, profiles.entries.size) { mutableIntStateOf(0) }
+        val totalPages =
+            ceil(profiles.entries.size.toFloat() / ProfilePageSize).toInt().coerceAtLeast(1)
+        val safePage = page.coerceIn(0, totalPages - 1)
+        val pageItems = remember(profiles.entries, safePage) {
+            profiles.entries.drop(safePage * ProfilePageSize).take(ProfilePageSize)
+        }
+
+        Dialog(
             onDismissRequest = { if (!profiles.busy) onDismissChoosing() },
-            title = { Text("Profile đã lưu", color = Ink, fontWeight = FontWeight.Bold) },
-            text = {
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            WindowFrame(
+                title = "Profile đã lưu (${profiles.entries.size}/${profiles.plan.limit})",
+                onClose = { if (!profiles.busy) onDismissChoosing() },
+                modifier = Modifier
+                    .fillMaxWidth(0.95f)
+                    .widthIn(max = 580.dp)
+                    .padding(10.dp)
+            ) {
                 Column(
-                    modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Cream)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Chọn để nạp cấu hình, sau đó nhấn Hiển thị trên LED để phát.", color = MirageMuted)
-                    profiles.entries.forEach { profile ->
-                        Column(
-                            modifier = Modifier.fillMaxWidth().flatSurface(color = Cream).padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .alpha(if (canUpdateNow) 1f else 0.5f)
+                                .flatSurface(color = Color.White, borderWidth = 1.5.dp)
+                                .clickable(enabled = canUpdateNow) {
+                                    onDismissChoosing()
+                                    onUpdateProfile()
+                                }
+                                .padding(horizontal = 8.dp)
+                                .testTag("updateProfileButton"),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(profile.name, color = Ink, fontWeight = FontWeight.Bold)
-                            Text(profile.text, maxLines = 2, color = Ink)
-                            Text(
-                                "${if (profile.size == 2) "10×14" else "${profile.size * 5}×${profile.size * 7}"} · ${
-                                    when (profile.mode) {
-                                        "static" -> "Đứng yên"
-                                        "blink" -> "Nhấp nháy"
-                                        else -> "Cuộn trái"
-                                    }
-                                }",
-                                color = MirageMuted,
-                                fontSize = 12.sp
+                            Icon(
+                                painter = painterResource(R.drawable.ic_save),
+                                contentDescription = "Cập nhật profile",
+                                tint = Color.Unspecified,
+                                modifier = Modifier.size(16.dp)
                             )
-                            Row {
-                                TextButton(
-                                    onClick = { onSelectProfile(profile) },
-                                    enabled = editable,
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("Dùng ${profile.name}") }
-                                TextButton(
-                                    onClick = { onRequestDelete(profile) },
-                                    enabled = editable,
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("Xóa ${profile.name}") }
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = "Lưu cập nhật",
+                                color = Ink,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .alpha(if (canCreateNow) 1f else 0.5f)
+                                .hardSurface(
+                                    color = GreenLight,
+                                    offset = 2.dp,
+                                    borderWidth = 1.5.dp
+                                )
+                                .clickable(enabled = canCreateNow) {
+                                    onDismissChoosing()
+                                    onCreateProfile()
+                                }
+                                .padding(horizontal = 8.dp)
+                                .testTag("createProfileButton"),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_edit),
+                                contentDescription = "Tạo profile mới",
+                                tint = Color.Unspecified,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = "Tạo mới",
+                                color = Ink,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Text(
+                        "Chọn để nạp cấu hình, sau đó nhấn Hiển thị trên LED để phát.",
+                        color = MirageMuted,
+                        fontSize = 12.sp
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 120.dp, max = 330.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        pageItems.forEach { profile ->
+                            val isActiveProfile = profile.id == profiles.selectedId
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (isActiveProfile) {
+                                            Modifier.hardSurface(
+                                                color = GreenLight,
+                                                offset = 2.dp,
+                                                borderWidth = 1.5.dp
+                                            )
+                                        } else {
+                                            Modifier.flatSurface(
+                                                color = Color.White,
+                                                borderWidth = 1.5.dp
+                                            )
+                                        }
+                                    )
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    profile.name,
+                                    color = Ink,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                                Text(
+                                    profile.text,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = Ink,
+                                    fontSize = 12.sp
+                                )
+                                Text(
+                                    "${if (profile.size == 2) "10×14" else "${profile.size * 5}×${profile.size * 7}"} · ${
+                                        when (profile.mode) {
+                                            "static" -> "Đứng yên"
+                                            "blink" -> "Nhấp nháy"
+                                            else -> "Cuộn trái"
+                                        }
+                                    }",
+                                    color = MirageMuted,
+                                    fontSize = 11.sp
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(34.dp)
+                                            .alpha(if (editable) 1f else 0.5f)
+                                            .hardSurface(
+                                                color = GreenLight,
+                                                offset = 2.dp,
+                                                borderWidth = 1.5.dp
+                                            )
+                                            .clickable(enabled = editable) { onSelectProfile(profile) }
+                                            .padding(horizontal = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Dùng ${profile.name}",
+                                            color = Ink,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(34.dp)
+                                            .alpha(if (editable) 1f else 0.5f)
+                                            .hardSurface(
+                                                color = Color.White,
+                                                offset = 2.dp,
+                                                borderWidth = 1.5.dp
+                                            )
+                                            .clickable(enabled = editable) { onRequestDelete(profile) }
+                                            .padding(horizontal = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Xóa ${profile.name}",
+                                            color = Ink,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (profiles.entries.isEmpty()) {
+                            Text("Chưa có profile chữ.", color = Ink, fontSize = 12.sp)
+                        }
+                        profiles.error?.let {
+                            Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        }
+                    }
+
+                    if (totalPages > 1) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(38.dp)
+                                    .alpha(if (safePage > 0 && !profiles.busy) 1f else 0.45f)
+                                    .flatSurface(color = Color.White, borderWidth = 1.5.dp)
+                                    .clickable(enabled = safePage > 0 && !profiles.busy) {
+                                        page = (safePage - 1).coerceAtLeast(0)
+                                    }
+                                    .padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Trước",
+                                    color = Ink,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .border(1.5.dp, Ink)
+                                    .background(Color.White)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "${safePage + 1} / $totalPages",
+                                    color = Ink,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(38.dp)
+                                    .alpha(if (safePage < totalPages - 1 && !profiles.busy) 1f else 0.45f)
+                                    .hardSurface(
+                                        color = GreenLight,
+                                        offset = 2.dp,
+                                        borderWidth = 1.5.dp
+                                    )
+                                    .clickable(enabled = safePage < totalPages - 1 && !profiles.busy) {
+                                        page = (safePage + 1).coerceAtMost(totalPages - 1)
+                                    }
+                                    .padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Sau",
+                                    color = Ink,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
-                    if (profiles.entries.isEmpty()) Text("Chưa có profile chữ.")
-                    profiles.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
-            },
-            confirmButton = { TextButton(onClick = onDismissChoosing, enabled = !profiles.busy) { Text("Đóng") } }
-        )
-    }
-
-    if (saving) {
-        AlertDialog(
-            onDismissRequest = { if (!profiles.busy) onDismissSaving() },
-            title = { Text(if (updating) "Cập nhật profile" else "Lưu profile mới", color = Ink, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HardTextField(
-                        value = dialogNameInput,
-                        onValueChange = onDialogNameChange,
-                        label = "Tên profile",
-                        enabled = !profiles.busy,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text("Lưu nội dung, màu, cỡ chữ, hiệu ứng và tốc độ hiện tại.", color = MirageMuted)
-                    profiles.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = onConfirmSave, enabled = dialogNameInput.isNotBlank() && !profiles.busy) {
-                    Text("Lưu profile")
-                }
-            },
-            dismissButton = { TextButton(onClick = onDismissSaving, enabled = !profiles.busy) { Text("Hủy") } }
-        )
-    }
-
-    deleting?.let { profile ->
-        AlertDialog(
-            onDismissRequest = { if (!profiles.busy) onDismissDelete() },
-            title = { Text("Xóa profile?", color = Ink, fontWeight = FontWeight.Bold) },
-            text = { Text("Xóa ${profile.name} khỏi các profile đã lưu trên điện thoại?") },
-            confirmButton = {
-                TextButton(onClick = { onConfirmDelete(profile) }, enabled = !profiles.busy) { Text("Xác nhận xóa") }
-            },
-            dismissButton = { TextButton(onClick = onDismissDelete, enabled = !profiles.busy) { Text("Hủy") } }
-        )
-    }
-
-    if (upgrade) {
-        AlertDialog(
-            onDismissRequest = onDismissUpgrade,
-            title = { Text("Mở rộng profile chữ", color = Ink, fontWeight = FontWeight.Bold) },
-            text = {
-                Text("Gói mặc định: 3 profile. Gói mở rộng: 10 profile.\n\nGói mở rộng chưa được mở bán trong phiên bản này. Các profile hiện có vẫn được giữ lại khi thay đổi gói.")
-            },
-            confirmButton = { TextButton(onClick = onDismissUpgrade) { Text("Đã hiểu") } }
-        )
+            }
+        }
     }
 }

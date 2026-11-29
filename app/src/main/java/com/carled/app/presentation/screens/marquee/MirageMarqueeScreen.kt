@@ -50,7 +50,6 @@ fun MirageMarqueeScreen(
     }
     var selectedCanvas by remember { mutableStateOf(canvasOptions.first()) }
     var customRatioText by remember { mutableStateOf<String?>(null) }
-    var menuAnchor by remember { mutableStateOf(MenuAnchor.TOP) }
 
     val layout = remember(state.text, state.size) { MarqueeLayout.fit(state.text, state.size) }
     val static = state.scrollMode != "scroll_left"
@@ -71,8 +70,8 @@ fun MirageMarqueeScreen(
 
     val editable = profiles.loaded && !profiles.busy && !state.isSending
     val selected = profiles.entries.firstOrNull { it.id == profiles.selectedId }
-    val profileIndex = profiles.entries.indexOfFirst { it.id == profiles.selectedId }.let { if (it >= 0) it + 1 else 1 }
     val contentValid = valid && (!static || layout.fits)
+    val profileIndex = profiles.entries.indexOfFirst { it.id == profiles.selectedId }.let { if (it >= 0) it + 1 else 1 }
 
     var profileNameInput by remember(selected?.id) { mutableStateOf(selected?.name ?: "") }
     var dialogNameInput by remember { mutableStateOf("") }
@@ -153,6 +152,26 @@ fun MirageMarqueeScreen(
     val canUpdateNow = editable && contentValid && selected != null && targetName.isNotBlank()
     val canCreateNow = editable && contentValid && profiles.entries.size < profiles.plan.limit
 
+    val triggerUpdateProfile: () -> Unit = {
+        if (selected != null && targetName.isNotBlank()) {
+            vm.saveProfile(targetName, update = true) {
+                profileNameInput = targetName
+            }
+        } else {
+            updating = true
+            dialogNameInput = selected?.name.orEmpty()
+            vm.clearProfileError()
+            saving = true
+        }
+    }
+
+    val triggerCreateProfile: () -> Unit = {
+        updating = false
+        dialogNameInput = profileNameInput.trim()
+        vm.clearProfileError()
+        saving = true
+    }
+
     Scaffold(
         containerColor = Ink,
         bottomBar = {
@@ -167,12 +186,8 @@ fun MirageMarqueeScreen(
                 enabled = enabled,
                 canSend = canSend,
                 sizeLabel = customRatioText ?: "${selectedCanvas.width}×${selectedCanvas.height}",
-                menuAnchor = menuAnchor,
                 hasProfiles = vm.hasProfiles,
                 editable = editable,
-                hasAnyProfile = profiles.entries.isNotEmpty(),
-                canUpdateNow = canUpdateNow,
-                canCreateNow = canCreateNow,
                 profileNameInput = profileNameInput,
                 fallbackProfileName = selected?.name.orEmpty(),
                 onProfileNameChange = { profileNameInput = it.take(40) },
@@ -183,24 +198,6 @@ fun MirageMarqueeScreen(
                 onSend = vm::sendMarquee,
                 onOpenMenu = { showMenuSheet = true },
                 onOpenSize = { showSizeDialog = true },
-                onUpdateProfile = {
-                    if (selected != null && targetName.isNotBlank()) {
-                        vm.saveProfile(targetName, update = true) {
-                            profileNameInput = targetName
-                        }
-                    } else {
-                        updating = true
-                        dialogNameInput = selected?.name.orEmpty()
-                        vm.clearProfileError()
-                        saving = true
-                    }
-                },
-                onCreateProfile = {
-                    updating = false
-                    dialogNameInput = profileNameInput.trim()
-                    vm.clearProfileError()
-                    saving = true
-                },
                 onSwitchProfile = { vm.clearProfileError(); choosing = true }
             )
         }
@@ -214,10 +211,10 @@ fun MirageMarqueeScreen(
             val bodyHeight = (maxHeight - 40.dp).coerceAtLeast(0.dp)
 
             WindowFrame(
-                title = if (selected != null) "Text profile : $profileIndex" else "Chạy chữ",
+                title = selected?.name?.ifBlank { null } ?: "Chạy mẫu chữ",
                 onClose = { if (enabled) back() },
                 modifier = Modifier.fillMaxSize()
-            ) {
+            ){
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -273,10 +270,6 @@ fun MirageMarqueeScreen(
             canSend = canSend,
             connected = connected,
             enabled = enabled,
-            menuAnchor = menuAnchor,
-            onToggleMenuAnchor = {
-                menuAnchor = if (menuAnchor == MenuAnchor.TOP) MenuAnchor.BOTTOM else MenuAnchor.TOP
-            },
             onOpenDeviceInfo = onOpenDeviceInfo,
             onSend = vm::sendMarquee,
             onStop = vm::stopMarquee,
@@ -311,12 +304,16 @@ fun MirageMarqueeScreen(
     MarqueeProfileDialogs(
         profiles = profiles,
         editable = editable,
+        canUpdateNow = canUpdateNow,
+        canCreateNow = canCreateNow,
         choosing = choosing,
         saving = saving,
         updating = updating,
         dialogNameInput = dialogNameInput,
         deleting = deleting,
         upgrade = upgrade,
+        onUpdateProfile = triggerUpdateProfile,
+        onCreateProfile = triggerCreateProfile,
         onDialogNameChange = { dialogNameInput = it.take(40) },
         onDismissChoosing = { choosing = false },
         onSelectProfile = { profile ->
