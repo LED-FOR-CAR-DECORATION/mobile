@@ -1,61 +1,342 @@
 package com.carled.app.presentation.screens.marquee
 
-import android.graphics.Color
+import android.graphics.Color as AndroidColor
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.carled.app.domain.model.*
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.carled.app.domain.model.MarqueeLayout
+import com.carled.app.domain.model.PixelDocument
+import com.carled.app.domain.model.TextProfile
 import com.carled.app.domain.model.ble.ConnectionState
-import com.carled.app.presentation.components.*
-import com.carled.app.presentation.screens.canvas.ColorSwatch
+import com.carled.app.presentation.components.WindowFrame
+import com.carled.app.presentation.theme.Cream
+import com.carled.app.presentation.theme.Green
+import com.carled.app.presentation.theme.GreenLight
+import com.carled.app.presentation.theme.Ink
+import kotlinx.coroutines.delay
+import kotlin.math.max
 
 @Composable
-fun MirageMarqueeScreen(vm: MarqueeViewModel, back: () -> Unit) {
+fun MirageMarqueeScreen(
+    vm: MarqueeViewModel,
+    back: () -> Unit,
+    onOpenDeviceInfo: () -> Unit = {}
+) {
     val state by vm.uiState.collectAsState()
     val connection by vm.connection.collectAsState()
+    val profiles by vm.profiles.collectAsState()
+
+    val canvasOptions = remember {
+        val base = PixelDocument.sizes.map { (w, h) -> CanvasSizeOption(w, h, "$w×$h") }
+        if (base.none { it.width == 64 && it.height == 32 }) {
+            listOf(CanvasSizeOption(64, 32, "64×32")) + base
+        } else {
+            base
+        }
+    }
+    var selectedCanvas by remember { mutableStateOf(canvasOptions.first()) }
+    var customRatioText by remember { mutableStateOf<String?>(null) }
+
     val layout = remember(state.text, state.size) { MarqueeLayout.fit(state.text, state.size) }
     val static = state.scrollMode != "scroll_left"
     val valid = state.text.isNotBlank() && state.text.all { it.code in 32..126 }
-    val preview = remember(state.text, state.size, state.scrollMode, state.r, state.g, state.b) {
-        val color = Color.rgb(state.r, state.g, state.b)
-        if (static) layout.render(color) else MarqueeLayout.movingPreview(state.text, state.size, color)
+    val connected = connection is ConnectionState.Connected
+    val canSend = connected && !state.isSending && valid && (!static || layout.fits)
+    val enabled = !state.isSending
+
+    var showMenuSheet by remember { mutableStateOf(false) }
+    var showSizeDialog by remember { mutableStateOf(false) }
+    var showColorDialog by remember { mutableStateOf(false) }
+
+    var choosing by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var updating by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<TextProfile?>(null) }
+    var upgrade by remember { mutableStateOf(false) }
+
+    val editable = profiles.loaded && !profiles.busy && !state.isSending
+    val selected = profiles.entries.firstOrNull { it.id == profiles.selectedId }
+    val contentValid = valid && (!static || layout.fits)
+    val profileIndex = profiles.entries.indexOfFirst { it.id == profiles.selectedId }.let { if (it >= 0) it + 1 else 1 }
+
+    var profileNameInput by remember(selected?.id) { mutableStateOf(selected?.name ?: "") }
+    var dialogNameInput by remember { mutableStateOf("") }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, vm) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                vm.refreshPlan()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+
     BackHandler(state.isSending) { }
-    Scaffold(topBar = { MirageBar("Chạy chữ", { if (!state.isSending) back() }) }, containerColor = MirageBackground) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("Một thông điệp, ngàn sắc màu", style = MaterialTheme.typography.headlineSmall)
-            PixelPreview(preview, Modifier.fillMaxWidth().aspectRatio(2f))
-            Text(if (static) {
-                if (!layout.fits) "Không đủ chỗ ở cỡ 5×7. Rút ngắn còn tối đa 40 ký tự hoặc chọn Cuộn trái."
-                else "Tự vừa màn hình · ${layout.glyphLabel} · ${layout.lines.size} dòng · căn giữa${if (state.scrollMode == "blink") " · Nhấp nháy" else ""}"
-            } else "Xem trước phần đầu · ${if (state.size == 2) "10×14" else "5×7"} · Chữ dài sẽ cuộn trên LED.", color = if (static && !layout.fits) MaterialTheme.colorScheme.error else MirageMuted)
-            if (vm.hasProfiles) TextProfilesPanel(vm, valid && (!static || layout.fits))
-            OutlinedTextField(state.text, vm::updateText, modifier = Modifier.fillMaxWidth(), enabled = !state.isSending, singleLine = true, label = { Text("Nội dung") }, supportingText = { Text("Dùng ký tự tiếng Anh không dấu.") })
-            Text(if (static) "Cỡ chữ ưu tiên" else "Cỡ chữ", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                listOf(1 to "5×7", 2 to "10×14").forEach { (size, label) ->
-                    FilterChip(state.size == size, { vm.updateSize(size) }, enabled = !state.isSending, label = { Text(label) })
-                }
+
+    var scrollOffset by remember { mutableIntStateOf(0) }
+    var blinkLit by remember { mutableStateOf(true) }
+    var rainbowHue by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(state.scrollMode, state.speed, state.text) {
+        scrollOffset = 0
+        if (state.scrollMode == "scroll_left") {
+            while (true) {
+                delay((130L - (state.speed.coerceIn(1, 100) * 1.1f).toLong()).coerceAtLeast(16L))
+                scrollOffset += 1
             }
-            if (static) Text("Tự xuống dòng và giảm 10×14 xuống 5×7 khi cần. Giữ nét pixel, không kéo méo chữ.", color = MirageMuted)
-            if (state.scrollMode == "scroll_left") {
-                Text("Tốc độ · ${state.speed}")
-                Slider(state.speed.toFloat(), { vm.updateSpeed(it.toInt()) }, valueRange = 1f..100f, enabled = !state.isSending)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("scroll_left" to "Cuộn trái", "static" to "Đứng yên", "blink" to "Nhấp nháy").forEach { (mode, label) -> FilterChip(state.scrollMode == mode, { vm.updateScrollMode(mode) }, enabled = !state.isSending, label = { Text(label) }) }
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                listOf(0xff89c89b.toInt(), 0xffffffff.toInt(), 0xffffd966.toInt(), 0xff66bbff.toInt()).forEach { c -> ColorSwatch(c) { if (!state.isSending) vm.updateColor((c ushr 16) and 255, (c ushr 8) and 255, c and 255) } }
-            }
-            if (connection !is ConnectionState.Connected) Text("Kết nối LED trước khi gửi.", color = MirageMuted)
-            MirageButton(if (state.isSending) "Đang gửi…" else "Hiển thị trên LED", vm::sendMarquee, Modifier.fillMaxWidth(), enabled = connection is ConnectionState.Connected && !state.isSending && valid && (!static || layout.fits))
-            if (state.isSending) LinearProgressIndicator(Modifier.fillMaxWidth())
-            state.feedbackMessage?.let { Text(it, color = MirageMuted) }
         }
     }
+
+    LaunchedEffect(state.scrollMode, state.blinkSpeed) {
+        blinkLit = true
+        if (state.scrollMode == "blink") {
+            val halfPeriod = (MarqueeViewModel.blinkDelayMs(state.blinkSpeed) / 2).coerceAtLeast(75)
+            while (true) {
+                delay(halfPeriod.toLong())
+                blinkLit = !blinkLit
+            }
+        }
+    }
+
+    LaunchedEffect(state.rainbow) {
+        if (state.rainbow) {
+            while (true) {
+                delay(40L)
+                rainbowHue = (rainbowHue + 5f) % 360f
+            }
+        } else {
+            rainbowHue = 0f
+        }
+    }
+
+    val activeColorInt = remember(state.r, state.g, state.b, state.rainbow, rainbowHue) {
+        if (state.rainbow) AndroidColor.HSVToColor(floatArrayOf(rainbowHue, 1f, 1f))
+        else AndroidColor.rgb(state.r, state.g, state.b)
+    }
+
+    val previewDoc = remember(state.text, state.size, state.scrollMode, activeColorInt, scrollOffset, blinkLit, layout) {
+        when (state.scrollMode) {
+            "scroll_left" -> MarqueeLayout.scrollingPreview(state.text, state.size, activeColorInt, scrollOffset)
+            "blink" -> if (blinkLit) layout.render(activeColorInt) else PixelDocument(64, 32)
+            else -> layout.render(activeColorInt)
+        }
+    }
+
+    val previewAspect = remember(selectedCanvas, customRatioText) {
+        val parts = customRatioText?.split(":")
+        if (parts != null && parts.size == 2) {
+            val w = parts[0].toFloatOrNull()
+            val h = parts[1].toFloatOrNull()
+            if (w != null && h != null && w > 0f && h > 0f) return@remember (w / h).coerceIn(0.5f, 4f)
+        }
+        (selectedCanvas.width.toFloat() / max(1, selectedCanvas.height).toFloat()).coerceIn(0.5f, 4f)
+    }
+
+    val targetName = profileNameInput.trim().ifEmpty { selected?.name.orEmpty() }
+    val canUpdateNow = editable && contentValid && selected != null && targetName.isNotBlank()
+    val canCreateNow = editable && contentValid && profiles.entries.size < profiles.plan.limit
+
+    val triggerUpdateProfile: () -> Unit = {
+        if (selected != null && targetName.isNotBlank()) {
+            vm.saveProfile(targetName, update = true) {
+                profileNameInput = targetName
+            }
+        } else {
+            updating = true
+            dialogNameInput = selected?.name.orEmpty()
+            vm.clearProfileError()
+            saving = true
+        }
+    }
+
+    val triggerCreateProfile: () -> Unit = {
+        updating = false
+        dialogNameInput = profileNameInput.trim()
+        vm.clearProfileError()
+        saving = true
+    }
+
+    Scaffold(
+        containerColor = Ink,
+        bottomBar = {
+            MarqueeBottomBar(
+                r = state.r,
+                g = state.g,
+                b = state.b,
+                scrollMode = state.scrollMode,
+                speed = state.speed,
+                blinkSpeed = state.blinkSpeed,
+                isSending = state.isSending,
+                enabled = enabled,
+                canSend = canSend,
+                sizeLabel = customRatioText ?: "${selectedCanvas.width}×${selectedCanvas.height}",
+                hasProfiles = vm.hasProfiles,
+                editable = editable,
+                profileNameInput = profileNameInput,
+                fallbackProfileName = selected?.name.orEmpty(),
+                onProfileNameChange = { profileNameInput = it.take(40) },
+                onOpenColor = { showColorDialog = true },
+                onSelectMode = vm::updateScrollMode,
+                onSpeedChange = vm::updateSpeed,
+                onBlinkSpeedChange = vm::updateBlinkSpeed,
+                onSend = vm::sendMarquee,
+                onOpenMenu = { showMenuSheet = true },
+                onOpenSize = { showSizeDialog = true },
+                onSwitchProfile = { vm.clearProfileError(); choosing = true }
+            )
+        }
+    ) { padding ->
+        BoxWithConstraints(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .background(Ink)
+        ) {
+            val bodyHeight = (maxHeight - 40.dp).coerceAtLeast(0.dp)
+
+            WindowFrame(
+                title = selected?.name?.ifBlank { null } ?: "Chạy mẫu chữ",
+                onClose = { if (enabled) back() },
+                modifier = Modifier.fillMaxSize()
+            ){
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = bodyHeight)
+                        .background(Color(0xFF23261F))
+                        .verticalScroll(rememberScrollState())
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    MarqueePreviewSection(
+                        previewDoc = previewDoc,
+                        previewAspect = previewAspect,
+                        layout = layout,
+                        staticMode = static,
+                        scrollMode = state.scrollMode,
+                        size = state.size,
+                        connected = connected
+                    )
+                    MarqueeInputSection(
+                        text = state.text,
+                        size = state.size,
+                        enabled = enabled,
+                        onTextChange = vm::updateText,
+                        onSizeChange = vm::updateSize
+                    )
+                    if (state.isSending) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = GreenLight,
+                            trackColor = Color(0xFF1A221B)
+                        )
+                    }
+                    state.feedbackMessage?.let { msg ->
+                        Text(
+                            text = msg,
+                            color = Cream,
+                            fontSize = 12.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFF121814))
+                                .border(1.dp, Green.copy(alpha = 0.6f))
+                                .padding(10.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showMenuSheet) {
+        MarqueeMenuSheet(
+            isSending = state.isSending,
+            canSend = canSend,
+            connected = connected,
+            enabled = enabled,
+            onOpenDeviceInfo = onOpenDeviceInfo,
+            onSend = vm::sendMarquee,
+            onStop = vm::stopMarquee,
+            onOpenSize = { showSizeDialog = true },
+            onDismiss = { showMenuSheet = false }
+        )
+    }
+
+    if (showSizeDialog) {
+        CanvasSizeDialog(
+            options = canvasOptions,
+            selectedCanvas = selectedCanvas,
+            customRatioText = customRatioText,
+            onDismiss = { showSizeDialog = false },
+            onSelectCanvas = { opt -> selectedCanvas = opt; customRatioText = null; showSizeDialog = false },
+            onApplyRatio = { w, h -> customRatioText = "$w:$h"; showSizeDialog = false }
+        )
+    }
+
+    if (showColorDialog) {
+        MarqueeColorWheelDialog(
+            r = state.r,
+            g = state.g,
+            b = state.b,
+            rainbow = state.rainbow,
+            onToggleRainbow = vm::toggleRainbow,
+            onSelectColor = { r, g, b -> vm.updateColor(r, g, b) },
+            onDismiss = { showColorDialog = false }
+        )
+    }
+
+    MarqueeProfileDialogs(
+        profiles = profiles,
+        editable = editable,
+        canUpdateNow = canUpdateNow,
+        canCreateNow = canCreateNow,
+        choosing = choosing,
+        saving = saving,
+        updating = updating,
+        dialogNameInput = dialogNameInput,
+        deleting = deleting,
+        upgrade = upgrade,
+        onUpdateProfile = triggerUpdateProfile,
+        onCreateProfile = triggerCreateProfile,
+        onDialogNameChange = { dialogNameInput = it.take(40) },
+        onDismissChoosing = { choosing = false },
+        onSelectProfile = { profile ->
+            vm.selectProfile(profile.id)
+            profileNameInput = profile.name
+            choosing = false
+        },
+        onRequestDelete = { deleting = it },
+        onDismissSaving = { saving = false },
+        onConfirmSave = {
+            val cleanName = dialogNameInput.trim()
+            vm.saveProfile(cleanName, updating) {
+                profileNameInput = cleanName
+                saving = false
+            }
+        },
+        onDismissDelete = { deleting = null },
+        onConfirmDelete = { profile ->
+            vm.deleteProfile(profile.id) {
+                if (selected?.id == profile.id) profileNameInput = ""
+                deleting = null
+            }
+        },
+        onDismissUpgrade = { upgrade = false }
+    )
 }

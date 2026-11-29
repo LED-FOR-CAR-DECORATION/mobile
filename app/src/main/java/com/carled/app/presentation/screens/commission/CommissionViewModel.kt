@@ -8,11 +8,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.carled.app.core.common.Resource
 import com.carled.app.core.di.ServiceLocator
-import com.carled.app.domain.model.*
-import com.carled.app.domain.repository.CommissionPricingRepository
-import com.carled.app.domain.repository.CommissionRepository
-import com.carled.app.domain.repository.MediaRepository
 import com.carled.app.data.remote.CommissionChatSocket
+import com.carled.app.domain.model.PaymentSessionResponse
 import com.carled.app.domain.model.commission.CommissionAttachmentInput
 import com.carled.app.domain.model.commission.CommissionMessageResponse
 import com.carled.app.domain.model.commission.CommissionPriceCalculator
@@ -24,8 +21,11 @@ import com.carled.app.domain.model.commission.CreateCommissionRequest
 import com.carled.app.domain.model.commission.PricingRule
 import com.carled.app.domain.model.commission.SelectedOptionInput
 import com.carled.app.domain.model.commission.SelectionType
+import com.carled.app.domain.repository.CommissionPricingRepository
+import com.carled.app.domain.repository.CommissionRepository
+import com.carled.app.domain.repository.MediaRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -48,65 +48,119 @@ internal class CommissionViewModel(
 ) : ViewModel() {
 
     var draft by mutableStateOf(CommissionDraft())
+        private set
 
     private val _pricing = MutableStateFlow<Resource<CommissionPricingResponse>>(Resource.Loading)
-    val pricing: StateFlow<Resource<CommissionPricingResponse>> = _pricing.asStateFlow()
+    val pricing = _pricing.asStateFlow()
 
     private val _submission = MutableStateFlow<Resource<CommissionResponse>?>(null)
-    val submission: StateFlow<Resource<CommissionResponse>?> = _submission.asStateFlow()
+    val submission = _submission.asStateFlow()
 
     private val _commissions = MutableStateFlow<Resource<List<CommissionSummaryResponse>>>(Resource.Loading)
-    val commissions: StateFlow<Resource<List<CommissionSummaryResponse>>> = _commissions.asStateFlow()
+    val commissions = _commissions.asStateFlow()
 
-    private val _detail = MutableStateFlow<Map<Long, Resource<CommissionResponse>>>(emptyMap())
-    val detail: StateFlow<Map<Long, Resource<CommissionResponse>>> = _detail.asStateFlow()
+    private val _detail = MutableStateFlow(emptyMap<Long, Resource<CommissionResponse>>())
+    val detail = _detail.asStateFlow()
 
-    private val _messages = MutableStateFlow<Map<Long, Resource<List<CommissionMessageResponse>>>>(emptyMap())
-    val messages: StateFlow<Map<Long, Resource<List<CommissionMessageResponse>>>> = _messages.asStateFlow()
+    private val _messages = MutableStateFlow(emptyMap<Long, Resource<List<CommissionMessageResponse>>>())
+    val messages = _messages.asStateFlow()
 
     private val _payment = MutableStateFlow<Resource<PaymentSessionResponse>?>(null)
-    val payment: StateFlow<Resource<PaymentSessionResponse>?> = _payment.asStateFlow()
+    val payment = _payment.asStateFlow()
 
     private val _actionResult = MutableStateFlow<Resource<Unit>?>(null)
-    val actionResult: StateFlow<Resource<Unit>?> = _actionResult.asStateFlow()
+    val actionResult = _actionResult.asStateFlow()
+
+    // Set when confirming a revision card comes back with a new payment session
+    // (an extra-revision fee is owed). The screen observes this to open the
+    // payment dialog immediately instead of waiting for the user to notice the
+    // "pay now" button that reappears once activePaymentCode is reloaded.
+    private val _pendingPaymentCode = MutableStateFlow<String?>(null)
+    val pendingPaymentCode = _pendingPaymentCode.asStateFlow()
+
+    fun consumePendingPaymentCode() {
+        _pendingPaymentCode.value = null
+    }
+
+    private var chatJob: Job? = null
+
     init {
         loadPricing()
         loadCommissions()
     }
 
-    // -------------------------------------------------------------------------
-    // Pricing / draft
-    // -------------------------------------------------------------------------
-
     fun loadPricing() {
         viewModelScope.launch {
             _pricing.value = Resource.Loading
-            _pricing.value = pricingRepository.getPricing()
+            val result = pricingRepository.getPricing()
+            _pricing.value = result
+            if (result is Resource.Success) applyDefaultSelections(result.data.rules)
         }
     }
 
-    fun selectTier(tierCode: String) { draft = draft.copy(selectedTierCode = tierCode) }
+    /**
+     * Seeds [draft] with each rule's isDefault option(s) so a fresh form already reflects
+     * the backend's defaults — without this, PricingOption.isDefault was never read anywhere
+     * and selections started completely empty, leaving any tier whose triggerOptionIds
+     * pointed at a "default" option permanently unselectable until the customer happened to
+     * click that exact option themselves. Never overwrites a rule the customer already touched.
+     */
+    private fun applyDefaultSelections(rules: List<PricingRule>) {
+        val defaults = rules.mapNotNull { rule ->
+            if (rule.ruleKey in draft.selections) return@mapNotNull null
+            when (rule.selectionType) {
+                SelectionType.SINGLE_SELECT -> rule.options.firstOrNull { it.isDefault }?.let { option ->
+                    rule.ruleKey to CommissionPriceCalculator.RuleSelection(selectedOptionCodes = setOf(option.optionCode))
+                }
+                SelectionType.MULTI_SELECT -> {
+                    val codes = rule.options.filter { it.isDefault }.map { it.optionCode }.toSet()
+                    if (codes.isEmpty()) null else rule.ruleKey to CommissionPriceCalculator.RuleSelection(selectedOptionCodes = codes)
+                }
+                SelectionType.QUANTITY, SelectionType.TEXT_INPUT -> null
+            }
+        }.toMap()
+        if (defaults.isNotEmpty()) {
+            draft = draft.copy(selections = defaults + draft.selections)
+        }
+    }
+
+    fun selectTier(tierCode: String) {
+        draft = draft.copy(selectedTierCode = tierCode)
+    }
 
     fun selectSingle(ruleKey: String, optionCode: String) {
-        draft = draft.copy(selections = draft.selections + (ruleKey to CommissionPriceCalculator.RuleSelection(selectedOptionCodes = setOf(optionCode))))
+        draft = draft.copy(
+            selections = draft.selections + (ruleKey to CommissionPriceCalculator.RuleSelection(selectedOptionCodes = setOf(optionCode)))
+        )
     }
 
     fun toggleMulti(ruleKey: String, optionCode: String) {
         val current = draft.selections[ruleKey]?.selectedOptionCodes.orEmpty()
         val updated = if (optionCode in current) current - optionCode else current + optionCode
-        draft = draft.copy(selections = draft.selections + (ruleKey to CommissionPriceCalculator.RuleSelection(selectedOptionCodes = updated)))
+        draft = draft.copy(
+            selections = draft.selections + (ruleKey to CommissionPriceCalculator.RuleSelection(selectedOptionCodes = updated))
+        )
     }
 
     fun setQuantity(ruleKey: String, quantity: Int) {
-        draft = draft.copy(selections = draft.selections + (ruleKey to CommissionPriceCalculator.RuleSelection(quantity = quantity)))
+        draft = draft.copy(
+            selections = draft.selections + (ruleKey to CommissionPriceCalculator.RuleSelection(quantity = quantity))
+        )
     }
 
     fun setText(ruleKey: String, text: String) {
-        draft = draft.copy(selections = draft.selections + (ruleKey to CommissionPriceCalculator.RuleSelection(text = text)))
+        draft = draft.copy(
+            selections = draft.selections + (ruleKey to CommissionPriceCalculator.RuleSelection(text = text))
+        )
     }
 
-    fun updateTitle(text: String) { draft = draft.copy(title = text) }
-    fun updateDescription(text: String) { draft = draft.copy(description = text) }
+    fun updateTitle(text: String) {
+        draft = draft.copy(title = text)
+    }
+
+    fun updateDescription(text: String) {
+        draft = draft.copy(description = text)
+    }
 
     fun addReference(uri: Uri, max: Int) {
         draft = draft.copy(references = (draft.references + uri).distinct().take(max))
@@ -116,16 +170,23 @@ internal class CommissionViewModel(
         draft = draft.copy(references = draft.references - uri)
     }
 
-    private fun buildSelectedOptionsPayload(rules: List<PricingRule>): List<SelectedOptionInput> =
-        draft.selections.mapNotNull { (ruleKey, selection) ->
+    private fun buildSelectedOptionsPayload(rules: List<PricingRule>): List<SelectedOptionInput> {
+        // Only rules whose prerequisite chain is currently satisfied may be submitted —
+        // a selection left over from a rule that became hidden after the user changed
+        // its parent option must be dropped, or the server rejects the whole request
+        // with INVALID_COMMISSION_RULE_SELECTION.
+        val visibleRuleKeys = CommissionPriceCalculator
+            .visibleRulesInOrder(rules, draft.selections)
+            .map { it.ruleKey }
+            .toSet()
+
+        return draft.selections.mapNotNull { (ruleKey, selection) ->
+            if (ruleKey !in visibleRuleKeys) return@mapNotNull null
             val rule = rules.firstOrNull { it.ruleKey == ruleKey } ?: return@mapNotNull null
             when (rule.selectionType) {
                 SelectionType.SINGLE_SELECT, SelectionType.MULTI_SELECT -> {
                     val ids = rule.options.filter { it.optionCode in selection.selectedOptionCodes }.map { it.optionId }
-                    if (ids.isEmpty()) null else SelectedOptionInput(
-                        configId = rule.configId,
-                        optionIds = ids
-                    )
+                    if (ids.isEmpty()) null else SelectedOptionInput(configId = rule.configId, optionIds = ids)
                 }
                 SelectionType.QUANTITY -> selection.quantity?.takeIf { it > 0 }
                     ?.let { SelectedOptionInput(configId = rule.configId, quantity = it) }
@@ -133,11 +194,7 @@ internal class CommissionViewModel(
                     ?.let { SelectedOptionInput(configId = rule.configId, textValue = it) }
             }
         }
-
-    // -------------------------------------------------------------------------
-    // Submit — uploads reference images first (MED-01), then creates the
-    // commission, then refreshes the real list from the server.
-    // -------------------------------------------------------------------------
+    }
 
     fun submit() {
         val catalog = (pricing.value as? Resource.Success)?.data ?: return
@@ -169,23 +226,22 @@ internal class CommissionViewModel(
                 tierCode = tier.tierCode,
                 selectedOptions = buildSelectedOptionsPayload(catalog.rules),
                 attachments = attachmentUrls.map { CommissionAttachmentInput(imageUrl = it) },
-                openPaymentImmediately = true
+                openPaymentImmediately = false
             )
 
             val result = repository.submit(request)
             _submission.value = result
             if (result is Resource.Success) {
                 draft = CommissionDraft()
+                applyDefaultSelections(catalog.rules)
                 loadCommissions()
             }
         }
     }
 
-    fun consumeSubmission() { _submission.value = null }
-
-    // -------------------------------------------------------------------------
-    // Commission list / detail — GET /api/commissions/my, GET /api/commissions/{id}
-    // -------------------------------------------------------------------------
+    fun consumeSubmission() {
+        _submission.value = null
+    }
 
     fun loadCommissions(status: String? = null) {
         viewModelScope.launch {
@@ -201,12 +257,17 @@ internal class CommissionViewModel(
         }
     }
 
-    // -------------------------------------------------------------------------
-    // Chat — REST history (GET/POST .../messages) + live updates over STOMP.
-    // Our own sent message is appended from the REST response immediately;
-    // if the server also echoes it back over the topic, dedup by messageId
-    // in both appenders prevents it showing twice.
-    // -------------------------------------------------------------------------
+    fun refreshDetail(id: Long) {
+        viewModelScope.launch {
+            _detail.update { it + (id to repository.getCommissionDetail(id)) }
+        }
+    }
+
+    fun refreshMessages(id: Long) {
+        viewModelScope.launch {
+            _messages.update { it + (id to repository.getMessages(id)) }
+        }
+    }
 
     fun loadMessages(id: Long) {
         viewModelScope.launch {
@@ -215,20 +276,21 @@ internal class CommissionViewModel(
         }
     }
 
-    /** Call when a commission's chat screen becomes visible. Pair with [disconnectChat] in onDispose. */
     fun connectChat(id: Long) {
         val token = ServiceLocator.userPreferences.getAuthToken() ?: return
         chatSocket.connect(id, token)
-        viewModelScope.launch {
+        chatJob?.cancel()
+        chatJob = viewModelScope.launch {
             chatSocket.incoming.collect { incoming ->
-                if (incoming.commissionId != id) return@collect
-                appendMessage(id, incoming)
+                if (incoming.commissionId == id) appendMessage(id, incoming)
             }
         }
     }
 
     fun disconnectChat() {
         chatSocket.disconnect()
+        chatJob?.cancel()
+        chatJob = null
     }
 
     fun sendMessage(id: Long, text: String, imageUri: Uri? = null) {
@@ -236,7 +298,6 @@ internal class CommissionViewModel(
         viewModelScope.launch {
             var mediaUrl: String? = null
             if (imageUri != null) {
-                // COMMISSION_CHAT requires targetId = commissionId per AC01.
                 when (val uploaded = mediaRepository.uploadImage(imageUri, purpose = "COMMISSION_CHAT", targetId = id)) {
                     is Resource.Success -> mediaUrl = uploaded.data
                     is Resource.Error -> return@launch
@@ -253,17 +314,19 @@ internal class CommissionViewModel(
         }
     }
 
-    private fun appendMessage(id: Long, message: CommissionMessageResponse) {
+    private fun appendMessage(id: Long, message: CommissionMessageResponse?) {
+        val msg = message ?: return
         _messages.update { current ->
             val existing = (current[id] as? Resource.Success)?.data.orEmpty()
-            if (existing.any { it.messageId == message.messageId }) current
-            else current + (id to Resource.Success(existing + message))
+            if (existing.any { it.messageId == msg.messageId }) current
+            else current + (id to Resource.Success(existing + msg))
         }
     }
 
     override fun onCleared() {
         super.onCleared()
         chatSocket.disconnect()
+        chatJob?.cancel()
     }
 
     fun loadPayment(code: String) {
@@ -280,6 +343,7 @@ internal class CommissionViewModel(
             loadCommissions()
         }
     }
+
     fun approveDeliverable(id: Long) {
         viewModelScope.launch {
             _actionResult.value = Resource.Loading
@@ -287,6 +351,7 @@ internal class CommissionViewModel(
                 is Resource.Success -> {
                     _actionResult.value = Resource.Success(Unit)
                     appendMessage(id, result.data.systemMessage)
+                    loadMessages(id)
                     loadDetail(id)
                     loadCommissions()
                 }
@@ -302,6 +367,7 @@ internal class CommissionViewModel(
             when (val result = repository.confirmRevisionCard(id, messageId)) {
                 is Resource.Success -> {
                     _actionResult.value = Resource.Success(Unit)
+                    result.data.paymentSession?.paymentCode?.let { _pendingPaymentCode.value = it }
                     loadMessages(id)
                     loadDetail(id)
                     loadCommissions()
@@ -328,5 +394,7 @@ internal class CommissionViewModel(
         }
     }
 
-    fun consumeActionResult() { _actionResult.value = null }
+    fun consumeActionResult() {
+        _actionResult.value = null
+    }
 }

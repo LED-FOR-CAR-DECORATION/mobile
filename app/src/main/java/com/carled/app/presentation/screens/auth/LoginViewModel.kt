@@ -78,8 +78,8 @@ class LoginViewModel(
         }
     }
 
-    fun loginWithGoogle(idToken: String, onSuccess: () -> Unit) {
-        authenticate(onSuccess) {
+    fun loginWithGoogle(idToken: String, email: String, onSuccess: () -> Unit) {
+        authenticate(onSuccess, googleEmail = email) {
             googleAuthUseCase(idToken)
         }
     }
@@ -192,11 +192,24 @@ class LoginViewModel(
         it.copy(showVerifyDialog = false, verificationCode = "", verifyError = null)
     }
 
+    // Forgot-password (ForgotPasswordScreen)
+
+    /** Called once a forgot-password OTP reset has actually succeeded server-side. */
+    fun notifyPasswordResetSuccess(email: String) = _uiState.update {
+        it.copy(
+            email = email,
+            password = "",
+            errorMessage = null,
+            successMessage = PASSWORD_RESET_SUCCESS_MESSAGE
+        )
+    }
+
     // Auth func (for login / OAuth)
 
     private fun authenticate(
         onSuccess: () -> Unit,
         successMessage: String? = null,
+        googleEmail: String? = null,
         call: suspend () -> Resource<User>
     ) {
         viewModelScope.launch {
@@ -226,7 +239,10 @@ class LoginViewModel(
                             it.copy(
                                 isLoading = false,
                                 showVerifyDialog = true,
-                                verificationEmail = state.email.trim(),
+                                // Google sign-in leaves the login form's email field blank,
+                                // so prefer the account email handed back from Google when
+                                // we have one; only fall back to the typed field otherwise.
+                                verificationEmail = googleEmail ?: state.email.trim(),
                                 verificationCode = "",
                                 verifyError = null,
                                 errorMessage = null
@@ -245,6 +261,7 @@ class LoginViewModel(
 
     private companion object {
         const val VERIFY_SUCCESS_MESSAGE = "Xác thực email thành công! Vui lòng đăng nhập."
+        const val PASSWORD_RESET_SUCCESS_MESSAGE = "Đặt lại mật khẩu thành công! Vui lòng đăng nhập bằng mật khẩu mới."
         const val SOCIAL_EMAIL_SUFFIX = ".user@carled.vn"
         const val SOCIAL_PLACEHOLDER_PASSWORD = "social_pass_123"
     }

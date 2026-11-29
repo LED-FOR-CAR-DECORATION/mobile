@@ -3,6 +3,7 @@ package com.carled.app.data.remote
 import com.carled.app.data.remote.dto.ClaimDeviceRequest
 import com.carled.app.data.remote.dto.ClaimDeviceResponse
 import com.carled.app.data.remote.dto.ApiResponse
+import com.carled.app.data.remote.dto.CustomerActiveSubscriptionResponse
 import com.carled.app.data.remote.dto.DeviceDto
 import com.carled.app.data.remote.dto.DeviceDetailDto
 import com.carled.app.data.remote.dto.ForgotPasswordRequest
@@ -16,9 +17,11 @@ import com.carled.app.data.remote.dto.RegisterRequest
 import com.carled.app.data.remote.dto.RegisterResponse
 import com.carled.app.data.remote.dto.ResendVerificationRequest
 import com.carled.app.data.remote.dto.ResetPasswordRequest
+import com.carled.app.data.remote.dto.UpdateProfileRequest
 import com.carled.app.data.remote.dto.UserProfileResponse
 import com.carled.app.data.remote.dto.VerifyEmailRequest
 import com.carled.app.domain.model.CreateSignedUploadUrlRequest
+import com.carled.app.domain.model.CustomerOwnedCharacterResponse
 import com.carled.app.domain.model.commission.ApproveDeliverableCardResponse
 import com.carled.app.domain.model.commission.CommissionPricingResponse
 import com.carled.app.domain.model.commission.CommissionResponse
@@ -41,6 +44,27 @@ import retrofit2.http.Query
 
 
 interface ApiService {
+
+    @GET("api/devices/{id}/ota/check")
+    suspend fun checkFirmware(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Query("currentVersion") currentVersion: String?
+    ): Response<ApiResponse<com.carled.app.data.remote.dto.FirmwareCheck>>
+
+    @POST("api/devices/{id}/ota/sessions")
+    suspend fun createFirmwareSession(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body request: com.carled.app.data.remote.dto.CreateOtaSessionRequest
+    ): Response<ApiResponse<com.carled.app.data.remote.dto.FirmwareSession>>
+
+    @retrofit2.http.PATCH("api/devices/{id}/firmware")
+    suspend fun reportFirmware(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body request: com.carled.app.data.remote.dto.ReportFirmwareRequest
+    ): Response<com.google.gson.JsonObject>
 
     // -------------------------------------------------------------------------
     // Auth
@@ -83,6 +107,12 @@ interface ApiService {
     @GET("api/users/me")
     suspend fun getCurrentUserProfile(
         @Header("Authorization") authorization: String
+    ): Response<UserProfileResponse>
+
+    @retrofit2.http.PUT("api/users/me")
+    suspend fun updateCurrentUserProfile(
+        @Header("Authorization") authorization: String,
+        @Body request: UpdateProfileRequest
     ): Response<UserProfileResponse>
 
     // -------------------------------------------------------------------------
@@ -201,4 +231,27 @@ interface ApiService {
         @Header("Authorization") authorization: String,
         @Path("id") id: Long
     ): Response<Unit>
+
+    @GET("api/customer/characters/owned")
+    suspend fun getOwnedCharacters(
+        @Header("Authorization") authorization: String
+    ): Response<ApiResponse<List<CustomerOwnedCharacterResponse>>>
+
+    // -------------------------------------------------------------------------
+    // Subscriptions — entitlements, including the mobile text-profile slot
+    // limit (CustomerActiveSubscriptionResponse.maxMobileProfiles).
+    // -------------------------------------------------------------------------
+
+    /** GET /api/customer/subscriptions/active — single active subscription, or null data if none. */
+    @GET("api/customer/subscriptions/active")
+    suspend fun getActiveSubscription(
+        @Header("Authorization") authorization: String
+    ): Response<ApiResponse<CustomerActiveSubscriptionResponse?>>
+
+    /** GET /api/customer/subscriptions/active/all — every active, non-expired entitlement. */
+    @GET("api/customer/subscriptions/active/all")
+    suspend fun getActiveSubscriptions(
+        @Header("Authorization") authorization: String
+    ): Response<ApiResponse<List<CustomerActiveSubscriptionResponse>>>
+
 }

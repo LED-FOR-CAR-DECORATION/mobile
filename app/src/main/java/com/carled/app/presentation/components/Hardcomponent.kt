@@ -8,16 +8,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,6 +51,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -232,15 +239,18 @@ fun SocialLoginBar(
 ) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val wide = maxWidth >= 360.dp
-        Row(Modifier.fillMaxWidth()) {
-            LoginWithLabel(Modifier.padding(end = 20.dp))
+
+        Box(Modifier.fillMaxWidth()) {
+            LoginWithLabel(Modifier.align(Alignment.CenterStart))
+
             Box(
-                Modifier.weight(1f).padding(top = 10.dp),
-                contentAlignment = Alignment.Center
+                Modifier
+                    .align(Alignment.Center)
+                    .padding(top = 10.dp)
             ) {
                 SocialButtons(
                     providers = providers,
-                    size = if (wide) 32.dp else 30.dp,
+                    size = if (wide) 40.dp else 38.dp,
                     spacing = if (wide) 14.dp else 10.dp,
                     enabled = enabled,
                     onProviderClick = onProviderClick
@@ -263,15 +273,24 @@ private fun SocialButtons(
         providers.forEach { name ->
             Box(
                 Modifier
-                    .size(size)
-                    .clip(CircleShape)
-                    .background(FieldGrey)
+                    .height(size)
+                    .hardSurface(
+                        color = Cream,
+                        offset = HardStyle.SmallOffset,
+                        shadowColor = Ink
+                    )
                     .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Login with $name") {
                         onProviderClick(name)
-                    },
+                    }
+                    .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(name.first().toString(), color = Ink, fontSize = 13.sp)
+                Text(
+                    name.uppercase(),
+                    color = Ink,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }
@@ -283,6 +302,7 @@ private fun LoginWithLabel(modifier: Modifier = Modifier) {
         "Login with",
         color = Ink,
         fontSize = 16.sp,
+        fontWeight = FontWeight.Bold,
         modifier = modifier.drawBehind {
             drawRect(
                 color = GreenDark,
@@ -316,5 +336,96 @@ fun HardMenuList(items: List<HardMenuItem>, modifier: Modifier = Modifier) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.copy(alpha = 0.15f)))
             }
         }
+    }
+}
+@Composable
+fun HardTabRow(
+    tabs: List<String>,
+    selectedIndex: Int,
+    onSelectTab: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .selectableGroup()
+    ) {
+        tabs.forEachIndexed { index, label ->
+            val selected = selectedIndex == index
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .background(if (selected) GreenLight else Cream)
+                    .border(1.dp, Ink)
+                    .selectable(selected, role = Role.Tab) { onSelectTab(index) }
+                    .padding(horizontal = 4.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Ink,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun HardSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    steps: Int = 0
+) {
+    val span = (valueRange.endInclusive - valueRange.start).takeIf { it > 0f } ?: 1f
+    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .alpha(if (enabled) 1f else 0.5f),
+        contentAlignment = Alignment.Center
+    ) {
+        // Full-width track underneath so the remaining adjustable range is always visible
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .background(FieldGrey)
+                .border(1.dp, Ink)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .fillMaxHeight()
+                    .background(Green)
+            )
+        }
+
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            steps = steps,
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth(),
+            colors = SliderDefaults.colors(
+                thumbColor = Ink,
+                activeTrackColor = Color.Transparent,
+                inactiveTrackColor = Color.Transparent,
+                activeTickColor = Color.Transparent,
+                inactiveTickColor = Color.Transparent,
+                disabledThumbColor = Ink,
+                disabledActiveTrackColor = Color.Transparent,
+                disabledInactiveTrackColor = Color.Transparent
+            )
+        )
     }
 }

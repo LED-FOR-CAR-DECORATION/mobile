@@ -39,16 +39,22 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.carled.app.domain.model.MirrorMode
+import com.carled.app.domain.model.PixelDocument
 import com.carled.app.domain.model.PixelTool
+import com.carled.app.presentation.components.HardButton
 import com.carled.app.presentation.components.MirageBackground
 import com.carled.app.presentation.components.MirageInk
 import com.carled.app.presentation.components.MirageMuted
 import com.carled.app.presentation.components.MirageSage
+import com.carled.app.presentation.components.WindowFrame
 import com.carled.app.presentation.components.miragePanel
 import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.Green
@@ -65,6 +71,9 @@ fun rasterizeBitmapToPixels(bitmap: Bitmap, targetWidth: Int, targetHeight: Int)
     scaled.getPixels(pixels, 0, targetWidth, 0, 0, targetWidth, targetHeight)
     return pixels.map { it }.toList()
 }
+
+private fun PixelDocument.hasDrawnContent(): Boolean =
+    pixels.any { it != 0 } || texts.isNotEmpty()
 
 @Composable
 fun StudioScreen(
@@ -123,8 +132,9 @@ fun StudioScreen(
     }
 
     fun back() {
+        val hasActualWork = doc?.hasDrawnContent() == true
         if (state.sending) viewModel.feedback("Đang gửi nội dung. Chờ thiết bị phản hồi trước khi rời màn hình.")
-        else if (state.dirty) leave = true else onBack()
+        else if (state.dirty && hasActualWork) leave = true else onBack()
     }
     BackHandler { back() }
     LaunchedEffect(doc != null) {
@@ -251,24 +261,77 @@ fun StudioScreen(
         onCreate = { w, h -> viewModel.create(w, h) }
     )
 
-    if (leave) AlertDialog(
-        onDismissRequest = { leave = false },
-        title = { Text("Rời bản vẽ?") },
-        text = { Text("Thay đổi chưa lưu sẽ bị mất. Chọn Lưu vào Gallery để giữ bản vẽ trên điện thoại. LIVE không tự lưu.") },
-        confirmButton = {
-            TextButton(onClick = {
-                leave = false; onBack()
-            }) { Text("Bỏ thay đổi") }
-        },
-        dismissButton = { TextButton(onClick = { leave = false }) { Text("Tiếp tục vẽ") } })
+    if (leave) {
+        Dialog(
+            onDismissRequest = { leave = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            WindowFrame(
+                title = "Rời bản vẽ?",
+                onClose = { leave = false },
+                modifier = Modifier
+                    .fillMaxWidth(0.95f)
+                    .widthIn(min = 340.dp, max = 560.dp)
+                    .padding(14.dp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = "Thay đổi chưa lưu sẽ bị mất. Chọn Lưu vào Gallery để giữ bản vẽ trên điện thoại. LIVE không tự lưu.",
+                        color = Ink,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp
+                    )
+                    HardButton(
+                        text = "Lưu & Thoát",
+                        onClick = {
+                            leave = false
+                            viewModel.save { onBack() }
+                        },
+                        filled = true,
+                        shadowOffset = 3.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HardButton(
+                            text = "Tiếp tục vẽ",
+                            onClick = { leave = false },
+                            filled = false,
+                            shadowOffset = 2.dp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                        )
+                        HardButton(
+                            text = "Bỏ thay đổi",
+                            onClick = {
+                                leave = false
+                                onBack()
+                            },
+                            filled = false,
+                            shadowOffset = 2.dp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     if (showMenu) NavMenuSheet(
         state = state,
         onSendToLed = viewModel::send,
         onSaveDraft = viewModel::save,
         onExportToGallery = { showExportDialog = true },
-        onHome = onBack,
-        onProfile = onProfile,
         close = { showMenu = false }
     )
 
@@ -415,11 +478,6 @@ private fun InteractiveGrid(state: StudioState, vm: StudioViewModel) {
             Modifier
                 .testTag("pixelCanvas")
                 .fillMaxWidth()
-                // Fixed viewport height — this is the dark workspace area, sized
-                // independently of the document's own aspect ratio. (Kept fixed
-                // rather than fillMaxHeight because this sits inside a
-                // verticalScroll column — an unbounded height there crashes,
-                // same issue already noted elsewhere in this codebase.)
                 .height(360.dp)
                 .clipToBounds()
                 .background(Color(0xff10160f))
@@ -487,7 +545,6 @@ private fun InteractiveGrid(state: StudioState, vm: StudioViewModel) {
                 dstSize = IntSize(canvasSize.width.toInt(), canvasSize.height.toInt()),
                 filterQuality = FilterQuality.None
             )
-            // Border now belongs to the canvas rectangle itself, not the viewport.
             drawRect(MirageInk, topLeft = Offset(p.x, p.y), size = canvasSize, style = Stroke(2f))
 
             if (state.grid && cell >= 3) {
@@ -542,7 +599,7 @@ private fun InteractiveGrid(state: StudioState, vm: StudioViewModel) {
                 color = MirageMuted,
                 style = MaterialTheme.typography.bodySmall
             )
-            TextButton(onClick = { zoom = 1f; pan = null }) { Text("Căn giữa") }
+            TextButton(onClick = { zoom = 1f; pan = null }) { Text("Căn giữa", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
         }
     }
 }

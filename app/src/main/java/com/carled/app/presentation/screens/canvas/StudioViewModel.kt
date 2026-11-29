@@ -179,16 +179,31 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
         }
     }
 
+    private fun PixelDocument.hasDrawnContent(): Boolean =
+        pixels.any { it != 0 } || texts.isNotEmpty()
+
+    private fun isEffectivelyDirty(document: PixelDocument?, name: String): Boolean {
+        if (document == null) return false
+        val nameChanged = name != savedName
+        val docChanged = if (saved == null && !document.hasDrawnContent()) {
+            false
+        } else {
+            document != saved
+        }
+        return nameChanged || docChanged
+    }
+
     fun create(w: Int, h: Int) {
         if (_state.value.sending) return; undo.clear(); redo.clear(); saved = null; clipboard =
             null; show(PixelDocument(w, h))
     }
 
     fun name(value: String) {
+        val trimmed = value.take(80)
         _state.update {
             it.copy(
-                name = value.take(80),
-                dirty = value.take(80) != savedName || it.document != saved
+                name = trimmed,
+                dirty = isEffectivelyDirty(it.document, trimmed)
             )
         }
     }
@@ -274,7 +289,7 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
                 document = document,
                 canUndo = undo.isNotEmpty(),
                 canRedo = redo.isNotEmpty(),
-                dirty = document != saved || it.name != savedName
+                dirty = isEffectivelyDirty(document, it.name)
             )
         }
         changed.trySend(Unit)
@@ -566,7 +581,7 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
         }
     }
 
-    fun save() {
+    fun save(onSaved: () -> Unit = {}) {
         val s = _state.value; if (s.sending) return
         val d = s.document ?: return
         viewModelScope.launch {
@@ -584,10 +599,11 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
                 .onSuccess {
                     saved = d; savedName = s.name; _state.update {
                     it.copy(
-                        dirty = it.document != d || it.name != savedName,
+                        dirty = isEffectivelyDirty(it.document, it.name),
                         feedback = "Đã lưu bản nháp trên điện thoại"
                     )
                 }
+                    onSaved()
                 }
                 .onFailure { feedback("Không thể lưu bản nháp: ${it.message}") }
         }

@@ -1,16 +1,25 @@
 package com.carled.app.presentation.screens.control
 
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.core.content.ContextCompat
+import com.carled.app.data.ble.bleScanPermissions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.carled.app.domain.model.ble.ConnectionState
-import com.carled.app.domain.model.device.MockDeviceInventory
+import com.carled.app.core.di.ServiceLocator
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.carled.app.domain.model.device.isValidDeviceName
 import com.carled.app.presentation.components.*
 import com.carled.app.presentation.theme.*
@@ -39,7 +48,10 @@ fun DeviceInfoScreen(
     val detailState = deviceIdLong?.let { detailStates[it] }
     val detail = (detailState as? DeviceDetailUiState.Loaded)?.detail
 
-    val deviceName = detail?.deviceName ?: listDevice?.deviceName
+    var confirmedName by remember(panelId, detail?.deviceName, listDevice?.deviceName) {
+        mutableStateOf<String?>(null)
+    }
+    val deviceName = confirmedName ?: detail?.deviceName ?: listDevice?.deviceName
     val macAddress = detail?.macAddress ?: listDevice?.macAddress
     val serialNumber = detail?.serialNumber ?: listDevice?.serialNumber
     val boundAt = detail?.boundAt ?: listDevice?.lastUpdated
@@ -51,10 +63,47 @@ fun DeviceInfoScreen(
     val connectedDevice = connectionState as? ConnectionState.Connected
     val connectedToThis = macAddress != null && connectedDevice?.deviceAddress == macAddress
 
+    val firmwareVm = if (deviceIdLong != null && macAddress != null) {
+        viewModel<FirmwareUpdateViewModel>(
+            key = "firmware-$deviceIdLong-$macAddress",
+            factory = viewModelFactory {
+                initializer {
+                    FirmwareUpdateViewModel(deviceIdLong, macAddress, ServiceLocator.firmwareRepository, ServiceLocator.firmwareBleClient)
+                }
+            }
+        )
+    } else null
+    val firmwareState = firmwareVm?.state?.collectAsState()?.value
+    val firmwareActive = firmwareState?.working == true
+    LaunchedEffect(firmwareState?.completed) {
+        if (firmwareState?.completed == true && deviceIdLong != null) {
+            ownedDevices.loadDeviceDetail(deviceIdLong)
+            ownedDevices.refresh()
+        }
+    }
+
     var attemptedMac by remember { mutableStateOf<String?>(null) }
     val connectingToThis = connectionState is ConnectionState.Connecting && attemptedMac == macAddress
     LaunchedEffect(connectionState) {
         if (connectionState !is ConnectionState.Connecting) attemptedMac = null
+    }
+
+    // Android 12+ needs BLUETOOTH_CONNECT/SCAN granted at runtime; without them
+    // connect() bails out with an Error state, so ask before dialing the MAC.
+    val context = LocalContext.current
+    val blePermissions = remember { bleScanPermissions() }
+    var connectError by remember { mutableStateOf<String?>(null) }
+    fun startConnect() {
+        connectError = null
+        attemptedMac = macAddress
+        macAddress?.let(connectDevice)
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        if (result.values.all { it }) startConnect()
+        else connectError = "Cần cấp quyền Thiết bị ở gần (Bluetooth) để kết nối với LED."
+    }
+    LaunchedEffect(connectionState) {
+        (connectionState as? ConnectionState.Error)?.let { connectError = it.message }
     }
 
     var rename by remember { mutableStateOf(false) }
@@ -68,14 +117,7 @@ fun DeviceInfoScreen(
             .fillMaxSize()
             .background(MirageBackground)
             .systemBarsPadding()
-            .padding(8.dp)
     ) {
-        // FIX: no wrapping Column(...verticalScroll...) here — WindowFrame's own
-        // content Column already applies verticalScroll internally. Stacking a
-        // second verticalScroll Column around it gave the inner one an unbounded
-        // (infinity) height constraint, which Compose disallows and crashed on.
-        // Items are now placed directly in this ColumnScope, matching how
-        // MirageControlScreen uses WindowFrame (no extra scroll wrapper there either).
         WindowFrame(title = "Thông tin thiết bị", onClose = back, modifier = Modifier.fillMaxSize()) {
             if (deviceName == null) {
                 Text(
@@ -84,7 +126,7 @@ fun DeviceInfoScreen(
                 )
             } else {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Connection", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("Kết nối với thiết bị:", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
 
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.flatSurface(color = Cream).padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -111,6 +153,7 @@ fun DeviceInfoScreen(
                     when {
                         connectedToThis -> HardButton(
                             text = "Ngắt kết nối",
+                            enabled = !firmwareActive,
                             onClick = disconnectDevice,
                             filled = false,
                             shadowOffset = HardStyle.CardOffset,
@@ -124,15 +167,21 @@ fun DeviceInfoScreen(
                             modifier = Modifier.fillMaxWidth().height(56.dp)
                         )
                         else -> HardButton(
-                            text = "Connect to device",
+                            text = "Kết nối với thiết bị",
                             onClick = {
-                                attemptedMac = macAddress
-                                macAddress?.let(connectDevice)
+                                val granted = blePermissions.all {
+                                    ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+                                }
+                                if (granted) startConnect() else permissionLauncher.launch(blePermissions)
                             },
                             enabled = macAddress != null,
                             shadowOffset = HardStyle.CardOffset,
                             modifier = Modifier.fillMaxWidth().height(56.dp)
                         )
+                    }
+
+                    if (!connectedToThis && !connectingToThis) {
+                        connectError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
                     }
 
                     if (connectedToThis) {
@@ -146,11 +195,11 @@ fun DeviceInfoScreen(
                     }
                 }
 
-                DeviceSection(title = "Firmware versions") {
-                    remember { MockDeviceInventory.firmwareReleases() }.forEach { release -> FirmwareReleaseCard(release) }
+                DeviceSection(title = "Firmware thiết bị") {
+                    firmwareVm?.let { FirmwareUpdateSection(it, connectedToThis) }
                 }
 
-                DeviceSection(title = "Device info") {
+                DeviceSection(title = "Thông tin chi tiết thiết bị") {
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -205,7 +254,12 @@ fun DeviceInfoScreen(
                     renameScope.launch {
                         try {
                             vm.renameDevice(draftName)
+                            confirmedName = draftName
                             rename = false
+                            if (deviceIdLong != null) {
+                                ownedDevices.loadDeviceDetail(deviceIdLong)
+                            }
+                            ownedDevices.refresh()
                         } catch (e: CancellationException) {
                             if (e is kotlinx.coroutines.TimeoutCancellationException) {
                                 renameError = "LED chưa xác nhận. Kiểm tra kết nối và cập nhật firmware LED."

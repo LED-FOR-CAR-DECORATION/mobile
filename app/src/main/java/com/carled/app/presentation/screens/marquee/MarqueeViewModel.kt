@@ -1,9 +1,12 @@
 package com.carled.app.presentation.screens.marquee
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.carled.app.domain.model.LedMode
 import com.carled.app.domain.model.TelemetryEvent
 import com.carled.app.domain.model.MarqueeLayout
+import com.carled.app.domain.model.ServerTextProfilePlanProvider
 import com.carled.app.domain.model.TextProfile
 import com.carled.app.domain.model.TextProfilePlan
 import com.carled.app.domain.model.TextProfileRepository
@@ -28,7 +31,11 @@ import kotlinx.coroutines.flow.first
 data class TextProfilesState(val entries: List<TextProfile> = emptyList(), val plan: TextProfilePlan = TextProfilePlan.BASIC,
                              val selectedId: String? = null, val busy: Boolean = false, val loaded: Boolean = false, val error: String? = null)
 
-class MarqueeViewModel(private val bleUseCases: BleUseCases, private val profileStore: TextProfileRepository? = null) : ViewModel() {
+class MarqueeViewModel(
+    private val bleUseCases: BleUseCases,
+    private val profileStore: TextProfileRepository? = null,
+    private val planProvider: ServerTextProfilePlanProvider? = null
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MarqueeUiState())
     val uiState: StateFlow<MarqueeUiState> = _uiState.asStateFlow()
@@ -37,7 +44,24 @@ class MarqueeViewModel(private val bleUseCases: BleUseCases, private val profile
     val hasProfiles = profileStore != null
     private val _profiles = MutableStateFlow(TextProfilesState())
     val profiles = _profiles.asStateFlow()
-    init { reloadProfiles() }
+    init {
+        reloadProfiles()
+        refreshPlan()
+    }
+
+    fun refreshPlan() {
+        val provider = planProvider ?: return
+        viewModelScope.launch {
+            try {
+                provider.refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("MarqueeVM", "Subscription plan refresh failed; keeping last known plan", e)
+            }
+            _profiles.update { it.copy(plan = provider.currentPlan()) }
+        }
+    }
     fun clearProfileError() { _profiles.update { it.copy(error = null) } }
     fun reloadProfiles() {
         val store=profileStore ?: return
@@ -55,7 +79,7 @@ class MarqueeViewModel(private val bleUseCases: BleUseCases, private val profile
     fun selectProfile(id:String) {
         if (_uiState.value.isSending || _profiles.value.busy) return
         val p=_profiles.value.entries.firstOrNull { it.id==id } ?: return
-        _uiState.update { it.copy(text=p.text,size=p.size,speed=p.speed,scrollMode=p.mode,r=p.r,g=p.g,b=p.b,rainbow=p.rainbow,feedbackMessage="Đã nạp profile ${p.name}. Chọn Hiển thị trên LED để phát.") }
+        _uiState.update { it.copy(text=p.text,size=p.size,speed=p.speed,scrollMode=p.mode,r=p.r,g=p.g,b=p.b,rainbow=p.rainbow,blinkSpeed=p.blinkSpeed,feedbackMessage="Đã nạp profile ${p.name}. Chọn Hiển thị trên LED để phát.") }
         _profiles.update { it.copy(selectedId=id,error=null) }
     }
     fun saveProfile(name:String, update:Boolean, onSaved:()->Unit = {}) {
@@ -64,7 +88,7 @@ class MarqueeViewModel(private val bleUseCases: BleUseCases, private val profile
         if (ps.busy || !ps.loaded || _uiState.value.isSending) return
         val id=if(update) ps.selectedId ?: return else UUID.randomUUID().toString()
         val s=_uiState.value
-        val p=TextProfile(id,name.trim(),MarqueeLayout.clean(s.text),s.size,s.speed,s.scrollMode,s.r,s.g,s.b,s.rainbow)
+        val p=TextProfile(id,name.trim(),MarqueeLayout.clean(s.text),s.size,s.speed,s.scrollMode,s.r,s.g,s.b,s.rainbow,s.blinkSpeed)
         try { p.validate() } catch(e:Exception) { _profiles.update { it.copy(error=e.message) };return }
         _profiles.update { it.copy(busy=true,error=null) }
         viewModelScope.launch {
@@ -102,7 +126,11 @@ class MarqueeViewModel(private val bleUseCases: BleUseCases, private val profile
     }
 
     fun updateSize(size: Int) {
-        _uiState.update { it.copy(size = size.coerceIn(1, 2)) }
+        _uiState.update { it.copy(size = size.coerceIn(MarqueeLayout.SCALE_RANGE.first, MarqueeLayout.SCALE_RANGE.last)) }
+    }
+
+    fun updateBlinkSpeed(speed: Int) {
+        _uiState.update { it.copy(blinkSpeed = speed.coerceIn(1, 100)) }
     }
 
     fun toggleRainbow() {
@@ -122,14 +150,29 @@ class MarqueeViewModel(private val bleUseCases: BleUseCases, private val profile
     }
 
     fun stopMarquee() {
+        if (_uiState.value.isSending) return
+        if (bleUseCases.getConnectionState().value !is ConnectionState.Connected) {
+            _uiState.update { it.copy(feedbackMessage = "Kết nối LED trước khi dừng chạy chữ.") }
+            return
+        }
+        _uiState.update { it.copy(isSending = true, feedbackMessage = null) }
         viewModelScope.launch {
-            // Chuyển về Mode 1: Static Color
-            bleUseCases.sendModeCommand(com.carled.app.domain.model.LedMode.STATIC_COLOR, 50)
-            _uiState.update {
-                it.copy(
-                    lastEventText = null,
-                    feedbackMessage = "Đã dừng chạy chữ (chuyển về Màu tĩnh)"
-                )
+            try {
+                bleUseCases.sendModeCommand(LedMode.STATIC_COLOR, 50)
+                _uiState.update {
+                    it.copy(
+                        lastEventText = null,
+                        feedbackMessage = "Đã dừng chạy chữ (chuyển về Màu tĩnh)"
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(feedbackMessage = "Không dừng được chạy chữ: ${e.message}")
+                }
+            } finally {
+                _uiState.update { it.copy(isSending = false) }
             }
         }
     }
@@ -150,7 +193,7 @@ class MarqueeViewModel(private val bleUseCases: BleUseCases, private val profile
         val cleanText = MarqueeLayout.clean(state.text)
         val layout = MarqueeLayout.fit(cleanText, state.size)
         if (state.scrollMode != "scroll_left" && !layout.fits) {
-            _uiState.update { it.copy(feedbackMessage = "Chữ vượt khung 64×32 ở cỡ 5×7. Rút ngắn còn tối đa 40 ký tự hoặc chọn Cuộn trái.") }; return
+            _uiState.update { it.copy(feedbackMessage = "Chữ vượt khung 64×32 ở cỡ ${layout.glyphLabel}. Rút ngắn nội dung, giảm cỡ chữ hoặc chọn Cuộn trái.") }; return
         }
         _uiState.update { it.copy(isSending = true, feedbackMessage = null) }
         viewModelScope.launch {
@@ -171,7 +214,7 @@ class MarqueeViewModel(private val bleUseCases: BleUseCases, private val profile
                             width = 64,
                             height = 32,
                             frameCount = 2,
-                            frameDelayMs = MarqueeLayout.BLINK_FRAME_DELAY_MS
+                            frameDelayMs = blinkDelayMs(state.blinkSpeed)
                         )
                         else bleUseCases.uploadProjection(
                             rgb565Data = layout.projection(false, color),
@@ -205,6 +248,8 @@ class MarqueeViewModel(private val bleUseCases: BleUseCases, private val profile
     }
 
     companion object {
+        fun blinkDelayMs(speed: Int): Int = (1050 - speed.coerceIn(1, 100) * 9).coerceIn(150, 1000)
+
         fun removeVietnameseTones(str: String): String {
             var s = str
             s = s.replace("[àáạảãâầấậẩẫăằắặẳẵ]".toRegex(), "a")

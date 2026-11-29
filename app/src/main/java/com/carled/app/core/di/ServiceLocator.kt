@@ -12,23 +12,31 @@ import com.carled.app.data.repository.DeviceClaimRepositoryImpl
 import com.carled.app.data.repository.DeviceRepositoryImpl
 import com.carled.app.data.repository.ProductRepositoryImpl
 import com.carled.app.data.remote.dto.RefreshTokenRequest
+import com.carled.app.data.repository.CharacterRepositoryImpl
 import com.carled.app.data.repository.CommissionPricingRepositoryImpl
 import com.carled.app.data.repository.CommissionRepositoryImpl
 import com.carled.app.data.repository.MediaRepositoryImpl
+import com.carled.app.data.repository.SubscriptionRepositoryImpl
+import com.carled.app.domain.model.ServerTextProfilePlanProvider
 import com.carled.app.domain.repository.AuthRepository
 import com.carled.app.domain.repository.BleDeviceRepository
+import com.carled.app.domain.repository.CharacterRepository
 import com.carled.app.domain.repository.CommissionPricingRepository
 import com.carled.app.domain.repository.CommissionRepository
 import com.carled.app.domain.repository.DeviceClaimRepository
 import com.carled.app.domain.repository.DeviceRepository
 import com.carled.app.domain.repository.MediaRepository
 import com.carled.app.domain.repository.ProductRepository
+import com.carled.app.domain.repository.SubscriptionRepository
+import com.carled.app.domain.usecase.auth.ForgotPasswordUseCase
 import com.carled.app.domain.usecase.auth.GoogleAuthUseCase
 import com.carled.app.domain.usecase.ble.*
 import com.carled.app.domain.usecase.auth.LoginUseCase
 import com.carled.app.domain.usecase.auth.LogoutUseCase
 import com.carled.app.domain.usecase.auth.RegisterUseCase
 import com.carled.app.domain.usecase.auth.ResendVerificationUseCase
+import com.carled.app.domain.usecase.auth.ResetPasswordUseCase
+import com.carled.app.domain.usecase.auth.UpdateProfileUseCase
 import com.carled.app.domain.usecase.auth.VerifyEmailUseCase
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
@@ -123,11 +131,23 @@ object ServiceLocator {
                 HttpLoggingInterceptor.Level.NONE
         }
         OkHttpClient.Builder()
-            .addInterceptor(logging)
+            .addInterceptor { chain ->
+                // OTA session responses contain a download capability.
+                if (chain.request().url.encodedPath.endsWith("/ota/sessions")) {
+                    chain.proceed(chain.request())
+                } else {
+                    logging.intercept(chain)
+                }
+            }
             .authenticator(tokenAuthenticator)
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            // Needed for CommissionChatSocket's long-lived WebSocket: without a
+            // ping interval OkHttp never notices an idled/dead connection (NAT
+            // timeout, proxy, backgrounding), so live chat messages would stop
+            // arriving until something forced a fresh connect.
+            .pingInterval(15, TimeUnit.SECONDS)
             .build()
     }
 
@@ -184,6 +204,17 @@ object ServiceLocator {
         )
     }
 
+    val firmwareBleClient by lazy {
+        com.carled.app.data.ble.FirmwareBleClient(bleManager)
+    }
+
+    val firmwareRepository by lazy {
+        com.carled.app.data.repository.FirmwareRepository(
+            apiService, userPreferences,
+            requireContext().getSharedPreferences("firmware_ota", Context.MODE_PRIVATE), gson
+        )
+    }
+
     val commissionPricingRepository: CommissionPricingRepository by lazy {
         CommissionPricingRepositoryImpl(apiService)
     }
@@ -199,6 +230,22 @@ object ServiceLocator {
     }
     val mediaRepository: MediaRepository by lazy {
         MediaRepositoryImpl(requireContext(), apiService, plainHttpClient, deviceAuthHeaderProvider)
+    }
+    val characterRepository: CharacterRepository by lazy {
+        CharacterRepositoryImpl(apiService, deviceAuthHeaderProvider)
+    }
+
+    // -------------------------------------------------------------------------
+    // Subscriptions — drives the marquee text-profile slot limit from the
+    // customer's real entitlements instead of the hardcoded BASIC default.
+    // -------------------------------------------------------------------------
+
+    val subscriptionRepository: SubscriptionRepository by lazy {
+        SubscriptionRepositoryImpl(apiService, deviceAuthHeaderProvider)
+    }
+
+    val textProfilePlanProvider: ServerTextProfilePlanProvider by lazy {
+        ServerTextProfilePlanProvider(subscriptionRepository)
     }
 
 
@@ -231,10 +278,15 @@ object ServiceLocator {
 
     val loginUseCase: LoginUseCase by lazy { LoginUseCase(authRepository) }
     val registerUseCase: RegisterUseCase by lazy { RegisterUseCase(authRepository) }
-    val logoutUseCase: LogoutUseCase by lazy { LogoutUseCase(authRepository) }
+    val logoutUseCase: LogoutUseCase by lazy {
+        LogoutUseCase(authRepository, onLoggedOut = { textProfilePlanProvider.reset() })
+    }
     val verifyEmailUseCase: VerifyEmailUseCase by lazy { VerifyEmailUseCase(authRepository) }
     val resendVerificationUseCase: ResendVerificationUseCase by lazy { ResendVerificationUseCase(authRepository) }
     val googleAuthUseCase: GoogleAuthUseCase by lazy { GoogleAuthUseCase(authRepository) }
+    val forgotPasswordUseCase: ForgotPasswordUseCase by lazy { ForgotPasswordUseCase(authRepository) }
+    val resetPasswordUseCase: ResetPasswordUseCase by lazy { ResetPasswordUseCase(authRepository) }
+    val updateProfileUseCase: UpdateProfileUseCase by lazy { UpdateProfileUseCase(authRepository) }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
