@@ -107,7 +107,7 @@ class TextProfilesTest {
    compose.runOnIdle { vm.saveProfile("Ba",false) }
    compose.waitUntil(5000) { vm.profiles.value.entries.size==3 && !vm.profiles.value.busy }
    compose.onNodeWithText("Lưu mới").performScrollTo().assertIsNotEnabled()
-   compose.onNodeWithText("Mở rộng lên 10 profile").performScrollTo().performClick()
+   compose.onNodeWithText("Mở rộng gói profile").performScrollTo().performClick()
    compose.onNodeWithText("Đã hiểu").performClick()
    compose.runOnIdle { assertEquals(3,vm.profiles.value.plan.limit) }
    compose.onNodeWithText("Chọn profile").performClick();compose.onNodeWithText("Xóa Ba").performScrollTo().performClick()
