@@ -77,8 +77,8 @@ fun TextProfilesPanel(vm: MarqueeViewModel, contentValid: Boolean) {
                     modifier = Modifier.fillMaxWidth().height(46.dp)
                 )
             }
-            if (profiles.plan == TextProfilePlan.BASIC) {
-                TextButton({ upgrade = true }) { Text("Mở rộng lên 10 profile") }
+            if (profiles.plan.limit < 20) {
+                TextButton({ upgrade = true }) { Text("Mở rộng gói profile") }
             }
             if (profiles.entries.size >= profiles.plan.limit) {
                 Text("Đã đủ slot. Bạn vẫn có thể cập nhật hoặc xóa profile cũ.", color = MirageMuted, fontSize = 12.sp)
@@ -149,7 +149,13 @@ fun TextProfilesPanel(vm: MarqueeViewModel, contentValid: Boolean) {
     if (upgrade) AlertDialog(
         onDismissRequest = { upgrade = false },
         title = { Text("Mở rộng profile chữ", color = Ink, fontWeight = FontWeight.Bold) },
-        text = { Text("Gói mặc định: 3 profile. Gói mở rộng: 10 profile.\n\nGói mở rộng chưa được mở bán trong phiên bản này. Các profile hiện có vẫn được giữ lại khi thay đổi gói.") },
-        confirmButton = { TextButton({ upgrade = false }) { Text("Đã hiểu") } }
+        text = { Text("Gói mặc định cho phép lưu 3 profile chữ. Bạn có thể nâng cấp gói hội viên trên Website Lumintra để mở rộng lên 5, 10 hoặc 20 profile, sau đó bấm Làm mới gói để cập nhật ngay.\n\nCác profile hiện có luôn được giữ lại khi thay đổi gói.") },
+        confirmButton = {
+            TextButton({
+                vm.refreshPlan()
+                upgrade = false
+            }) { Text("Làm mới gói") }
+        },
+        dismissButton = { TextButton({ upgrade = false }) { Text("Đã hiểu") } }
     )
 }

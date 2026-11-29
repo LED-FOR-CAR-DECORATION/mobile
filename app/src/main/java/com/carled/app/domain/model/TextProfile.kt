@@ -85,9 +85,16 @@ class ServerTextProfilePlanProvider(
         when (val result = subscriptionRepository.getActiveSubscriptions()) {
             is Resource.Success -> {
                 val best = result.data.maxByOrNull { it.maxMobileProfiles }
+                val effectiveLimit = maxOf(
+                    TextProfilePlan.BASIC.limit,
+                    best?.maxMobileProfiles ?: TextProfilePlan.BASIC.limit
+                )
                 cached.set(
-                    best?.let { TextProfilePlan.fromServerLimit(it.maxMobileProfiles, it.planName) }
-                        ?: TextProfilePlan.BASIC
+                    if (effectiveLimit <= TextProfilePlan.BASIC.limit) {
+                        TextProfilePlan.BASIC
+                    } else {
+                        TextProfilePlan.fromServerLimit(effectiveLimit, best?.planName)
+                    }
                 )
             }
             is Resource.Error -> Unit // keep last known-good plan
