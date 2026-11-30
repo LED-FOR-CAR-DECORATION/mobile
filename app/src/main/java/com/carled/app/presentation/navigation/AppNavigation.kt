@@ -98,12 +98,21 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
 
     var homeTab by rememberSaveable { mutableIntStateOf(HOME_TAB_HOME) }
 
-    // A same-account re-login reuses the retained MarqueeViewModel (same key), so its
-    // init{} doesn't run again. Keying on the instance re-fetches the subscription plan
-    // each time the ViewModel (re)appears after login.
+
     LaunchedEffect(marquee) { marquee?.refreshPlan() }
 
-    val goBack: () -> Unit = { navController.popBackStack() }
+
+    var backNavigationInFlight by remember { mutableStateOf(false) }
+    val currentBackStackEntry by navController.currentBackStackEntryAsState()
+    LaunchedEffect(currentBackStackEntry) {
+        backNavigationInFlight = false
+    }
+    val goBack: () -> Unit = {
+        if (!backNavigationInFlight) {
+            backNavigationInFlight = true
+            navController.popBackStack()
+        }
+    }
     val goScan: () -> Unit = { navController.navigate(NavRoute.Scan.route) }
     val goConnectDevice: () -> Unit = {
         homeTab = HOME_TAB_CONTROL

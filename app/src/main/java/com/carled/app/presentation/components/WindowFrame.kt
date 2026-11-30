@@ -20,6 +20,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -94,7 +98,9 @@ private fun WindowTitleBar(title: String, onClose: (() -> Unit)?) {
             fontSize = 13.sp,
             modifier = Modifier.padding(start = 6.dp).weight(1f)
         )
-        WindowButton(GreenDark, "Close", width = 72.dp, onClick = onClose) { CloseGlyph() }
+        if (onClose != null) {
+            WindowButton(GreenDark, "Close", width = 72.dp, onClick = onClose) { CloseGlyph() }
+        }
     }
 }
 
@@ -106,6 +112,9 @@ private fun WindowButton(
     onClick: (() -> Unit)?,
     glyph: @Composable () -> Unit
 ) {
+
+    var triggered by remember { mutableStateOf(false) }
+
     Box(
         Modifier
             .width(width)
@@ -113,7 +122,14 @@ private fun WindowButton(
             .background(color)
             .border(0.75.dp, Ink)
             .semantics { contentDescription = label }
-            .clickable(enabled = onClick != null, role = Role.Button, onClickLabel = label) { onClick?.invoke() },
+            .clickable(
+                enabled = onClick != null && !triggered,
+                role = Role.Button,
+                onClickLabel = label
+            ) {
+                triggered = true
+                onClick?.invoke()
+            },
         contentAlignment = Alignment.Center
     ) { glyph() }
 }

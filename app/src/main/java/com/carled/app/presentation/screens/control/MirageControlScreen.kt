@@ -6,9 +6,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.presentation.components.*
 import com.carled.app.presentation.theme.*
 
@@ -23,6 +25,11 @@ fun MirageControlScreen(
 ) {
     val feedbackMessage by vm.feedbackMessage.collectAsState()
     val devicesState by ownedDevices.uiState.collectAsState()
+    val connectionState by vm.connectionState.collectAsState()
+    // BLE only holds one connection at a time, so once it's Connected, every
+    // other owned device is unreachable until this one disconnects — grey
+    // those rows out rather than let the user tap into a dead end.
+    val connectedMac = (connectionState as? ConnectionState.Connected)?.deviceAddress
     var help by remember { mutableStateOf(false) }
 
     Box(
@@ -51,9 +58,12 @@ fun MirageControlScreen(
                                 EmptyRow("Chưa có thiết bị nào. Nhấn + để quét mã QR và thêm thiết bị.")
                             } else {
                                 state.devices.forEach { device ->
+                                    val isConnectedDevice = connectedMac != null && device.macAddress == connectedMac
                                     OwnedDeviceRow(
                                         label = device.deviceName,
                                         serialNumber = device.serialNumber ?: "—",
+                                        enabled = connectedMac == null || isConnectedDevice,
+                                        connected = isConnectedDevice,
                                         onOpenInfo = { openDeviceInfo(device.id) }
                                     )
                                 }
@@ -82,26 +92,37 @@ fun MirageControlScreen(
 private fun OwnedDeviceRow(
     label: String,
     serialNumber: String,
+    enabled: Boolean,
+    connected: Boolean,
     onOpenInfo: () -> Unit
 ) {
     Row(
         Modifier
             .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.45f)
             .flatSurface(color = Cream)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
             Text(label, color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Text("Serial: $serialNumber", color = MirageMuted, fontSize = 12.sp)
+            Text(
+                if (connected) "Serial: $serialNumber · Đã kết nối" else "Serial: $serialNumber",
+                color = MirageMuted,
+                fontSize = 12.sp
+            )
         }
         Spacer(Modifier.width(8.dp))
 
         // Slimmer height using reduced vertical padding (4.dp)
         Box(
             Modifier
-                .hardSurface(color = GreenLight, offset = 4.dp, borderWidth = 2.dp)
-                .clickable(onClick = onOpenInfo)
+                .hardSurface(
+                    color = if (enabled) GreenLight else MirageMuted.copy(alpha = 0.25f),
+                    offset = 4.dp,
+                    borderWidth = 2.dp
+                )
+                .clickable(enabled = enabled, onClick = onOpenInfo)
                 .padding(horizontal = 10.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center
         ) {

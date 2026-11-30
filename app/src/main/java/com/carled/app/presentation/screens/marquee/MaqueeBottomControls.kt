@@ -19,14 +19,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.carled.app.R
 import com.carled.app.presentation.components.MirageInk
 import com.carled.app.presentation.components.MirageMuted
 import com.carled.app.presentation.components.flatSurface
@@ -34,14 +32,11 @@ import com.carled.app.presentation.components.hardSurface
 import com.carled.app.presentation.theme.*
 import kotlin.math.roundToInt
 
-internal enum class MenuAnchor { TOP, BOTTOM }
-
 @Composable
 internal fun MarqueeTitleBar(
     title: String,
     connected: Boolean,
     sending: Boolean,
-    showMenuOnTop: Boolean,
     onMenu: () -> Unit,
     onClose: () -> Unit
 ) {
@@ -53,16 +48,14 @@ internal fun MarqueeTitleBar(
             .border(2.dp, Ink),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (showMenuOnTop) {
-            BurgerMenuButton(
-                onClick = onMenu,
-                modifier = Modifier.padding(start = 8.dp)
-            )
-        }
+        BurgerMenuButton(
+            onClick = onMenu,
+            modifier = Modifier.padding(start = 8.dp)
+        )
 
         Box(
             modifier = Modifier
-                .padding(start = if (showMenuOnTop) 4.dp else 10.dp)
+                .padding(start = 4.dp)
                 .size(16.dp)
                 .clip(CircleShape)
                 .background(if (connected) Green else Color(0xFF9FB5A5))
@@ -145,12 +138,8 @@ internal fun MarqueeBottomBar(
     enabled: Boolean,
     canSend: Boolean,
     sizeLabel: String,
-    menuAnchor: MenuAnchor,
     hasProfiles: Boolean,
     editable: Boolean,
-    hasAnyProfile: Boolean,
-    canUpdateNow: Boolean,
-    canCreateNow: Boolean,
     profileNameInput: String,
     fallbackProfileName: String,
     onProfileNameChange: (String) -> Unit,
@@ -161,8 +150,6 @@ internal fun MarqueeBottomBar(
     onSend: () -> Unit,
     onOpenMenu: () -> Unit,
     onOpenSize: () -> Unit,
-    onUpdateProfile: () -> Unit,
-    onCreateProfile: () -> Unit,
     onSwitchProfile: () -> Unit
 ) {
     Column(
@@ -182,9 +169,7 @@ internal fun MarqueeBottomBar(
         ) {
             BurgerMenuButton(
                 onClick = onOpenMenu,
-                modifier = Modifier.testTag(
-                    if (menuAnchor == MenuAnchor.BOTTOM) "marqueeBottomMenuActive" else "marqueeBottomMenu"
-                )
+                modifier = Modifier.testTag("marqueeBottomMenu")
             )
 
             Box(
@@ -334,38 +319,12 @@ internal fun MarqueeBottomBar(
             }
 
             if (hasProfiles) {
-                IconButton(
-                    onClick = onUpdateProfile,
-                    enabled = canUpdateNow,
-                    modifier = Modifier.size(32.dp).testTag("updateProfileButton")
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_save),
-                        contentDescription = "Cập nhật profile",
-                        tint = Color.Unspecified,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                IconButton(
-                    onClick = onCreateProfile,
-                    enabled = canCreateNow,
-                    modifier = Modifier.size(32.dp).testTag("createProfileButton")
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_edit),
-                        contentDescription = "Tạo profile mới",
-                        tint = Color.Unspecified,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
                 Box(
                     modifier = Modifier
                         .height(30.dp)
-                        .alpha(if (editable && hasAnyProfile) 1f else 0.5f)
+                        .alpha(if (editable) 1f else 0.5f)
                         .flatSurface(color = Color(0xFFD6D8D4), borderWidth = 1.5.dp)
-                        .clickable(enabled = editable && hasAnyProfile, onClick = onSwitchProfile)
+                        .clickable(enabled = editable, onClick = onSwitchProfile)
                         .padding(horizontal = 8.dp)
                         .testTag("switchProfileButton"),
                     contentAlignment = Alignment.Center

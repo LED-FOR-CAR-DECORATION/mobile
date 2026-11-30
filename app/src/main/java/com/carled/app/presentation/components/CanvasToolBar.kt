@@ -383,8 +383,6 @@ fun NavMenuSheet(
     onSendToLed: () -> Unit,
     onSaveDraft: () -> Unit,
     onExportToGallery: () -> Unit,
-    onHome: () -> Unit,
-    onProfile: () -> Unit,
     close: () -> Unit
 ) {
     ModalBottomSheet(onDismissRequest = close) {
@@ -436,20 +434,6 @@ fun NavMenuSheet(
                     .fillMaxWidth()
                     .testTag("exportToGalleryMenu"),
                 enabled = !state.sending,
-                secondary = true
-            )
-
-            MirageButton(
-                text = "Về danh sách thiết kế",
-                onClick = { close(); onHome() },
-                modifier = Modifier.fillMaxWidth(),
-                secondary = true
-            )
-
-            MirageButton(
-                text = "Hồ sơ",
-                onClick = { close(); onProfile() },
-                modifier = Modifier.fillMaxWidth(),
                 secondary = true
             )
 
