@@ -22,6 +22,7 @@ import com.carled.app.data.local.TextProfileStore
 import com.carled.app.domain.model.CustomerOwnedCharacterResponse
 import com.carled.app.domain.model.User
 import com.carled.app.domain.model.ble.ConnectionState
+import com.carled.app.domain.voice.VoiceNavigationTarget
 import com.carled.app.presentation.screens.auth.*
 import com.carled.app.presentation.screens.canvas.*
 import com.carled.app.presentation.screens.claim.ClaimDeviceScreen
@@ -47,7 +48,11 @@ private fun <T : ViewModel> factory(create: () -> T) = object : ViewModelProvide
 }
 
 @Composable
-fun AppNavigation(navController: NavHostController = rememberNavController()) {
+fun AppNavigation(
+    navController: NavHostController = rememberNavController(),
+    pendingVoiceTarget: VoiceNavigationTarget? = null,
+    onVoiceTargetConsumed: () -> Unit = {}
+) {
     val context = LocalContext.current.applicationContext
     val control: ControlViewModel = viewModel(factory = factory { ControlViewModel(ServiceLocator.bleUseCases) })
     val scanner: ScanViewModel = viewModel(factory = factory { ScanViewModel(ServiceLocator.bleUseCases) })
@@ -139,6 +144,59 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
             homeTab = HOME_TAB_HOME
             navController.navigate(NavRoute.Login.route) { popUpTo(0) { inclusive = true } }
         }
+    }
+
+    LaunchedEffect(pendingVoiceTarget, user?.id, marquee) {
+        val target = pendingVoiceTarget ?: return@LaunchedEffect
+        if (user == null) return@LaunchedEffect
+
+        when (target) {
+            VoiceNavigationTarget.Home -> {
+                homeTab = HOME_TAB_HOME
+                navController.navigate(NavRoute.Main.route) {
+                    popUpTo(NavRoute.Main.route) { inclusive = false }
+                    launchSingleTop = true
+                }
+            }
+            VoiceNavigationTarget.Gallery -> {
+                homeTab = HOME_TAB_LIBRARY
+                navController.navigate(NavRoute.Main.route) {
+                    popUpTo(NavRoute.Main.route) { inclusive = false }
+                    launchSingleTop = true
+                }
+            }
+            VoiceNavigationTarget.Control -> {
+                homeTab = HOME_TAB_CONTROL
+                navController.navigate(NavRoute.Main.route) {
+                    popUpTo(NavRoute.Main.route) { inclusive = false }
+                    launchSingleTop = true
+                }
+            }
+            is VoiceNavigationTarget.TextProfiles -> {
+                target.selectProfileId?.let { profileId ->
+                    marquee?.selectProfile(profileId)
+                }
+                navController.navigate(NavRoute.Marquee.route) {
+                    launchSingleTop = true
+                }
+            }
+            is VoiceNavigationTarget.CharacterDetail -> {
+                navController.navigate(NavRoute.Character.create(target.characterId.toString())) {
+                    launchSingleTop = true
+                }
+            }
+            VoiceNavigationTarget.PhotoUpload -> {
+                navController.navigate(NavRoute.Photo.route) {
+                    launchSingleTop = true
+                }
+            }
+            VoiceNavigationTarget.Studio -> {
+                navController.navigate(NavRoute.Studio.create(null)) {
+                    launchSingleTop = true
+                }
+            }
+        }
+        onVoiceTargetConsumed()
     }
 
     NavHost(navController, startDestination = start) {

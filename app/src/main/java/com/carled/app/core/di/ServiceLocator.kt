@@ -173,7 +173,8 @@ object ServiceLocator {
     val bleDeviceRepository: BleDeviceRepository by lazy {
         BleDeviceRepositoryImpl(
             bleManager = bleManager,
-            isMacOwned = deviceRepository::isMacOwned
+            isMacOwned = deviceRepository::isMacOwned,
+            onOwnedDeviceConnected = userPreferences::saveLastDeviceMac
         )
     }
 
@@ -252,6 +253,18 @@ object ServiceLocator {
 
     val textProfilePlanProvider: ServerTextProfilePlanProvider by lazy {
         ServerTextProfilePlanProvider(subscriptionRepository)
+    }
+
+    val voiceLedCommandExecutor: com.carled.app.domain.voice.VoiceLedCommandExecutor by lazy {
+        com.carled.app.domain.voice.VoiceLedCommandExecutor(
+            context = requireContext(),
+            userPreferences = userPreferences,
+            planProvider = textProfilePlanProvider,
+            characterRepository = characterRepository,
+            deviceRepository = deviceRepository,
+            bleUseCases = bleUseCases,
+            httpClient = plainHttpClient
+        )
     }
 
 
