@@ -213,6 +213,26 @@ fun MirageHomeScreen(
                                         Text("Tải lên/Chiếu ảnh từ kho ảnh cá nhân.", color = Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
                                         ChevronGlyph()
                                     }
+
+                                    Row(
+                                        Modifier.fillMaxWidth().flatSurface(color = Cream)
+                                            .clickable {
+                                                context.startActivity(
+                                                    android.content.Intent(
+                                                        context,
+                                                        com.carled.app.presentation.voice.VoiceCommandActivity::class.java
+                                                    )
+                                                )
+                                            }.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                                            Image(painterResource(R.drawable.ic_mic_led), contentDescription = null, modifier = Modifier.size(30.dp))
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Text("Ra lệnh giọng nói: Đổi nhanh Profile chữ / Ảnh LED.", color = Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                        ChevronGlyph()
+                                    }
                                     Row(
                                         Modifier.fillMaxWidth().flatSurface(color = Cream)
                                             .clickable(onClick = openEffect).padding(12.dp),

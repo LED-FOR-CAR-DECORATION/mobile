@@ -7,4 +7,11 @@ data class User(
     val role: String, // Customer, Staff, etc.
     val token: String? = null,
     val phone: String? = null
-)
+) {
+    val isStaffFulfillmentRole: Boolean
+        get() = role.removePrefix("ROLE_").uppercase() in STAFF_FULFILLMENT_ROLES
+
+    companion object {
+        private val STAFF_FULFILLMENT_ROLES = setOf("STAFF", "MANAGER", "ADMIN")
+    }
+}

@@ -15,12 +15,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.*
+import com.carled.app.core.common.JwtUtils
 import com.carled.app.core.common.Resource
 import com.carled.app.core.di.ServiceLocator
 import com.carled.app.data.local.TextProfileStore
 import com.carled.app.domain.model.CustomerOwnedCharacterResponse
 import com.carled.app.domain.model.User
 import com.carled.app.domain.model.ble.ConnectionState
+import com.carled.app.domain.voice.VoiceNavigationTarget
 import com.carled.app.presentation.screens.auth.Model.LoginViewModel
 import com.carled.app.presentation.screens.auth.Screen.LoginScreen
 import com.carled.app.presentation.screens.canvas.Model.StudioViewModel
@@ -36,6 +38,10 @@ import com.carled.app.presentation.screens.main.MirageEffectScreen
 import com.carled.app.presentation.screens.main.MirageHomeScreen
 import com.carled.app.presentation.screens.marquee.*
 import com.carled.app.presentation.screens.scan.*
+import com.carled.app.presentation.screens.staff.StaffOrderFulfillmentScreen
+import com.carled.app.presentation.screens.staff.StaffOrderFulfillmentViewModel
+import com.carled.app.presentation.screens.staff.StaffOrdersScreen
+import com.carled.app.presentation.screens.staff.StaffOrdersViewModel
 import com.carled.app.presentation.screens.upload.*
 import kotlinx.coroutines.launch
 
@@ -45,7 +51,11 @@ private fun <T : ViewModel> factory(create: () -> T) = object : ViewModelProvide
 }
 
 @Composable
-fun AppNavigation(navController: NavHostController = rememberNavController()) {
+fun AppNavigation(
+    navController: NavHostController = rememberNavController(),
+    pendingVoiceTarget: VoiceNavigationTarget? = null,
+    onVoiceTargetConsumed: () -> Unit = {}
+) {
     val context = LocalContext.current.applicationContext
     val control: ControlViewModel = viewModel(factory = factory { ControlViewModel(ServiceLocator.bleUseCases) })
     val scanner: ScanViewModel = viewModel(factory = factory { ScanViewModel(ServiceLocator.bleUseCases) })
@@ -53,21 +63,32 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
     val userFlow = remember { ServiceLocator.authRepository.getCurrentUser() }
     val user by userFlow.collectAsState(initial = null)
 
-    LaunchedEffect(user?.id) {
-        if (user != null) ownedDevices.onUserLoggedIn()
+    val isStaffUser = user?.isStaffFulfillmentRole == true
+
+    LaunchedEffect(user?.id, isStaffUser) {
+        if (user != null && !isStaffUser) ownedDevices.onUserLoggedIn()
     }
 
     val hasPersistedSession = remember {
         ServiceLocator.userPreferences.getAuthToken()?.isNotBlank() == true
     }
-    val start = if (hasPersistedSession) NavRoute.Main.route else NavRoute.Login.route
+    val initialStaffSession = remember {
+        val token = ServiceLocator.userPreferences.getAuthToken()?.takeIf { it.isNotBlank() }
+        val role = token?.let { JwtUtils.decodeClaims(it)?.primaryRole().orEmpty() }.orEmpty()
+        role.removePrefix("ROLE_").uppercase() in setOf("STAFF", "MANAGER", "ADMIN")
+    }
+    val start = when {
+        !hasPersistedSession -> NavRoute.Login.route
+        initialStaffSession -> NavRoute.StaffOrders.route
+        else -> NavRoute.Main.route
+    }
 
     val scope = rememberCoroutineScope()
 
     val accountId = user?.id
-    val marquee: MarqueeViewModel? = accountId?.let { id ->
+    val marquee: MarqueeViewModel? = if (accountId != null && !isStaffUser) {
         viewModel(
-            key = "marquee:$id",
+            key = "marquee:$accountId",
             factory = factory {
                 // ServiceLocator.textProfilePlanProvider is shared between the store (so
                 // TextProfileStore.plan() reflects the real subscription entitlement
@@ -76,12 +97,12 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
                 // ServiceLocator.logoutUseCase) — same singleton, one cache, not two.
                 MarqueeViewModel(
                     ServiceLocator.bleUseCases,
-                    TextProfileStore(context, id, ServiceLocator.textProfilePlanProvider),
+                    TextProfileStore(context, accountId, ServiceLocator.textProfilePlanProvider),
                     ServiceLocator.textProfilePlanProvider
                 )
             }
         )
-    }
+    } else null
 
     var homeTab by rememberSaveable { mutableIntStateOf(HOME_TAB_HOME) }
 
@@ -128,6 +149,59 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
         }
     }
 
+    LaunchedEffect(pendingVoiceTarget, user?.id, marquee) {
+        val target = pendingVoiceTarget ?: return@LaunchedEffect
+        if (user == null) return@LaunchedEffect
+
+        when (target) {
+            VoiceNavigationTarget.Home -> {
+                homeTab = HOME_TAB_HOME
+                navController.navigate(NavRoute.Main.route) {
+                    popUpTo(NavRoute.Main.route) { inclusive = false }
+                    launchSingleTop = true
+                }
+            }
+            VoiceNavigationTarget.Gallery -> {
+                homeTab = HOME_TAB_LIBRARY
+                navController.navigate(NavRoute.Main.route) {
+                    popUpTo(NavRoute.Main.route) { inclusive = false }
+                    launchSingleTop = true
+                }
+            }
+            VoiceNavigationTarget.Control -> {
+                homeTab = HOME_TAB_CONTROL
+                navController.navigate(NavRoute.Main.route) {
+                    popUpTo(NavRoute.Main.route) { inclusive = false }
+                    launchSingleTop = true
+                }
+            }
+            is VoiceNavigationTarget.TextProfiles -> {
+                target.selectProfileId?.let { profileId ->
+                    marquee?.selectProfile(profileId)
+                }
+                navController.navigate(NavRoute.Marquee.route) {
+                    launchSingleTop = true
+                }
+            }
+            is VoiceNavigationTarget.CharacterDetail -> {
+                navController.navigate(NavRoute.Character.create(target.characterId.toString())) {
+                    launchSingleTop = true
+                }
+            }
+            VoiceNavigationTarget.PhotoUpload -> {
+                navController.navigate(NavRoute.Photo.route) {
+                    launchSingleTop = true
+                }
+            }
+            VoiceNavigationTarget.Studio -> {
+                navController.navigate(NavRoute.Studio.create(null)) {
+                    launchSingleTop = true
+                }
+            }
+        }
+        onVoiceTargetConsumed()
+    }
+
     NavHost(navController, startDestination = start) {
         composable(NavRoute.Login.route) { entry ->
             val vm: LoginViewModel = viewModel(
@@ -145,11 +219,23 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
             LoginScreen(
                 viewModel = vm,
                 onLoginSuccess = {
-                    ownedDevices.onUserLoggedIn()
-                    homeTab = HOME_TAB_HOME
-                    navController.navigate(NavRoute.Main.route) {
-                        popUpTo(NavRoute.Login.route) { inclusive = true }
-                        launchSingleTop = true
+                    val token = ServiceLocator.userPreferences.getAuthToken()
+                    val roleFromToken = token?.let { JwtUtils.decodeClaims(it)?.primaryRole().orEmpty() }.orEmpty()
+                    val loggedInIsStaff = user?.isStaffFulfillmentRole == true ||
+                        roleFromToken.removePrefix("ROLE_").uppercase() in setOf("STAFF", "MANAGER", "ADMIN")
+
+                    if (loggedInIsStaff) {
+                        navController.navigate(NavRoute.StaffOrders.route) {
+                            popUpTo(NavRoute.Login.route) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    } else {
+                        ownedDevices.onUserLoggedIn()
+                        homeTab = HOME_TAB_HOME
+                        navController.navigate(NavRoute.Main.route) {
+                            popUpTo(NavRoute.Login.route) { inclusive = true }
+                            launchSingleTop = true
+                        }
                     }
                 }
             )
@@ -294,6 +380,40 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
                 connectDevice = { mac -> scanner.connectDevice(mac) },
                 disconnectDevice = { ServiceLocator.bleUseCases.disconnectDevice() }
             )
+        }
+        composable(NavRoute.StaffOrders.route) { entry ->
+            val vm: StaffOrdersViewModel = viewModel(
+                entry,
+                factory = factory { StaffOrdersViewModel(ServiceLocator.staffOrderRepository) }
+            )
+            StaffOrdersScreen(
+                vm = vm,
+                user = user,
+                onOpenOrder = { orderId ->
+                    navController.navigate(NavRoute.StaffOrderFulfillment.create(orderId))
+                },
+                onLogout = logout
+            )
+        }
+        composable(NavRoute.StaffOrderFulfillment.route) { entry ->
+            val orderId = entry.arguments?.getString("orderId")?.toLongOrNull()
+            if (orderId == null) {
+                RouteMessage("Mã đơn hàng không hợp lệ.")
+            } else {
+                val vm: StaffOrderFulfillmentViewModel = viewModel(
+                    entry,
+                    factory = factory {
+                        StaffOrderFulfillmentViewModel(
+                            orderId = orderId,
+                            repository = ServiceLocator.staffOrderRepository
+                        )
+                    }
+                )
+                StaffOrderFulfillmentScreen(
+                    vm = vm,
+                    onBack = goBack
+                )
+            }
         }
     }
 }

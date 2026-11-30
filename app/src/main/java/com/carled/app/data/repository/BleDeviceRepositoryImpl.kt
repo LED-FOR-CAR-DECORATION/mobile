@@ -28,7 +28,8 @@ class BleDeviceRepositoryImpl(
     private val bleManager: CarLedBleManager,
     /** Composed from DeviceRepository::isMacOwned at the DI root (ServiceLocator)
      *  to avoid this repository depending on DeviceRepository's type directly. */
-    private val isMacOwned: suspend (String) -> Boolean
+    private val isMacOwned: suspend (String) -> Boolean,
+    private val onOwnedDeviceConnected: (String) -> Unit = {}
 ) : BleDeviceRepository {
 
     companion object {
@@ -67,6 +68,7 @@ class BleDeviceRepositoryImpl(
                         }
                         if (owned) {
                             _connectionState.value = state
+                            onOwnedDeviceConnected(state.deviceAddress)
                         } else {
                             Log.w(TAG, "Từ chối kết nối: MAC ${state.deviceAddress} không thuộc tài khoản hiện tại.")
                             suppressNextDisconnected = true
