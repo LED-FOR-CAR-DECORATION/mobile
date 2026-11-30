@@ -1,4 +1,10 @@
 <resources>
     <string name="app_name">Mirage LED</string>
     <string name="default_web_client_id">1066549593413-374t8v8jnugmlhje672pscpm3s9crduq.apps.googleusercontent.com</string>
+    <string name="voice_tile_label">LED Voice</string>
+    <string name="voice_widget_label">LED Voice</string>
+    <string name="voice_widget_hint">Bấm để nói</string>
+    <string name="voice_widget_description">Đổi nhanh Profile chữ hoặc hình trên bảng LED bằng giọng nói.</string>
+    <string name="voice_shortcut_short">LED Voice</string>
+    <string name="voice_shortcut_long">Ra lệnh giọng nói đổi LED</string>
 </resources>
