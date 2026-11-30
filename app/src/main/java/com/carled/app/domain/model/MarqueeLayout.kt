@@ -1,5 +1,7 @@
 package com.carled.app.domain.model
 
+import com.carled.app.presentation.screens.upload.PixelDocument
+
 /** Fixed 64×32 firmware output. Never discard text to make a layout fit. */
 data class MarqueeLayout(val lines: List<String>, val scale: Int, val fits: Boolean) {
     val glyphLabel: String get() = "${scale * 5}×${scale * 7}"

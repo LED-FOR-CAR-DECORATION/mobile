@@ -1,6 +1,5 @@
 package com.carled.app
 
-import android.content.Context
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
@@ -11,7 +10,10 @@ import com.carled.app.domain.model.*
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.repository.BleDeviceRepository
 import com.carled.app.domain.usecase.ble.*
-import com.carled.app.presentation.screens.canvas.*
+import com.carled.app.presentation.screens.canvas.Model.StudioViewModel
+import com.carled.app.presentation.screens.canvas.Screen.StudioScreen
+import com.carled.app.presentation.screens.upload.PixelText
+import com.carled.app.presentation.screens.upload.PixelTool
 import com.carled.app.presentation.theme.CarLedTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -35,10 +37,16 @@ class DiyLiveTest {
   }
   override suspend fun uploadProjection(rgb565Data:ByteArray) { uploads++;bytes=rgb565Data;imageMode=true }
  }
- private fun model(d:Device)=StudioViewModel(ServiceLocator.bleUseCases.copy(
-  getConnectionState=GetConnectionStateUseCase(d),getTelemetryEvent=GetTelemetryEventUseCase(d),
-  clearCanvas=ClearCanvasUseCase(d),sendBatchDraw=SendBatchDrawUseCase(d),uploadProjection=UploadProjectionUseCase(d)),ApplicationProvider.getApplicationContext())
- private fun settled(vm:StudioViewModel,d:Device) {
+ private fun model(d:Device)= StudioViewModel(
+  ServiceLocator.bleUseCases.copy(
+   getConnectionState = GetConnectionStateUseCase(d),
+   getTelemetryEvent = GetTelemetryEventUseCase(d),
+   clearCanvas = ClearCanvasUseCase(d),
+   sendBatchDraw = SendBatchDrawUseCase(d),
+   uploadProjection = UploadProjectionUseCase(d)
+  ), ApplicationProvider.getApplicationContext()
+ )
+ private fun settled(vm: StudioViewModel, d:Device) {
   compose.waitUntil(10000) { d.clears>0 && !vm.state.value.syncing && vm.state.value.document!!.composite().map { it and 0xffffff }.toIntArray().contentEquals(d.board) }
  }
  @Test fun penEraseUndoImportAndClearConvergeLiveWithoutWritingFlash() {
@@ -49,7 +57,9 @@ class DiyLiveTest {
   settled(vm,d);compose.runOnIdle { assertEquals(0,d.board[66]);vm.undo() }
   settled(vm,d);compose.runOnIdle { assertEquals(0xff0000,d.board[66]);vm.redo() }
   settled(vm,d)
-  compose.runOnIdle { vm.importPixels(List(2048) { if(it in 100..132) 0xff00ff00.toInt() else 0 });vm.text(PixelText("text","LED",0,0)) }
+  compose.runOnIdle { vm.importPixels(List(2048) { if(it in 100..132) 0xff00ff00.toInt() else 0 });vm.text(
+      PixelText("text", "LED", 0, 0)
+  ) }
   settled(vm,d);compose.runOnIdle { vm.clear() }
   settled(vm,d);compose.runOnIdle { assertTrue(d.board.all { it==0 });assertEquals(0,d.uploads);vm.live(false) }
  }
@@ -57,7 +67,7 @@ class DiyLiveTest {
   val d=Device();val vm=model(d)
   compose.runOnIdle { vm.create(64,32);vm.down(1,1);vm.end() }
   settled(vm,d)
-  compose.setContent { CarLedTheme { StudioScreen(vm,{}) } }
+  compose.setContent { CarLedTheme { StudioScreen(vm, {}) } }
   compose.onNodeWithTag("saveToLed").assertIsDisplayed()
   compose.onNodeWithTag("saveToGallery").assertIsDisplayed().performClick()
   compose.waitUntil(5000) { !vm.state.value.dirty }

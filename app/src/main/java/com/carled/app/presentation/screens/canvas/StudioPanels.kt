@@ -21,8 +21,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.carled.app.domain.model.PixelDocument
+import com.carled.app.presentation.screens.upload.PixelDocument
 import com.carled.app.presentation.components.MirageMuted
+import com.carled.app.presentation.screens.canvas.Model.StudioState
+import com.carled.app.presentation.screens.canvas.Model.StudioViewModel
 import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.Green
 import com.carled.app.presentation.theme.Ink

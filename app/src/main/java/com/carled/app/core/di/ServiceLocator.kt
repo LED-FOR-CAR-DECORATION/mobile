@@ -16,6 +16,7 @@ import com.carled.app.data.repository.CharacterRepositoryImpl
 import com.carled.app.data.repository.CommissionPricingRepositoryImpl
 import com.carled.app.data.repository.CommissionRepositoryImpl
 import com.carled.app.data.repository.MediaRepositoryImpl
+import com.carled.app.data.repository.StaffOrderRepositoryImpl
 import com.carled.app.data.repository.SubscriptionRepositoryImpl
 import com.carled.app.domain.model.ServerTextProfilePlanProvider
 import com.carled.app.domain.repository.AuthRepository
@@ -27,6 +28,7 @@ import com.carled.app.domain.repository.DeviceClaimRepository
 import com.carled.app.domain.repository.DeviceRepository
 import com.carled.app.domain.repository.MediaRepository
 import com.carled.app.domain.repository.ProductRepository
+import com.carled.app.domain.repository.StaffOrderRepository
 import com.carled.app.domain.repository.SubscriptionRepository
 import com.carled.app.domain.usecase.auth.ForgotPasswordUseCase
 import com.carled.app.domain.usecase.auth.GoogleAuthUseCase
@@ -171,7 +173,8 @@ object ServiceLocator {
     val bleDeviceRepository: BleDeviceRepository by lazy {
         BleDeviceRepositoryImpl(
             bleManager = bleManager,
-            isMacOwned = deviceRepository::isMacOwned
+            isMacOwned = deviceRepository::isMacOwned,
+            onOwnedDeviceConnected = userPreferences::saveLastDeviceMac
         )
     }
 
@@ -244,8 +247,24 @@ object ServiceLocator {
         SubscriptionRepositoryImpl(apiService, deviceAuthHeaderProvider)
     }
 
+    val staffOrderRepository: StaffOrderRepository by lazy {
+        StaffOrderRepositoryImpl(apiService, deviceAuthHeaderProvider, gson)
+    }
+
     val textProfilePlanProvider: ServerTextProfilePlanProvider by lazy {
         ServerTextProfilePlanProvider(subscriptionRepository)
+    }
+
+    val voiceLedCommandExecutor: com.carled.app.domain.voice.VoiceLedCommandExecutor by lazy {
+        com.carled.app.domain.voice.VoiceLedCommandExecutor(
+            context = requireContext(),
+            userPreferences = userPreferences,
+            planProvider = textProfilePlanProvider,
+            characterRepository = characterRepository,
+            deviceRepository = deviceRepository,
+            bleUseCases = bleUseCases,
+            httpClient = plainHttpClient
+        )
     }
 
 
@@ -263,7 +282,6 @@ object ServiceLocator {
             sendModeCommand        = SendModeCommandUseCase(bleDeviceRepository),
             sendPowerCommand       = SendPowerCommandUseCase(bleDeviceRepository),
             sendBrightnessCommand  = SendBrightnessCommandUseCase(bleDeviceRepository),
-            sendSensitivityCommand = SendSensitivityCommandUseCase(bleDeviceRepository),
             sendMarquee            = SendMarqueeUseCase(bleDeviceRepository),
             sendWifiConfig         = SendWifiConfigUseCase(bleDeviceRepository),
             clearCanvas            = ClearCanvasUseCase(bleDeviceRepository),

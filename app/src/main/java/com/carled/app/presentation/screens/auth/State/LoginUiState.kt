@@ -1,4 +1,4 @@
-package com.carled.app.presentation.screens.auth
+package com.carled.app.presentation.screens.auth.State
 
 import com.carled.app.domain.model.User
 

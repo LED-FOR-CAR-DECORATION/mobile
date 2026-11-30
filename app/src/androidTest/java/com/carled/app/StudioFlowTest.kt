@@ -6,8 +6,8 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.carled.app.core.di.ServiceLocator
-import com.carled.app.presentation.screens.canvas.StudioScreen
-import com.carled.app.presentation.screens.canvas.StudioViewModel
+import com.carled.app.presentation.screens.canvas.Screen.StudioScreen
+import com.carled.app.presentation.screens.canvas.Model.StudioViewModel
 import com.carled.app.presentation.theme.CarLedTheme
 import android.content.Context
 import android.graphics.Bitmap
@@ -28,7 +28,8 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.core.app.ActivityOptionsCompat
 import androidx.compose.runtime.CompositionLocalProvider
-import com.carled.app.domain.model.PixelText
+import com.carled.app.presentation.screens.canvas.PixelDraftStore
+import com.carled.app.presentation.screens.upload.PixelText
 
 @RunWith(AndroidJUnit4::class)
 class StudioFlowTest {
@@ -116,7 +117,7 @@ class StudioFlowTest {
         val resolver = context.contentResolver
         val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             ContentValues().apply { put(MediaStore.Images.Media.DISPLAY_NAME, "projection-test.png"); put(MediaStore.Images.Media.MIME_TYPE, "image/png") }))
-        val before = com.carled.app.data.local.PixelDraftStore(context).drafts().map { it.id }
+        val before = PixelDraftStore(context).drafts().map { it.id }
         try {
             val image = Bitmap.createBitmap(20,20,Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.BLUE) }
             resolver.openOutputStream(uri)!!.use { image.compress(Bitmap.CompressFormat.PNG,100,it) }
@@ -137,7 +138,7 @@ class StudioFlowTest {
                 assertEquals(64,vm.uiState.value.previewDocument!!.width)
                 assertEquals(32,vm.uiState.value.previewDocument!!.height)
                 assertTrue(vm.uiState.value.previewDocument!!.pixels.all { it == android.graphics.Color.BLUE })
-                assertEquals(before,com.carled.app.data.local.PixelDraftStore(context).drafts().map { it.id })
+                assertEquals(before, PixelDraftStore(context).drafts().map { it.id })
             }
             screenshot(context,"direct-photo-preview")
             compose.onNodeWithText("Tạo canvas").assertDoesNotExist()

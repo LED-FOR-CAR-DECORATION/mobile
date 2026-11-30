@@ -5,7 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.os.Environment
 import android.provider.MediaStore
-import com.carled.app.domain.model.PixelDocument
+import com.carled.app.presentation.screens.upload.PixelDocument
 import java.io.OutputStream
 
 enum class ExportFormat { PNG, JPEG }
@@ -18,6 +18,7 @@ object ImageExportHelper {
         format: ExportFormat,
         scaleFactor: Int = 16 // Scales up tiny pixel art so it's sharp and visible
     ): Boolean {
+        val safeScale = scaleFactor.coerceAtLeast(1)
         val width = document.width
         val height = document.height
         val pixels = document.composite()
@@ -29,9 +30,8 @@ object ImageExportHelper {
         }
         bitmap.setPixels(argbPixels, 0, width, 0, 0, width, height)
 
-        // Scale up bitmap for high-res export
-        val scaledBitmap = if (scaleFactor > 1) {
-            Bitmap.createScaledBitmap(bitmap, width * scaleFactor, height * scaleFactor, false)
+        val scaledBitmap = if (safeScale > 1) {
+            Bitmap.createScaledBitmap(bitmap, width * safeScale, height * safeScale, false)
         } else {
             bitmap
         }
@@ -48,7 +48,12 @@ object ImageExportHelper {
             put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/CarLED")
         }
 
-        val imageUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues) ?: return false
+        val imageUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+            ?: run {
+                if (scaledBitmap !== bitmap) scaledBitmap.recycle()
+                bitmap.recycle()
+                return false
+            }
 
         return try {
             val stream: OutputStream = resolver.openOutputStream(imageUri) ?: return false
@@ -62,6 +67,11 @@ object ImageExportHelper {
             true
         } catch (e: Exception) {
             false
+        } finally {
+            if (scaledBitmap !== bitmap) {
+                scaledBitmap.recycle()
+            }
+            bitmap.recycle()
         }
     }
 }

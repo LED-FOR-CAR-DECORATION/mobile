@@ -47,13 +47,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.carled.app.R
-import com.carled.app.domain.model.PixelShape
-import com.carled.app.domain.model.PixelTool
-import com.carled.app.presentation.components.MirageBackground
 import com.carled.app.presentation.components.MirageButton
 import com.carled.app.presentation.components.MirageCard
 import com.carled.app.presentation.components.MirageInk
 import com.carled.app.presentation.components.MirageSage
+import com.carled.app.presentation.screens.upload.PixelShape
+import com.carled.app.presentation.screens.upload.PixelTool
+import com.carled.app.presentation.screens.canvas.Model.StudioState
+import com.carled.app.presentation.screens.canvas.Model.StudioViewModel
 import com.carled.app.presentation.theme.FieldGrey
 import kotlin.math.roundToInt
 
@@ -104,7 +105,8 @@ fun CanvasSidebar(
             iconSize = sideIconSize
         ) { vm.tool(PixelTool.TEXT); onText() }
         SidebarAssetButton(
-            R.drawable.ic_switch_pen_eraser,
+            if (state.tool == PixelTool.ERASER) R.drawable.ic_erase_mode
+            else R.drawable.ic_pen_mode,
             if (state.tool == PixelTool.ERASER) "Tẩy" else "Bút",
             state.tool == PixelTool.PEN || state.tool == PixelTool.ERASER,
             size = sideButtonSize,
@@ -186,8 +188,8 @@ fun CanvasBottomBar(
     modifier: Modifier = Modifier
 ) {
     var showOpacity by remember { mutableStateOf(false) }
-    val buttonSize = 56.dp
-    val iconSize = 28.dp
+    val buttonSize = 44.dp
+    val iconSize = 24.dp
 
     Column(modifier.fillMaxWidth()) {
         if (showOpacity) {
@@ -206,8 +208,8 @@ fun CanvasBottomBar(
                 .fillMaxWidth()
                 .background(FieldGrey)
                 .border(width = 1.dp, color = MirageInk.copy(alpha = .15f))
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.Center,
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
             SidebarAssetButton(
@@ -218,7 +220,6 @@ fun CanvasBottomBar(
                 size = buttonSize,
                 iconSize = iconSize
             ) { vm.undo() }
-            Spacer(Modifier.width(10.dp))
             SidebarAssetButton(
                 R.drawable.ic_redo,
                 "Làm lại",
@@ -227,15 +228,13 @@ fun CanvasBottomBar(
                 size = buttonSize,
                 iconSize = iconSize
             ) { vm.redo() }
-            Spacer(Modifier.width(10.dp))
             SidebarAssetButton(
                 R.drawable.ic_opacity,
                 "Độ đậm màu",
                 showOpacity,
-                size = 56.dp,
-                iconSize = 56.dp
+                size = buttonSize,
+                iconSize = 36.dp
             ) { showOpacity = !showOpacity }
-            Spacer(Modifier.width(10.dp))
             SidebarAssetButton(
                 R.drawable.ic_select,
                 "Chọn vùng",
@@ -243,7 +242,6 @@ fun CanvasBottomBar(
                 size = buttonSize,
                 iconSize = iconSize
             ) { vm.tool(PixelTool.SELECT) }
-            Spacer(Modifier.width(10.dp))
             SidebarAssetButton(
                 R.drawable.ic_cut,
                 "Cắt vùng chọn",
@@ -252,7 +250,6 @@ fun CanvasBottomBar(
                 size = buttonSize,
                 iconSize = iconSize
             ) { vm.cutSelection() }
-            Spacer(Modifier.width(10.dp))
             SidebarAssetButton(
                 R.drawable.ic_copy,
                 "Sao chép (giữ để dán)",
@@ -261,8 +258,16 @@ fun CanvasBottomBar(
                 size = buttonSize,
                 iconSize = iconSize
             ) { vm.copySelection() }
+            SidebarAssetButton(
+                if (state.hasClipboard) R.drawable.ic_paste else R.drawable.ic_paste_disabled,
+                "Dán",
+                false,
+                enabled = state.hasClipboard,
+                size = buttonSize,
+                iconSize = iconSize
+            ) { vm.pasteClipboard() }
 
-            Spacer(Modifier.width(24.dp))
+            Spacer(Modifier.width(8.dp))
 
             SidebarAssetButton(
                 R.drawable.ic_image_upload,
@@ -272,7 +277,6 @@ fun CanvasBottomBar(
                 iconSize = iconSize,
                 onClick = onImport
             )
-            Spacer(Modifier.width(10.dp))
             SidebarAssetButton(
                 R.drawable.ic_save,
                 "Lưu bản nháp",
@@ -281,7 +285,6 @@ fun CanvasBottomBar(
                 size = buttonSize,
                 iconSize = iconSize
             ) { vm.save() }
-            Spacer(Modifier.width(10.dp))
             SidebarAssetButton(
                 R.drawable.ic_gallery,
                 "Về danh sách thiết kế",

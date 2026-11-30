@@ -1,5 +1,6 @@
-package com.carled.app.presentation.screens.control
+package com.carled.app.presentation.screens.main
 
+import android.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -21,6 +22,7 @@ import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.presentation.components.*
 import com.carled.app.presentation.screens.canvas.ColorEditor
 import com.carled.app.presentation.screens.canvas.ColorSwatch
+import com.carled.app.presentation.screens.control.ControlViewModel
 import com.carled.app.presentation.theme.*
 
 @Composable
@@ -38,13 +40,23 @@ fun MirageEffectScreen(
         LedMode.STATIC_COLOR,
         LedMode.BREATHING,
         LedMode.RAINBOW_WAVE,
-        LedMode.CHASE_FLOW,
-        LedMode.MUSIC_REACTIVE
+        LedMode.CHASE_FLOW
     )
 
     var picker by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) }
-    var color by remember { mutableIntStateOf(0xff89c89b.toInt()) }
+    var draftColor by remember { mutableIntStateOf(0xff89c89b.toInt()) }
+
+    fun applyColor(argb: Int) {
+        if (!connected) return
+        vm.setColor(
+            RgbColor(
+                red = (argb ushr 16) and 0xff,
+                green = (argb ushr 8) and 0xff,
+                blue = argb and 0xff
+            )
+        )
+    }
 
     Box(
         Modifier
@@ -112,7 +124,6 @@ fun MirageEffectScreen(
                                         LedMode.BREATHING -> "Nhịp thở"
                                         LedMode.RAINBOW_WAVE -> "Cầu vồng"
                                         LedMode.CHASE_FLOW -> "Đuổi màu"
-                                        LedMode.MUSIC_REACTIVE -> "Theo nhạc"
                                         LedMode.CUSTOM_PRESET -> "Character"
                                         else -> "Chạy chữ"
                                     }
@@ -159,16 +170,14 @@ fun MirageEffectScreen(
                                 .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            val current = android.graphics.Color.rgb(
+                            val current = Color.rgb(
                                 ledState.currentColor.red,
                                 ledState.currentColor.green,
                                 ledState.currentColor.blue
                             )
                             LedColorWheel(
                                 color = current,
-                                onColor = { c ->
-                                    vm.setColor(RgbColor((c ushr 16) and 255, (c ushr 8) and 255, c and 255))
-                                },
+                                onColor = { c -> applyColor(c) },
                                 enabled = connected
                             )
                             Row(
@@ -199,11 +208,7 @@ fun MirageEffectScreen(
                                     0xffffd966.toInt(),
                                     0xffff6688.toInt()
                                 ).forEach { c ->
-                                    ColorSwatch(c) {
-                                        if (connected) {
-                                            vm.setColor(RgbColor((c ushr 16) and 255, (c ushr 8) and 255, c and 255))
-                                        }
-                                    }
+                                    ColorSwatch(c) { applyColor(c) }
                                 }
                             }
                             HardButton(
@@ -212,7 +217,7 @@ fun MirageEffectScreen(
                                 filled = false,
                                 shadowOffset = HardStyle.CardOffset,
                                 onClick = {
-                                    color = current
+                                    draftColor = current
                                     tab = 1
                                     picker = true
                                 },
@@ -248,40 +253,6 @@ fun MirageEffectScreen(
                             Slider(
                                 value = ledState.speed.toFloat(),
                                 onValueChange = { vm.setSpeed(it.toInt()) },
-                                valueRange = 1f..100f,
-                                enabled = connected,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
-
-                if (ledState.currentMode == LedMode.MUSIC_REACTIVE) {
-                    DeviceSection(title = "Độ nhạy âm thanh") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .flatSurface(color = Cream)
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Độ nhạy", color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                Box(
-                                    Modifier
-                                        .hardSurface(color = GreenLight, offset = 3.dp, borderWidth = 2.dp)
-                                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                                ) {
-                                    Text("${ledState.sensitivity}", color = Ink, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                }
-                            }
-                            Slider(
-                                value = ledState.sensitivity.toFloat(),
-                                onValueChange = { vm.setSensitivity(it.toInt()) },
                                 valueRange = 1f..100f,
                                 enabled = connected,
                                 modifier = Modifier.fillMaxWidth()
@@ -330,12 +301,16 @@ fun MirageEffectScreen(
                             TextButton(onClick = { tab = i }) { Text(title) }
                         }
                     }
-                    ColorEditor(color, { color = it }, tab)
+                    ColorEditor(
+                        value = draftColor,
+                        onChange = { draftColor = it },
+                        tab = tab
+                    )
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    vm.setColor(RgbColor((color ushr 16) and 255, (color ushr 8) and 255, color and 255), false)
+                    applyColor(draftColor)
                     picker = false
                 }) { Text("Áp dụng") }
             },

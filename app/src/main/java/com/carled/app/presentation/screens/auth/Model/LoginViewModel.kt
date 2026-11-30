@@ -1,4 +1,4 @@
-package com.carled.app.presentation.screens.auth
+package com.carled.app.presentation.screens.auth.Model
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -9,6 +9,7 @@ import com.carled.app.domain.usecase.auth.LoginUseCase
 import com.carled.app.domain.usecase.auth.RegisterUseCase
 import com.carled.app.domain.usecase.auth.ResendVerificationUseCase
 import com.carled.app.domain.usecase.auth.VerifyEmailUseCase
+import com.carled.app.presentation.screens.auth.State.LoginUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

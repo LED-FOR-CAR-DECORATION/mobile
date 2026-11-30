@@ -27,9 +27,9 @@ fun ColorEditor(
     tab: Int = 0
 ) {
     val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV(value, it) }
-    val red = (value ushr 16) and 255
-    val green = (value ushr 8) and 255
-    val blue = value and 255
+    val red = (value ushr 16) and 0xff
+    val green = (value ushr 8) and 0xff
+    val blue = value and 0xff
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(
@@ -43,7 +43,15 @@ fun ColorEditor(
         if (tab == 0) {
             LedColorWheel(value, onChange)
         } else {
-            val values = if (tab == 1) listOf(red, green, blue) else listOf(hsv[0].roundToInt(), (hsv[1] * 100).roundToInt(), (hsv[2] * 100).roundToInt())
+            val values = if (tab == 1) {
+                listOf(red, green, blue)
+            } else {
+                listOf(
+                    hsv[0].roundToInt().coerceIn(0, 360),
+                    (hsv[1] * 100f).roundToInt().coerceIn(0, 100),
+                    (hsv[2] * 100f).roundToInt().coerceIn(0, 100)
+                )
+            }
             val labels = if (tab == 1) listOf("R", "G", "B") else listOf("H (°)", "S (%)", "V (%)")
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -58,10 +66,15 @@ fun ColorEditor(
                                     val max = if (tab == 1) 255 else if (i == 0) 360 else 100
                                     val input = parsed.coerceIn(0, max)
                                     if (tab == 1) {
-                                        val v = values.toMutableList(); v[i] = input
+                                        val v = intArrayOf(red, green, blue).also { it[i] = input }
                                         onChange(android.graphics.Color.rgb(v[0], v[1], v[2]))
                                     } else {
-                                        val v = hsv.clone(); v[i] = if (i == 0) input.toFloat() % 360 else input / 100f
+                                        val v = floatArrayOf(
+                                            hsv[0],
+                                            values[1] / 100f,
+                                            values[2] / 100f
+                                        )
+                                        v[i] = if (i == 0) input.toFloat() else input / 100f
                                         onChange(android.graphics.Color.HSVToColor(v))
                                     }
                                 }

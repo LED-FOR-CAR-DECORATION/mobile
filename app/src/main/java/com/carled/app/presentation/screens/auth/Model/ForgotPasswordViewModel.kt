@@ -1,4 +1,4 @@
-package com.carled.app.presentation.screens.auth
+package com.carled.app.presentation.screens.auth.Model
 
 import android.util.Patterns
 import androidx.lifecycle.ViewModel
@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.carled.app.core.common.Resource
 import com.carled.app.domain.usecase.auth.ForgotPasswordUseCase
 import com.carled.app.domain.usecase.auth.ResetPasswordUseCase
+import com.carled.app.presentation.screens.auth.State.ForgotPasswordUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

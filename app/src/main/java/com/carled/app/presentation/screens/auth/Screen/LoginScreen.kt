@@ -1,4 +1,4 @@
-package com.carled.app.presentation.screens.auth
+package com.carled.app.presentation.screens.auth.Screen
 
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -47,6 +47,11 @@ import com.carled.app.presentation.components.HardTextField
 import com.carled.app.presentation.components.KeyGlyph
 import com.carled.app.presentation.components.PersonGlyph
 import com.carled.app.presentation.components.SocialLoginBar
+import com.carled.app.presentation.screens.auth.Model.ForgotPasswordViewModel
+import com.carled.app.presentation.screens.auth.Model.LoginViewModel
+import com.carled.app.presentation.screens.auth.Screen.ForgotPasswordScreen
+import com.carled.app.presentation.screens.auth.Screen.LoginHero
+import com.carled.app.presentation.screens.auth.State.LoginUiState
 import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.ErrorRed
 import com.carled.app.presentation.theme.GreenDark
@@ -161,7 +166,7 @@ private fun LoginScreenContent(
     val moveFocusDown: () -> Unit = { focusManager.moveFocus(FocusDirection.Down) }
     val passwordIsLastField = !state.isRegisterMode
 
-    AuthScaffold(
+    _root_ide_package_.com.carled.app.presentation.screens.auth.AuthScaffold(
         heroTitle = "",
         windowTitle = if (state.isRegisterMode) "Đăng ký tài khoản" else "Đăng nhập",
         modifier = modifier,
@@ -280,7 +285,7 @@ private fun LoginScreenContent(
     }
 
     if (state.showVerifyDialog) {
-        AuthCodeDialog(
+        _root_ide_package_.com.carled.app.presentation.screens.auth.AuthCodeDialog(
             code = state.verificationCode,
             onCodeChange = onAuthCodeChange,
             onResend = onResendCode,
@@ -316,7 +321,9 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 @Composable
 private fun LoginScreenPreview() {
     LoginScreenContent(
-        state = LoginUiState(errorMessage = "Sai email hoặc mật khẩu"),
+        state = LoginUiState(
+            errorMessage = "Sai email hoặc mật khẩu"
+        ),
         onEmailChange = {}, onPasswordChange = {}, onConfirmPasswordChange = {},
         onRememberMeChange = {}, onAcceptTermsChange = {}, onSubmit = {},
         onForgotPasswordClick = {}, onToggleMode = {}, onSocialClick = {}, onClose = {},
@@ -328,7 +335,9 @@ private fun LoginScreenPreview() {
 @Composable
 private fun RegisterScreenPreview() {
     LoginScreenContent(
-        state = LoginUiState(isRegisterMode = true),
+        state = LoginUiState(
+            isRegisterMode = true
+        ),
         onEmailChange = {}, onPasswordChange = {}, onConfirmPasswordChange = {},
         onRememberMeChange = {}, onAcceptTermsChange = {}, onSubmit = {},
         onForgotPasswordClick = {}, onToggleMode = {}, onSocialClick = {}, onClose = {},

@@ -28,6 +28,11 @@ sealed class NavRoute(val route: String) {
         fun create(panelId: String) = "device-info/${Uri.encode(panelId)}"
     }
 
+    object StaffOrders : NavRoute("staff-orders")
+    object StaffOrderFulfillment : NavRoute("staff-orders/{orderId}") {
+        fun create(orderId: Long) = "staff-orders/$orderId"
+    }
+
     @Deprecated("No such destination in AppNavigation. Use Studio.")
     object Canvas : NavRoute("canvas")
 

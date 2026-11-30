@@ -6,17 +6,24 @@ import com.carled.app.data.remote.dto.ApiResponse
 import com.carled.app.data.remote.dto.CustomerActiveSubscriptionResponse
 import com.carled.app.data.remote.dto.DeviceDto
 import com.carled.app.data.remote.dto.DeviceDetailDto
+import com.carled.app.data.remote.dto.DispatchOrderRequestDto
+import com.carled.app.data.remote.dto.DispatchOrderResponseDto
 import com.carled.app.data.remote.dto.ForgotPasswordRequest
 import com.carled.app.data.remote.dto.GoogleAuthRequest
+import com.carled.app.data.remote.dto.LinkOrderFulfillmentDeviceRequestDto
+import com.carled.app.data.remote.dto.LinkOrderFulfillmentDeviceResponseDto
 import com.carled.app.data.remote.dto.LoginRequest
 import com.carled.app.data.remote.dto.LoginResponse
 import com.carled.app.data.remote.dto.LogoutRequest
+import com.carled.app.data.remote.dto.OrderFulfillmentOptionsDto
 import com.carled.app.data.remote.dto.ProductDto
 import com.carled.app.data.remote.dto.RefreshTokenRequest
 import com.carled.app.data.remote.dto.RegisterRequest
 import com.carled.app.data.remote.dto.RegisterResponse
 import com.carled.app.data.remote.dto.ResendVerificationRequest
 import com.carled.app.data.remote.dto.ResetPasswordRequest
+import com.carled.app.data.remote.dto.StaffOrderDetailDto
+import com.carled.app.data.remote.dto.StaffOrderSummaryDto
 import com.carled.app.data.remote.dto.UpdateProfileRequest
 import com.carled.app.data.remote.dto.UserProfileResponse
 import com.carled.app.data.remote.dto.VerifyEmailRequest
@@ -36,6 +43,7 @@ import com.carled.app.domain.model.PaymentSessionResponse
 import com.carled.app.domain.model.SignedUploadUrlResponse
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
@@ -253,5 +261,50 @@ interface ApiService {
     suspend fun getActiveSubscriptions(
         @Header("Authorization") authorization: String
     ): Response<ApiResponse<List<CustomerActiveSubscriptionResponse>>>
+
+    // -------------------------------------------------------------------------
+    // Staff Order Fulfillment — LED order queue & QR device linking
+    // -------------------------------------------------------------------------
+
+    @GET("api/management/staff/orders")
+    suspend fun getStaffOrders(
+        @Header("Authorization") authorization: String,
+        @Query("status") status: String? = null,
+        @Query("page") page: Int = 0,
+        @Query("size") size: Int = 20
+    ): Response<ApiResponse<List<StaffOrderSummaryDto>>>
+
+    @GET("api/management/staff/orders/{id}")
+    suspend fun getStaffOrderDetail(
+        @Header("Authorization") authorization: String,
+        @Path("id") orderId: Long
+    ): Response<ApiResponse<StaffOrderDetailDto>>
+
+    @GET("api/management/staff/orders/{id}/fulfillment-options")
+    suspend fun getOrderFulfillmentOptions(
+        @Header("Authorization") authorization: String,
+        @Path("id") orderId: Long
+    ): Response<ApiResponse<OrderFulfillmentOptionsDto>>
+
+    @POST("api/management/staff/orders/{id}/fulfillment-devices")
+    suspend fun linkOrderFulfillmentDevice(
+        @Header("Authorization") authorization: String,
+        @Path("id") orderId: Long,
+        @Body request: LinkOrderFulfillmentDeviceRequestDto
+    ): Response<ApiResponse<LinkOrderFulfillmentDeviceResponseDto>>
+
+    @DELETE("api/management/staff/orders/{id}/fulfillment-devices/{instanceId}")
+    suspend fun unlinkOrderFulfillmentDevice(
+        @Header("Authorization") authorization: String,
+        @Path("id") orderId: Long,
+        @Path("instanceId") instanceId: Long
+    ): Response<ApiResponse<Unit?>>
+
+    @POST("api/management/staff/orders/{id}/dispatch")
+    suspend fun dispatchOrderToAhamove(
+        @Header("Authorization") authorization: String,
+        @Path("id") orderId: Long,
+        @Body request: DispatchOrderRequestDto
+    ): Response<ApiResponse<DispatchOrderResponseDto>>
 
 }

@@ -1,0 +1,493 @@
+package com.carled.app.domain.model.voice
+
+import com.carled.app.domain.model.CustomerOwnedCharacterResponse
+import com.carled.app.domain.model.TextProfile
+import java.text.Normalizer
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.min
+
+sealed interface VoiceCommand {
+    val rawTranscript: String
+
+    // --- Open UI screens (navigate only, do NOT push to LED) ---
+
+    data class OpenGalleryScreen(
+        override val rawTranscript: String
+    ) : VoiceCommand
+
+    data class OpenTextProfilesScreen(
+        val selectedIndex: Int? = null,
+        val selectedQuery: String? = null,
+        override val rawTranscript: String
+    ) : VoiceCommand
+
+    data class OpenCharacterScreen(
+        val query: String,
+        override val rawTranscript: String
+    ) : VoiceCommand
+
+    data class OpenHomeScreen(
+        override val rawTranscript: String
+    ) : VoiceCommand
+
+    data class OpenControlScreen(
+        override val rawTranscript: String
+    ) : VoiceCommand
+
+    data class OpenPhotoUploadScreen(
+        override val rawTranscript: String
+    ) : VoiceCommand
+
+    data class OpenStudioScreen(
+        override val rawTranscript: String
+    ) : VoiceCommand
+
+    // --- Project / Push directly to LED hardware ---
+
+    data class ProjectTextProfileByIndex(
+        val index: Int,
+        override val rawTranscript: String
+    ) : VoiceCommand
+
+    data class ProjectTextProfileByQuery(
+        val query: String,
+        override val rawTranscript: String
+    ) : VoiceCommand
+
+    data class ProjectGalleryCharacter(
+        val query: String,
+        override val rawTranscript: String
+    ) : VoiceCommand
+
+    // --- Direct LED Hardware Control (no firmware change needed) ---
+
+    data class SetLedPower(
+        val on: Boolean,
+        override val rawTranscript: String
+    ) : VoiceCommand
+
+    data class SetLedBrightnessPercent(
+        val percent: Int,
+        override val rawTranscript: String
+    ) : VoiceCommand
+
+    data class AdjustLedBrightness(
+        val deltaPercent: Int,
+        override val rawTranscript: String
+    ) : VoiceCommand
+
+    data class ClearLedScreen(
+        override val rawTranscript: String
+    ) : VoiceCommand
+}
+
+data class FuzzyMatchResult<T>(
+    val item: T,
+    val score: Double
+)
+
+object VoiceCommandParser {
+
+    private val DIACRITICS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
+    private val NON_ALNUM_REGEX = Regex("[^a-z0-9\\s]+")
+    private val MULTI_SPACE_REGEX = Regex("\\s+")
+
+    private val WAKE_PREFIX_REGEX = Regex(
+        "^(?:(?:ok|okay|hey|oi|chao)\\s+google\\s+|(?:ok|hey)\\s+lumintra\\s+)?(?:hay\\s+|vui\\s+long\\s+|giup\\s+toi\\s+|cho\\s+toi\\s+)?"
+    )
+
+    private val PROJECT_VERB_REGEX = Regex(
+        "^(?:chieu|hien\\s+thi|hien|phat|day|bat|doi|chuyen|load|chay|gui)(?:\\s+(?:sang|qua|len|ra|nhanh|ngay|giup|ho))?\\s+"
+    )
+
+    private val OPEN_VERB_REGEX = Regex(
+        "^(?:mo|vao|xem|ve|di\\s+toi|toi|den)(?:\\s+(?:trang(?!\\s+chu\\b)|man\\s+hinh(?!\\s+chinh\\b)|muc|tab))?\\s+"
+    )
+
+    private val EXPLICIT_LED_TARGET_REGEX = Regex(
+        "(?:^|\\s)(?:len\\s+(?:bang\\s+|tam\\s+|den\\s+)?(?:led|man\\s+hinh|thiet\\s+bi)|len\\s+led|len\\s+den|len\\s+bang|chieu\\s+len|len$)(?:\\s+(?:di|nhe|nha|giup|voi))?$"
+    )
+
+    private val TRAILING_LED_NOISE_REGEX = Regex(
+        "\\s+(?:len|tren|vao|ra|cho)?\\s*(?:(?:bang\\s+|tam\\s+|den\\s+)?(?:led|man\\s+hinh|thiet\\s+bi)|len)(?:\\s+(?:di|nhe|nha|giup|voi))?$"
+    )
+
+    private val PROFILE_PREFIX_REGEX = Regex(
+        "^(?:(?:danh\\s+sach\\s+)?(?:ho\\s+so|profile|pro\\s*file|mau|van\\s+ban|chu|text)\\s*)+"
+    )
+
+    private val GALLERY_PREFIX_REGEX = Regex(
+        "^(?:(?:hinh\\s+anh|hinh\\s+nen|hinh|anh|nhan\\s+vat|character|kho\\s+anh|kho\\s+hinh|thu\\s+vien|gallery|bo\\s+suu\\s+tap|san\\s+pham)\\s*)+"
+    )
+
+    private val INDEX_NUMBER_REGEX = Regex("(?:^|\\s)(?:so|thu|no|#)?\\s*(\\d+)(?:\\s|$)")
+    private val ANY_NUMBER_REGEX = Regex("(\\d+)")
+
+    private val POWER_ON_REGEX = Regex(
+        "^(?:bat|mo)\\s+(?:nguon\\s+)?(?:bang\\s+|tam\\s+)?(?:den\\s+led|led|den)(?:\\s+(?:len|di|nhe|nha))?$"
+    )
+    private val POWER_OFF_REGEX = Regex(
+        "^(?:tat|ngat|dong)\\s+(?:nguon\\s+)?(?:bang\\s+|tam\\s+)?(?:den\\s+led|led|den)(?:\\s+(?:di|nhe|nha))?$"
+    )
+    private val CLEAR_SCREEN_REGEX = Regex(
+        "^(?:xoa|don|lam\\s+sach)\\s+(?:man\\s+hinh|bang\\s+led|led|canvas|hinh\\s+dang\\s+chieu)(?:\\s+(?:led|di|nhe|nha))?$"
+    )
+    private val BRIGHTNESS_UP_REGEX = Regex(
+        "^(?:tang|nang|mo\\s+rong)\\s+(?:do\\s+sang|anh\\s+sang|sang)(?:\\s+(?:led|den|len|them))?$"
+    )
+    private val BRIGHTNESS_DOWN_REGEX = Regex(
+        "^(?:giam|ha)\\s+(?:do\\s+sang|anh\\s+sang|sang)(?:\\s+(?:led|den|xuong|bot))?$"
+    )
+    private val BRIGHTNESS_SET_PREFIX_REGEX = Regex(
+        "^(?:(?:dat|chinh|set|doi|bat|chuyen|de)\\s+)?(?:do\\s+sang|anh\\s+sang)(?:\\s+(?:led|den|bang\\s+led))?\\s+(.+)$"
+    )
+
+    private val GALLERY_SCREEN_KEYWORDS = listOf(
+        "kho anh", "kho hinh", "thu vien", "gallery", "bo suu tap", "kho nhan vat"
+    )
+    private val PROFILE_KEYWORDS = listOf(
+        "profile", "pro file", "ho so", "text", "van ban", "chu chay", "mau chu", "chu so"
+    )
+    private val IMAGE_KEYWORDS = listOf(
+        "hinh anh", "hinh", "anh", "nhan vat", "character"
+    )
+    private val HOME_KEYWORDS = listOf("trang chu", "home", "man hinh chinh")
+    private val CONTROL_KEYWORDS = listOf("thiet bi", "dieu khien", "ket noi led", "ket noi")
+    private val PHOTO_UPLOAD_KEYWORDS = listOf("tai anh", "up anh", "upload anh", "anh ca nhan")
+    private val STUDIO_KEYWORDS = listOf("ve", "studio", "ve pixel", "tao anh")
+
+    private val VIETNAMESE_NUMBER_WORDS: List<Pair<String, Int>> = listOf(
+        "mot tram" to 100,
+        "chin muoi" to 90,
+        "tam muoi" to 80,
+        "bay muoi" to 70,
+        "sau muoi" to 60,
+        "nam muoi" to 50,
+        "bon muoi" to 40,
+        "ba muoi" to 30,
+        "hai muoi" to 20,
+        "muoi chin" to 19,
+        "muoi tam" to 18,
+        "muoi bay" to 17,
+        "muoi sau" to 16,
+        "muoi lam" to 15,
+        "muoi nam" to 15,
+        "muoi bon" to 14,
+        "muoi tu" to 14,
+        "muoi ba" to 13,
+        "muoi hai" to 12,
+        "muoi mot" to 11,
+        "muoi" to 10,
+        "chin" to 9,
+        "tam" to 8,
+        "bay" to 7,
+        "sau" to 6,
+        "nam" to 5,
+        "lam" to 5,
+        "bon" to 4,
+        "tu" to 4,
+        "ba" to 3,
+        "hai" to 2,
+        "mot" to 1
+    )
+
+    fun normalizeVietnamese(input: String): String {
+        val replacedD = input
+            .replace('đ', 'd')
+            .replace('Đ', 'D')
+        val decomposed = Normalizer.normalize(replacedD, Normalizer.Form.NFD)
+        return DIACRITICS_REGEX.replace(decomposed, "")
+            .lowercase(Locale.ROOT)
+            .let { NON_ALNUM_REGEX.replace(it, " ") }
+            .let { MULTI_SPACE_REGEX.replace(it, " ") }
+            .trim()
+    }
+
+    private fun containsWholePhrase(text: String, phrase: String): Boolean =
+        text == phrase || text.startsWith("$phrase ") || text.contains(" $phrase ") || text.endsWith(" $phrase")
+
+    private fun startsWithWholePhrase(text: String, phrase: String): Boolean =
+        text == phrase || text.startsWith("$phrase ")
+
+    /**
+     * Strict keyword-driven parser:
+     * - Commands MUST start with a recognized action keyword ("mở", "vào", "xem", "chiếu", "hiển thị",
+     *   "đổi", "bật", "tắt", "độ sáng", "tăng/giảm độ sáng", "xóa màn hình").
+     * - Anything unrecognized returns null so the app reports "Lệnh không hợp lệ" instead of guessing.
+     */
+    fun parse(rawTranscript: String): VoiceCommand? {
+        val normalized = normalizeVietnamese(rawTranscript)
+        if (normalized.isEmpty()) return null
+
+        val afterWake = normalized.replace(WAKE_PREFIX_REGEX, "").trim().ifEmpty { normalized }
+
+        // --- 0. Direct LED Hardware Controls (Power / Brightness / Clear) ---
+        if (POWER_OFF_REGEX.matches(afterWake)) {
+            return VoiceCommand.SetLedPower(on = false, rawTranscript = rawTranscript)
+        }
+        if (POWER_ON_REGEX.matches(afterWake)) {
+            return VoiceCommand.SetLedPower(on = true, rawTranscript = rawTranscript)
+        }
+        if (CLEAR_SCREEN_REGEX.matches(afterWake)) {
+            return VoiceCommand.ClearLedScreen(rawTranscript = rawTranscript)
+        }
+        if (BRIGHTNESS_UP_REGEX.matches(afterWake)) {
+            return VoiceCommand.AdjustLedBrightness(deltaPercent = +20, rawTranscript = rawTranscript)
+        }
+        if (BRIGHTNESS_DOWN_REGEX.matches(afterWake)) {
+            return VoiceCommand.AdjustLedBrightness(deltaPercent = -20, rawTranscript = rawTranscript)
+        }
+        BRIGHTNESS_SET_PREFIX_REGEX.matchEntire(afterWake)?.let { match ->
+            val valuePart = match.groupValues[1].trim()
+            val percent = parseBrightnessPercent(valuePart)
+            if (percent != null) {
+                return VoiceCommand.SetLedBrightnessPercent(percent = percent, rawTranscript = rawTranscript)
+            }
+            return null
+        }
+
+        val startsWithProjectVerb = PROJECT_VERB_REGEX.containsMatchIn(afterWake)
+        val hasExplicitLedTarget = EXPLICIT_LED_TARGET_REGEX.containsMatchIn(afterWake)
+        val startsWithOpenVerb = !startsWithProjectVerb && OPEN_VERB_REGEX.containsMatchIn(afterWake)
+
+        // Require an explicit action keyword; do not guess on arbitrary speech.
+        if (!startsWithProjectVerb && !startsWithOpenVerb) {
+            return null
+        }
+
+        val isProjectIntent = startsWithProjectVerb || hasExplicitLedTarget
+
+        val body = when {
+            startsWithProjectVerb -> afterWake.replace(PROJECT_VERB_REGEX, "")
+            else -> afterWake.replace(OPEN_VERB_REGEX, "")
+        }.replace(TRAILING_LED_NOISE_REGEX, "").trim()
+
+        if (body.isEmpty()) return null
+
+        // --- 1. Screen navigation commands (Mở / Vào / Xem ...) ---
+        if (!isProjectIntent) {
+            if (GALLERY_SCREEN_KEYWORDS.any { body == it }) {
+                return VoiceCommand.OpenGalleryScreen(rawTranscript)
+            }
+            if (HOME_KEYWORDS.any { body == it }) {
+                return VoiceCommand.OpenHomeScreen(rawTranscript)
+            }
+            if (PHOTO_UPLOAD_KEYWORDS.any { body == it }) {
+                return VoiceCommand.OpenPhotoUploadScreen(rawTranscript)
+            }
+            if (STUDIO_KEYWORDS.any { body == it }) {
+                return VoiceCommand.OpenStudioScreen(rawTranscript)
+            }
+            if (CONTROL_KEYWORDS.any { body == it }) {
+                return VoiceCommand.OpenControlScreen(rawTranscript)
+            }
+
+            if (PROFILE_KEYWORDS.any { startsWithWholePhrase(body, it) }) {
+                val number = extractSpokenOrDigitNumber(body)
+                if (number != null && number > 0) {
+                    return VoiceCommand.OpenTextProfilesScreen(
+                        selectedIndex = number,
+                        rawTranscript = rawTranscript
+                    )
+                }
+                val profileQuery = body
+                    .replace(PROFILE_PREFIX_REGEX, "")
+                    .replace(Regex("^(?:ten\\s+|la\\s+|cua\\s+)+"), "")
+                    .trim()
+                return VoiceCommand.OpenTextProfilesScreen(
+                    selectedQuery = profileQuery.takeIf { it.isNotEmpty() },
+                    rawTranscript = rawTranscript
+                )
+            }
+
+            if (IMAGE_KEYWORDS.any { startsWithWholePhrase(body, it) }) {
+                val imageQuery = body
+                    .replace(GALLERY_PREFIX_REGEX, "")
+                    .replace(Regex("^(?:trong\\s+gallery\\s+|o\\s+gallery\\s+|co\\s+ten\\s+la\\s+|ten\\s+la\\s+|ten\\s+)+"), "")
+                    .trim()
+                return if (imageQuery.isEmpty()) {
+                    VoiceCommand.OpenGalleryScreen(rawTranscript)
+                } else {
+                    VoiceCommand.OpenCharacterScreen(imageQuery, rawTranscript)
+                }
+            }
+
+            return null
+        }
+
+        // --- 2. Projection commands (Chiếu / Hiển thị / Đổi / Bật / Mở ... lên LED) ---
+        val mentionsProfile = PROFILE_KEYWORDS.any { containsWholePhrase(body, it) }
+        val mentionsImage = IMAGE_KEYWORDS.any { containsWholePhrase(body, it) }
+
+        if (mentionsProfile && !mentionsImage) {
+            val number = extractSpokenOrDigitNumber(body)
+            if (number != null && number > 0) {
+                return VoiceCommand.ProjectTextProfileByIndex(number, rawTranscript)
+            }
+            val cleanedQuery = body
+                .replace(PROFILE_PREFIX_REGEX, "")
+                .replace(Regex("^(?:ten\\s+|la\\s+|cua\\s+)+"), "")
+                .trim()
+            return if (cleanedQuery.isNotEmpty()) {
+                VoiceCommand.ProjectTextProfileByQuery(cleanedQuery, rawTranscript)
+            } else {
+                null
+            }
+        }
+
+        if (mentionsImage) {
+            val cleanedQuery = body
+                .replace(GALLERY_PREFIX_REGEX, "")
+                .replace(Regex("^(?:trong\\s+gallery\\s+|o\\s+gallery\\s+|co\\s+ten\\s+la\\s+|ten\\s+la\\s+|ten\\s+)+"), "")
+                .trim()
+            return if (cleanedQuery.isNotEmpty()) {
+                VoiceCommand.ProjectGalleryCharacter(cleanedQuery, rawTranscript)
+            } else {
+                null
+            }
+        }
+
+        return null
+    }
+
+    private fun parseBrightnessPercent(valuePart: String): Int? {
+        if (valuePart.contains("toi da") || valuePart.contains("cao nhat") || valuePart.contains("het co") || valuePart == "max") {
+            return 100
+        }
+        if (valuePart.contains("toi thieu") || valuePart.contains("thap nhat") || valuePart == "min") {
+            return 10
+        }
+        if (valuePart.contains("trung binh") || valuePart.contains("mot nua")) {
+            return 50
+        }
+        ANY_NUMBER_REGEX.find(valuePart)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let {
+            return it.coerceIn(0, 100)
+        }
+        val cleaned = valuePart
+            .replace(Regex("\\b(?:phan\\s+tram|muc|la|thanh|ve|xuong|len)\\b"), " ")
+            .replace(MULTI_SPACE_REGEX, " ")
+            .trim()
+        for ((word, value) in VIETNAMESE_NUMBER_WORDS) {
+            if (cleaned == word) {
+                return value.coerceIn(0, 100)
+            }
+        }
+        return null
+    }
+
+    fun extractSpokenOrDigitNumber(normalizedText: String): Int? {
+        INDEX_NUMBER_REGEX.find(normalizedText)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let {
+            return it
+        }
+        val padded = " $normalizedText "
+        for ((word, value) in VIETNAMESE_NUMBER_WORDS) {
+            if (padded.contains(" so $word ") || padded.contains(" thu $word ") || normalizedText.endsWith(" $word") || normalizedText == word) {
+                return value
+            }
+        }
+        return null
+    }
+
+    fun findBestCharacter(
+        query: String,
+        characters: List<CustomerOwnedCharacterResponse>,
+        minScore: Double = 0.42
+    ): FuzzyMatchResult<CustomerOwnedCharacterResponse>? {
+        val normQuery = normalizeVietnamese(query)
+        if (normQuery.isEmpty() || characters.isEmpty()) return null
+
+        return characters.map { character ->
+            val nameScore = similarityScore(normQuery, normalizeVietnamese(character.characterName))
+            val productScore = character.productName
+                ?.takeIf { it.isNotBlank() }
+                ?.let { similarityScore(normQuery, normalizeVietnamese(it)) }
+                ?: 0.0
+            FuzzyMatchResult(character, max(nameScore, productScore))
+        }.maxByOrNull { it.score }
+            ?.takeIf { it.score >= minScore }
+    }
+
+    fun findBestTextProfile(
+        query: String,
+        profiles: List<TextProfile>,
+        minScore: Double = 0.42
+    ): FuzzyMatchResult<TextProfile>? {
+        val normQuery = normalizeVietnamese(query)
+        if (normQuery.isEmpty() || profiles.isEmpty()) return null
+
+        return profiles.map { profile ->
+            val nameScore = similarityScore(normQuery, normalizeVietnamese(profile.name))
+            val textScore = similarityScore(normQuery, normalizeVietnamese(profile.text)) * 0.9
+            FuzzyMatchResult(profile, max(nameScore, textScore))
+        }.maxByOrNull { it.score }
+            ?.takeIf { it.score >= minScore }
+    }
+
+    fun similarityScore(normQuery: String, normTarget: String): Double {
+        if (normQuery.isEmpty() || normTarget.isEmpty()) return 0.0
+        if (normQuery == normTarget) return 1.0
+        if (normTarget.startsWith(normQuery) || normQuery.startsWith(normTarget)) {
+            val ratio = min(normQuery.length, normTarget.length).toDouble() / max(normQuery.length, normTarget.length)
+            return 0.85 + 0.14 * ratio
+        }
+        if (normTarget.contains(normQuery)) {
+            val ratio = normQuery.length.toDouble() / normTarget.length
+            return 0.78 + 0.17 * ratio
+        }
+        if (normQuery.contains(normTarget) && normTarget.length >= 3) {
+            val ratio = normTarget.length.toDouble() / normQuery.length
+            return 0.72 + 0.18 * ratio
+        }
+
+        val queryTokens = normQuery.split(' ').filter { it.isNotBlank() }
+        val targetTokens = normTarget.split(' ').filter { it.isNotBlank() }
+        if (queryTokens.isEmpty() || targetTokens.isEmpty()) return 0.0
+
+        val avgQueryToTarget = queryTokens.map { qt ->
+            targetTokens.maxOf { tt -> tokenSimilarity(qt, tt) }
+        }.average()
+
+        val avgTargetToQuery = targetTokens.map { tt ->
+            queryTokens.maxOf { qt -> tokenSimilarity(tt, qt) }
+        }.average()
+
+        val fullLevenshtein = tokenSimilarity(normQuery, normTarget)
+        val combinedTokenScore = avgQueryToTarget * 0.65 + avgTargetToQuery * 0.35
+
+        return max(combinedTokenScore, fullLevenshtein)
+    }
+
+    private fun tokenSimilarity(a: String, b: String): Double {
+        if (a == b) return 1.0
+        val maxLen = max(a.length, b.length)
+        if (maxLen == 0) return 1.0
+        val dist = levenshtein(a, b)
+        return (1.0 - dist.toDouble() / maxLen).coerceIn(0.0, 1.0)
+    }
+
+    private fun levenshtein(a: String, b: String): Int {
+        val m = a.length
+        val n = b.length
+        if (m == 0) return n
+        if (n == 0) return m
+
+        var prev = IntArray(n + 1) { it }
+        var curr = IntArray(n + 1)
+        for (i in 1..m) {
+            curr[0] = i
+            val ca = a[i - 1]
+            for (j in 1..n) {
+                val cost = if (ca == b[j - 1]) 0 else 1
+                curr[j] = min(
+                    min(curr[j - 1] + 1, prev[j] + 1),
+                    prev[j - 1] + cost
+                )
+            }
+            val tmp = prev
+            prev = curr
+            curr = tmp
+        }
+        return prev[n]
+    }
+}

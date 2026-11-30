@@ -6,14 +6,23 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.carled.app.domain.model.CustomerOwnedCharacterResponse
 import com.carled.app.domain.model.ble.ConnectionState
@@ -26,6 +35,21 @@ private val ActionButtonHeight = 56.dp
 private val ActionButtonModifier = Modifier
     .fillMaxWidth()
     .height(ActionButtonHeight)
+
+private val ConsumeAllDragConnection = object : NestedScrollConnection {
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+        if (source == NestedScrollSource.Drag) available else Offset.Zero
+
+    override fun onPostScroll(
+        consumed: Offset,
+        available: Offset,
+        source: NestedScrollSource
+    ): Offset = if (source == NestedScrollSource.Drag) available else Offset.Zero
+
+    override suspend fun onPreFling(available: Velocity): Velocity = available
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = available
+}
 
 @Composable
 fun PhotoProjectionScreen(
@@ -145,26 +169,83 @@ fun PhotoProjectionScreen(
                 }
             }
 
-            DeviceSection(title = "Xem trước LED · 64×32") {
+            DeviceSection(title = "Kích thước màn hình LED") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .flatSurface(color = Cream)
-                        .padding(10.dp),
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    PanelSize.entries.forEach { size ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = editable) { vm.setPanelSize(size) }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = state.panelSize == size,
+                                onClick = { vm.setPanelSize(size) },
+                                enabled = editable,
+                                colors = radioColors
+                            )
+                            Text(size.label, color = Ink)
+                        }
+                    }
+                }
+            }
+
+            DeviceSection(title = "Xem trước LED · ${state.panelSize.label}") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .flatSurface(color = Cream)
+                        .padding(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (state.previewDocument != null) {
-                        PixelPreview(
-                            document = state.previewDocument,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(2f)
-                        )
-                    } else {
+                        var previewSizePx by remember { mutableStateOf(IntSize.Zero) }
+                        val currentPreviewSizePx by rememberUpdatedState(previewSizePx)
+                        val panelAspect = state.panelSize.width.toFloat() / state.panelSize.height.toFloat()
+                        val currentCanPan by rememberUpdatedState(editable && state.canPan)
+
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .aspectRatio(2f)
+                                .aspectRatio(panelAspect)
+                                .onSizeChanged { previewSizePx = it }
+                                .nestedScroll(ConsumeAllDragConnection)
+                                .pointerInput(Unit) {
+                                    detectDragGestures { _, dragAmount ->
+                                        if (!currentCanPan) return@detectDragGestures
+                                        val size = currentPreviewSizePx
+                                        val widthPx = size.width.takeIf { it > 0 } ?: return@detectDragGestures
+                                        val heightPx = size.height.takeIf { it > 0 } ?: return@detectDragGestures
+                                        vm.pan(dragAmount.x / widthPx, dragAmount.y / heightPx)
+                                    }
+                                }
+                        ) {
+                            PixelPreview(
+                                document = state.previewDocument,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        if (state.canPan) {
+                            Text(
+                                text = "Kéo trên ảnh để chọn vùng hiển thị",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MirageMuted
+                            )
+                        }
+                    } else {
+                        val panelAspect = state.panelSize.width.toFloat() / state.panelSize.height.toFloat()
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(panelAspect)
                                 .background(MirageInk)
                                 .padding(16.dp),
                             contentAlignment = Alignment.Center
@@ -218,22 +299,6 @@ fun PhotoProjectionScreen(
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .flatSurface(color = Cream)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Dithering · Floyd–Steinberg", color = Ink, fontWeight = FontWeight.Bold)
-                Switch(
-                    checked = state.ditherMode != DitherMode.NONE,
-                    onCheckedChange = { vm.setDitherMode(if (it) DitherMode.FLOYD_STEINBERG else DitherMode.NONE) },
-                    enabled = editable,
-                    colors = switchColors
-                )
-            }
 
             Column(
                 modifier = Modifier

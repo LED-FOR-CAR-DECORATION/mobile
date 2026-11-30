@@ -1,6 +1,7 @@
-package com.carled.app.presentation.screens.canvas
+package com.carled.app.presentation.screens.canvas.Screen
 
 import android.graphics.Bitmap
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -32,6 +33,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -46,16 +48,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.carled.app.domain.model.MirrorMode
-import com.carled.app.domain.model.PixelDocument
-import com.carled.app.domain.model.PixelTool
 import com.carled.app.presentation.components.HardButton
-import com.carled.app.presentation.components.MirageBackground
 import com.carled.app.presentation.components.MirageInk
 import com.carled.app.presentation.components.MirageMuted
 import com.carled.app.presentation.components.MirageSage
 import com.carled.app.presentation.components.WindowFrame
 import com.carled.app.presentation.components.miragePanel
+import com.carled.app.presentation.screens.canvas.CanvasBottomBar
+import com.carled.app.presentation.screens.canvas.CanvasSidebar
+import com.carled.app.presentation.screens.canvas.Model.StudioState
+import com.carled.app.presentation.screens.canvas.Model.StudioViewModel
+import com.carled.app.presentation.screens.canvas.NavMenuSheet
+import com.carled.app.presentation.screens.upload.MirrorMode
+import com.carled.app.presentation.screens.upload.PixelDocument
+import com.carled.app.presentation.screens.upload.PixelTool
 import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.Green
 import com.carled.app.presentation.theme.Ink
@@ -69,7 +75,8 @@ fun rasterizeBitmapToPixels(bitmap: Bitmap, targetWidth: Int, targetHeight: Int)
     val scaled = Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
     val pixels = IntArray(targetWidth * targetHeight)
     scaled.getPixels(pixels, 0, targetWidth, 0, 0, targetWidth, targetHeight)
-    return pixels.map { it }.toList()
+    if (scaled !== bitmap) scaled.recycle()
+    return pixels.toList()
 }
 
 private fun PixelDocument.hasDrawnContent(): Boolean =
@@ -144,7 +151,7 @@ fun StudioScreen(
     }
 
     Scaffold(
-        containerColor = MirageBackground,
+        containerColor = Cream,
         bottomBar = {
             if (doc != null) Column {
                 CanvasBottomBar(
@@ -156,7 +163,7 @@ fun StudioScreen(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .background(MirageBackground)
+                        .background(Cream)
                         .border(width = 1.dp, color = MirageInk.copy(alpha = .15f))
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -256,7 +263,7 @@ fun StudioScreen(
         }
     }
 
-    if (doc == null) CreateCanvasDialog(
+    if (doc == null) _root_ide_package_.com.carled.app.presentation.screens.canvas.CreateCanvasDialog(
         onDismiss = onBack,
         onCreate = { w, h -> viewModel.create(w, h) }
     )
@@ -336,18 +343,28 @@ fun StudioScreen(
     )
 
     if (showExportDialog && doc != null) {
-        ExportDialog(
+        _root_ide_package_.com.carled.app.presentation.screens.canvas.ExportDialog(
             onDismiss = { showExportDialog = false },
             onConfirm = { format -> viewModel.exportGallery(context, format) }
         )
     }
 
     if (doc != null) when (panel) {
-        "colors" -> PaletteDialog(state, viewModel) { panel = null }
-        "options" -> CanvasOptionsSheet(state, viewModel) { panel = null }
-        "text" -> PixelTextDialog(doc, state.color, viewModel) { panel = null }
+        "colors" -> _root_ide_package_.com.carled.app.presentation.screens.canvas.PaletteDialog(
+            state,
+            viewModel
+        ) { panel = null }
+        "options" -> CanvasOptionsSheet(
+            state,
+            viewModel
+        ) { panel = null }
+        "text" -> PixelTextDialog(
+            doc,
+            state.color,
+            viewModel
+        ) { panel = null }
         "import" -> image?.let {
-            ImportImageDialog(
+            _root_ide_package_.com.carled.app.presentation.screens.canvas.ImportImageDialog(
                 it,
                 doc,
                 { bmp ->
@@ -452,26 +469,29 @@ private fun InteractiveGrid(state: StudioState, vm: StudioViewModel) {
     val pixels = remember(doc) { doc.composite() }
     var zoom by remember(doc.width, doc.height) { mutableFloatStateOf(1f) }
     var pan by remember(doc.width, doc.height) { mutableStateOf<Offset?>(null) }
+    var imageBitmap by remember(doc.width, doc.height) { mutableStateOf<ImageBitmap?>(null) }
 
-    val bitmap = remember(doc.width, doc.height) {
-        android.graphics.Bitmap.createBitmap(doc.width, doc.height, android.graphics.Bitmap.Config.ARGB_8888)
-    }
-
-    remember(pixels, doc.width, doc.height) {
-        val argbPixels = IntArray(pixels.size) { i ->
-            val p = pixels[i]
-            if (p == 0) {
-                val x = i % doc.width
-                val y = i / doc.width
-                if ((x + y) % 2 == 0) 0xff24372b.toInt() else 0xff2d4435.toInt()
-            } else {
-                p
+    LaunchedEffect(pixels, doc.width, doc.height) {
+        val nextBitmap = withContext(Dispatchers.Default) {
+            val bmp = Bitmap.createBitmap(doc.width, doc.height, Bitmap.Config.ARGB_8888)
+            val argbPixels = IntArray(pixels.size) { i ->
+                val p = pixels[i]
+                if (p == 0) {
+                    val x = i % doc.width
+                    val y = i / doc.width
+                    if ((x + y) % 2 == 0) 0xff24372b.toInt() else 0xff2d4435.toInt()
+                } else {
+                    p
+                }
             }
+            bmp.setPixels(argbPixels, 0, doc.width, 0, 0, doc.width, doc.height)
+            bmp.asImageBitmap()
         }
-        bitmap.setPixels(argbPixels, 0, doc.width, 0, 0, doc.width, doc.height)
-        true
+        imageBitmap = nextBitmap
     }
-    val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
+
+    val currentZoom by rememberUpdatedState(zoom)
+    val currentPan by rememberUpdatedState(pan)
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Canvas(
@@ -486,47 +506,62 @@ private fun InteractiveGrid(state: StudioState, vm: StudioViewModel) {
                         fun baseCell() =
                             minOf(size.width.toFloat() / doc.width, size.height.toFloat() / doc.height)
 
-                        if (pan == null) {
+                        var activeZoom = currentZoom
+                        var activePan = currentPan ?: run {
                             val bc = baseCell()
-                            pan = Offset(
+                            Offset(
                                 (size.width - doc.width * bc) / 2f,
                                 (size.height - doc.height * bc) / 2f
-                            )
+                            ).also { pan = it }
                         }
 
-                        val down = awaitFirstDown(requireUnconsumed = false); down.consume()
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
 
-                        fun position(point: Offset, currentCellSize: Float): Pair<Int, Int> {
-                            val p = pan ?: Offset.Zero
-                            return floor((point.x - p.x) / currentCellSize).toInt() to floor((point.y - p.y) / currentCellSize).toInt()
-                        }
+                        fun position(point: Offset, cellSize: Float): Pair<Int, Int> =
+                            floor((point.x - activePan.x) / cellSize).toInt() to
+                                    floor((point.y - activePan.y) / cellSize).toInt()
 
-                        val initialCellSize = baseCell() * zoom
-                        val p0 = position(down.position, initialCellSize)
+                        val p0 = position(down.position, baseCell() * activeZoom)
+                        Log.d(
+                            "CarLED_Move",
+                            "UI down raw=${down.position} grid=$p0 zoom=$activeZoom pan=$activePan tool=${state.tool} sel=${state.selection}"
+                        )
                         vm.down(p0.first, p0.second)
                         var transforming = false
+                        var completedNormally = false
                         try {
                             do {
                                 val event = awaitPointerEvent()
-                                val activeCellSize = baseCell() * zoom
                                 if (event.changes.count { it.pressed } > 1) {
                                     if (!transforming) {
-                                        vm.end(cancel = true); transforming = true
+                                        vm.end(cancel = true)
+                                        transforming = true
                                     }
                                     val center = event.calculateCentroid(useCurrent = false)
-                                    val previousZoom = zoom
-                                    zoom = (zoom * event.calculateZoom()).coerceIn(0.5f, 16f)
-                                    pan = center - (center - (pan ?: Offset.Zero)) * (zoom / previousZoom) + event.calculatePan()
-                                } else if (!transforming) event.changes.firstOrNull()
-                                    ?.let { change ->
-                                        val at = position(change.position, activeCellSize)
+                                    val previousZoom = activeZoom
+                                    val nextZoom = (previousZoom * event.calculateZoom()).coerceIn(0.5f, 16f)
+                                    activePan = center - (center - activePan) * (nextZoom / previousZoom) + event.calculatePan()
+                                    activeZoom = nextZoom
+                                    zoom = activeZoom
+                                    pan = activePan
+                                } else if (!transforming) {
+                                    event.changes.firstOrNull()?.let { change ->
+                                        val at = position(change.position, baseCell() * activeZoom)
+                                        Log.d("CarLED_Move", "UI move raw=${change.position} grid=$at")
                                         vm.move(at.first, at.second)
                                     }
+                                }
                                 event.changes.forEach { it.consume() }
                             } while (event.changes.any { it.pressed })
-                            if (!transforming) vm.end()
+                            if (!transforming) {
+                                vm.end(cancel = false)
+                                completedNormally = true
+                            }
                         } finally {
-                            vm.end(cancel = true)
+                            if (!completedNormally && !transforming) {
+                                vm.end(cancel = true)
+                            }
                         }
                     }
                 }
@@ -539,12 +574,14 @@ private fun InteractiveGrid(state: StudioState, vm: StudioViewModel) {
             )
             val canvasSize = Size(doc.width * cell, doc.height * cell)
 
-            drawImage(
-                image = imageBitmap,
-                dstOffset = IntOffset(p.x.toInt(), p.y.toInt()),
-                dstSize = IntSize(canvasSize.width.toInt(), canvasSize.height.toInt()),
-                filterQuality = FilterQuality.None
-            )
+            imageBitmap?.let { bmp ->
+                drawImage(
+                    image = bmp,
+                    dstOffset = IntOffset(p.x.toInt(), p.y.toInt()),
+                    dstSize = IntSize(canvasSize.width.toInt(), canvasSize.height.toInt()),
+                    filterQuality = FilterQuality.None
+                )
+            }
             drawRect(MirageInk, topLeft = Offset(p.x, p.y), size = canvasSize, style = Stroke(2f))
 
             if (state.grid && cell >= 3) {
@@ -599,7 +636,9 @@ private fun InteractiveGrid(state: StudioState, vm: StudioViewModel) {
                 color = MirageMuted,
                 style = MaterialTheme.typography.bodySmall
             )
-            TextButton(onClick = { zoom = 1f; pan = null }) { Text("Căn giữa", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+            TextButton(onClick = { zoom = 1f; pan = null }) {
+                Text("Căn giữa", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

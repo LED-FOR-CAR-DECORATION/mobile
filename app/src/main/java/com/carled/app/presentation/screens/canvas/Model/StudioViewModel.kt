@@ -1,26 +1,29 @@
-package com.carled.app.presentation.screens.canvas
+package com.carled.app.presentation.screens.canvas.Model
 
 import android.content.Context
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.carled.app.data.ble.BleProtocolHelper
 import com.carled.app.data.ble.TouchPoint
-import com.carled.app.data.local.PixelDraft
-import com.carled.app.data.local.PixelDraftStore
-import com.carled.app.data.local.PixelPalette
-import com.carled.app.domain.model.ble.ConnectionState
-import com.carled.app.domain.model.MirrorMode
-import com.carled.app.domain.model.PixelDocument
-import com.carled.app.domain.model.PixelFont
-import com.carled.app.domain.model.PixelShape
-import com.carled.app.domain.model.PixelText
-import com.carled.app.domain.model.PixelTool
 import com.carled.app.domain.model.TelemetryEvent
-import com.carled.app.domain.model.clearRegion
-import com.carled.app.domain.model.regionPixels
-import com.carled.app.domain.model.scrollFrames
-import com.carled.app.domain.model.stampRegion
+import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.usecase.ble.BleUseCases
+import com.carled.app.presentation.screens.canvas.ExportFormat
+import com.carled.app.presentation.screens.canvas.ImageExportHelper
+import com.carled.app.presentation.screens.main.PixelDraft
+import com.carled.app.presentation.screens.main.PixelDraftStore
+import com.carled.app.presentation.screens.main.PixelPalette
+import com.carled.app.presentation.screens.upload.MirrorMode
+import com.carled.app.presentation.screens.upload.PixelDocument
+import com.carled.app.presentation.screens.upload.PixelFont
+import com.carled.app.presentation.screens.upload.PixelShape
+import com.carled.app.presentation.screens.upload.PixelText
+import com.carled.app.presentation.screens.upload.PixelTool
+import com.carled.app.presentation.screens.upload.clearRegion
+import com.carled.app.presentation.screens.upload.regionPixels
+import com.carled.app.presentation.screens.upload.scrollFrames
+import com.carled.app.presentation.screens.upload.stampRegion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -70,7 +73,8 @@ data class StudioState(
     val liveError: String? = null,
     val selection: SelectionRect? = null,
     val hasClipboard: Boolean = false,
-    val opacity: Int = 100
+    val opacity: Int = 100,
+    val movedSelection: Boolean = false
 )
 
 class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: String? = null) :
@@ -127,6 +131,10 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
                         val more = writes.withLock {
                             val epoch = generation
                             val state = _state.value
+                            if (!state.liveEnabled || !state.connected || state.sending) {
+                                _state.update { it.copy(syncing = false) }
+                                return@withLock false
+                            }
                             val document = state.document ?: return@withLock false
                             val totalPixels = document.width * document.height
                             if (wire == null || wire?.size != totalPixels) {
@@ -179,6 +187,16 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
         }
     }
 
+    private fun StudioState.nextToolState(newTool: PixelTool): StudioState {
+        val shouldClearSelection =
+            tool == PixelTool.MOVE && movedSelection && newTool != PixelTool.MOVE
+        return copy(
+            tool = newTool,
+            selection = if (shouldClearSelection) null else selection,
+            movedSelection = if (shouldClearSelection) false else movedSelection
+        )
+    }
+
     private fun PixelDocument.hasDrawnContent(): Boolean =
         pixels.any { it != 0 } || texts.isNotEmpty()
 
@@ -209,7 +227,7 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
     }
 
     fun tool(value: PixelTool) {
-        _state.update { it.copy(tool = value) }
+        _state.update { it.nextToolState(value) }
     }
 
     fun color(value: Int) {
@@ -229,26 +247,21 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
     }
 
     fun shape(value: PixelShape, filled: Boolean) {
-        _state.update { it.copy(shape = value, filled = filled, tool = PixelTool.SHAPE) }
+        _state.update { it.nextToolState(PixelTool.SHAPE).copy(shape = value, filled = filled) }
     }
 
     fun togglePenEraser() {
-        _state.update {
-            it.copy(
-                tool = when (it.tool) {
-                    PixelTool.PEN -> PixelTool.ERASER
-                    else -> PixelTool.PEN
-                }
-            )
+        _state.update { current ->
+            val target = if (current.tool == PixelTool.PEN) PixelTool.ERASER else PixelTool.PEN
+            current.nextToolState(target)
         }
     }
 
     fun cycleRectShape() {
-        _state.update {
-            it.copy(
-                shape = if (it.shape == PixelShape.RECTANGLE) PixelShape.ELLIPSE else PixelShape.RECTANGLE,
-                tool = PixelTool.SHAPE
-            )
+        _state.update { current ->
+            val nextShape =
+                if (current.shape == PixelShape.RECTANGLE) PixelShape.ELLIPSE else PixelShape.RECTANGLE
+            current.nextToolState(PixelTool.SHAPE).copy(shape = nextShape)
         }
     }
 
@@ -260,9 +273,8 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
         grid: Boolean
     ) {
         if (_state.value.sending) return
-        _state.update {
-            it.copy(
-                tool = tool,
+        _state.update { current ->
+            current.nextToolState(tool).copy(
                 shape = shape,
                 filled = filled && shape != PixelShape.LINE,
                 mirror = mirror,
@@ -349,38 +361,67 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
             val cx = x.coerceIn(0, d.width - 1)
             val cy = y.coerceIn(0, d.height - 1)
             start = cx to cy; previous = cx to cy
-            _state.update { it.copy(selection = SelectionRect(cx, cy, cx, cy)) }
+            _state.update { it.copy(selection = SelectionRect(cx, cy, cx, cy), movedSelection = false) }
             return
         }
         if (s.tool == PixelTool.MOVE) {
+            Log.d("CarLED_Move", "VM down($x, $y) doc=${d.width}x${d.height} sel=${s.selection}")
             val left: Int
             val top: Int
             val right: Int
             val bottom: Int
             val sel = s.selection
             if (sel != null) {
-                if (x !in sel.left..sel.right || y !in sel.top..sel.bottom) return
-                left = sel.left
-                top = sel.top
-                right = sel.right
-                bottom = sel.bottom
+                if (x !in sel.left..sel.right || y !in sel.top..sel.bottom) {
+                    Log.d("CarLED_Move", "VM down ignored: outside selection ${sel.left}..${sel.right}, ${sel.top}..${sel.bottom}")
+                    return
+                }
+                left = sel.left.coerceIn(0, d.width - 1)
+                top = sel.top.coerceIn(0, d.height - 1)
+                right = sel.right.coerceIn(left, d.width - 1)
+                bottom = sel.bottom.coerceIn(top, d.height - 1)
             } else {
-                left = 0
-                top = 0
-                right = d.width - 1
-                bottom = d.height - 1
+                var minX = d.width
+                var maxX = -1
+                var minY = d.height
+                var maxY = -1
+                for (py in 0 until d.height) {
+                    for (px in 0 until d.width) {
+                        if (d.pixels[py * d.width + px] != 0) {
+                            if (px < minX) minX = px
+                            if (px > maxX) maxX = px
+                            if (py < minY) minY = py
+                            if (py > maxY) maxY = py
+                        }
+                    }
+                }
+                if (maxX < minX || maxY < minY) {
+                    Log.d("CarLED_Move", "VM down ignored: no drawn pixels to move")
+                    return
+                }
+                left = minX
+                top = minY
+                right = maxX
+                bottom = maxY
             }
-
-            moveOriginalDoc = d
-            val cleared = d.clearRegion(left, top, right, bottom)
-            strokeStart = cleared
 
             val (w, data) = d.regionPixels(left, top, right, bottom)
             val h = if (w > 0) data.size / w else 0
+            Log.d("CarLED_Move", "VM region left=$left top=$top right=$right bottom=$bottom w=$w h=$h size=${data.size}")
+            if (w <= 0 || h <= 0 || data.size != w * h) {
+                Log.d("CarLED_Move", "VM down aborted: invalid region dimensions")
+                return
+            }
+
+            val cleared = d.clearRegion(left, top, right, bottom)
+            moveOriginalDoc = d
+            strokeStart = cleared
             floating = Triple(w, h, data)
             floatingAt = left to top
-            start = x to y; previous = x to y
+            start = x to y
+            previous = x to y
 
+            _state.update { it.copy(movedSelection = false) }
             show(cleared.stampRegion(left, top, w, data))
             return
         }
@@ -409,15 +450,41 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
             return
         }
         if (s.tool == PixelTool.MOVE) {
-            val base = strokeStart ?: return
-            val (w, h, data) = floating ?: return
-            val anchor = start ?: return
-            val origin = floatingAt ?: return
-            val nx = origin.first + (x - anchor.first)
-            val ny = origin.second + (y - anchor.second)
+            val base = strokeStart ?: run {
+                Log.d("CarLED_Move", "VM move($x, $y) aborted: strokeStart is null")
+                return
+            }
+            val (w, h, data) = floating ?: run {
+                Log.d("CarLED_Move", "VM move($x, $y) aborted: floating is null")
+                return
+            }
+            if (w <= 0 || h <= 0 || data.size != w * h) {
+                Log.d("CarLED_Move", "VM move($x, $y) aborted: bad floating w=$w h=$h size=${data.size}")
+                return
+            }
+            val anchor = start ?: run {
+                Log.d("CarLED_Move", "VM move($x, $y) aborted: start is null")
+                return
+            }
+            val origin = floatingAt ?: run {
+                Log.d("CarLED_Move", "VM move($x, $y) aborted: floatingAt is null")
+                return
+            }
+            val maxNx = (d.width - w).coerceAtLeast(0)
+            val maxNy = (d.height - h).coerceAtLeast(0)
+            val nx = (origin.first + (x - anchor.first)).coerceIn(0, maxNx)
+            val ny = (origin.second + (y - anchor.second)).coerceIn(0, maxNy)
+            Log.d("CarLED_Move", "VM move($x, $y) anchor=$anchor origin=$origin -> nx=$nx ny=$ny (max=$maxNx,$maxNy)")
             show(base.stampRegion(nx, ny, w, data))
-            if (s.selection != null) {
-                _state.update { it.copy(selection = SelectionRect(nx, ny, nx + w - 1, ny + h - 1)) }
+            _state.update {
+                it.copy(
+                    selection = if (s.selection != null) {
+                        SelectionRect(nx, ny, nx + w - 1, ny + h - 1)
+                    } else {
+                        it.selection
+                    },
+                    movedSelection = it.movedSelection || nx != origin.first || ny != origin.second
+                )
             }
             return
         }
@@ -467,14 +534,17 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
             val sel = s.selection
             if (sel != null && sel.left == sel.right && sel.top == sel.bottom) _state.update {
                 it.copy(
-                    selection = null
+                    selection = null,
+                    movedSelection = false
                 )
             }
             start = null; previous = null; return
         }
         if (s.tool == PixelTool.MOVE) {
+            Log.d("CarLED_Move", "VM end(cancel=$cancel) docChanged=${_state.value.document != moveOriginalDoc}")
             if (cancel) {
                 moveOriginalDoc?.let { show(it) }
+                _state.update { it.copy(movedSelection = false) }
             } else {
                 _state.value.document?.let { current ->
                     moveOriginalDoc?.let { before ->
@@ -514,13 +584,14 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
         _state.update {
             it.copy(
                 selection = SelectionRect(0, 0, d.width - 1, d.height - 1),
+                movedSelection = false,
                 tool = PixelTool.SELECT
             )
         }
     }
 
     fun clearSelection() {
-        _state.update { it.copy(selection = null) }
+        _state.update { it.copy(selection = null, movedSelection = false) }
     }
 
     fun copySelection() {
@@ -536,7 +607,7 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
         val d = s.document ?: return
         val sel = s.selection ?: run { feedback("Chọn một vùng trước khi cắt."); return }
         clipboard = d.regionPixels(sel.left, sel.top, sel.right, sel.bottom)
-        _state.update { it.copy(hasClipboard = true) }
+        _state.update { it.copy(hasClipboard = true, movedSelection = false) }
         commit(d.clearRegion(sel.left, sel.top, sel.right, sel.bottom))
     }
 
@@ -551,6 +622,7 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
         _state.update {
             it.copy(
                 selection = SelectionRect(x, y, x + w - 1, y + h - 1),
+                movedSelection = false,
                 tool = PixelTool.MOVE
             )
         }
@@ -623,6 +695,7 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
         }
         _state.update { it.copy(sending = true, feedback = "Đang lưu vào bộ nhớ LED…") }
         viewModelScope.launch {
+            var uploadSucceededSameEpoch = false
             try {
                 writes.withLock {
                     val epoch = generation
@@ -635,6 +708,9 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
                         }
 
                         val frames = d.scrollFrames()
+                        if (frames.isEmpty()) {
+                            error("Không có khung hình nào để gửi lên LED.")
+                        }
                         val combined = frames.map { it.rgb565() }.reduce { acc, f -> acc + f }
                         ble.uploadProjection(
                             rgb565Data = combined,
@@ -645,8 +721,11 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
                         )
                         when (val event = ack.await()) {
                             is TelemetryEvent.UploadComplete -> {
-                                if (epoch != generation) error("Kết nối đã thay đổi trong khi lưu. Hãy kiểm tra và lưu lại.")
+                                if (epoch != generation) {
+                                    error("Kết nối đã thay đổi trong khi lưu. Hãy kiểm tra và lưu lại.")
+                                }
                                 wire = livePixels(d)
+                                uploadSucceededSameEpoch = true
                                 feedback("LED đã xác nhận lưu vào bộ nhớ thiết bị (SPIFFS).")
                             }
 
@@ -662,10 +741,14 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
             } catch (e: Exception) {
                 feedback("Not sent: ${e.message}")
             } finally {
-                _state.update { it.copy(sending = false) }; changed.trySend(Unit)
+                _state.update { it.copy(sending = false) }
+                if (!uploadSucceededSameEpoch) {
+                    changed.trySend(Unit)
+                }
             }
         }
     }
+
     fun exportGallery(context: Context, format: ExportFormat) {
         val s = _state.value
         val d = s.document ?: return

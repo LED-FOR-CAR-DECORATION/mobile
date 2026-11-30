@@ -9,8 +9,13 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.carled.app.core.di.ServiceLocator
-import com.carled.app.domain.model.*
-import com.carled.app.presentation.screens.canvas.*
+import com.carled.app.presentation.screens.canvas.Model.StudioViewModel
+import com.carled.app.presentation.screens.canvas.Screen.PixelTextDialog
+import com.carled.app.presentation.screens.canvas.Screen.StudioScreen
+import com.carled.app.presentation.screens.upload.MirrorMode
+import com.carled.app.presentation.screens.upload.PixelFont
+import com.carled.app.presentation.screens.upload.PixelText
+import com.carled.app.presentation.screens.upload.PixelTool
 import com.carled.app.presentation.theme.CarLedTheme
 import java.io.File
 import org.junit.Assert.*
@@ -21,7 +26,10 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class StudioToolsTest {
     @get:Rule val compose = createComposeRule()
-    private fun model() = StudioViewModel(ServiceLocator.bleUseCases, ApplicationProvider.getApplicationContext()).apply {
+    private fun model() = StudioViewModel(
+        ServiceLocator.bleUseCases,
+        ApplicationProvider.getApplicationContext()
+    ).apply {
         live(false); create(64, 32)
     }
     @Test fun toolsSheetCancelsDraftOptionsAndAppliesShapeMirrorAndGridTogether() {
@@ -85,7 +93,12 @@ class StudioToolsTest {
         val vm = model()
         compose.runOnIdle { vm.text(PixelText("existing", "LED", 5, 5)) }
         var show by mutableStateOf(true)
-        compose.setContent { CarLedTheme { if (show) PixelTextDialog(vm.state.value.document!!, 0xff89c89b.toInt(), vm) { show = false } } }
+        compose.setContent { CarLedTheme { if (show) PixelTextDialog(
+            vm.state.value.document!!,
+            0xff89c89b.toInt(),
+            vm
+        ) { show = false }
+        } }
         compose.onNodeWithTag("pixelTextInput").performScrollTo().performTextReplacement("XE HƠI")
         compose.onNodeWithTag("applyPixelText").assertIsNotEnabled()
         compose.onNodeWithText("Hủy bỏ").performClick()
@@ -95,7 +108,12 @@ class StudioToolsTest {
         val vm = model()
         compose.runOnIdle { vm.text(PixelText("drag", "LED", 5, 5)) }
         var show by mutableStateOf(true)
-        compose.setContent { CarLedTheme { if (show) PixelTextDialog(vm.state.value.document!!, 0xff89c89b.toInt(), vm) { show = false } } }
+        compose.setContent { CarLedTheme { if (show) PixelTextDialog(
+            vm.state.value.document!!,
+            0xff89c89b.toInt(),
+            vm
+        ) { show = false }
+        } }
         compose.onNodeWithTag("textObjectPreview").performScrollTo().performTouchInput {
             swipe(androidx.compose.ui.geometry.Offset(width * 10f / 64, height * 7f / 32),
                 androidx.compose.ui.geometry.Offset(width * 30f / 64, height * 17f / 32), 400)

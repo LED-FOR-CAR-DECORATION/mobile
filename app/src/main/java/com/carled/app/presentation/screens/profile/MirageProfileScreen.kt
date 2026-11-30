@@ -18,14 +18,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.carled.app.data.local.PixelDraftStore
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.model.User
 import com.carled.app.presentation.components.*
 import com.carled.app.presentation.screens.control.ControlViewModel
+import com.carled.app.presentation.screens.main.PixelDraftStore
 import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.Green
-import com.carled.app.presentation.theme.GreenDark
 import com.carled.app.presentation.theme.GreenLight
 import com.carled.app.presentation.theme.Ink
 

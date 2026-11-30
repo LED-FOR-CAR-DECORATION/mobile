@@ -1,5 +1,6 @@
-package com.carled.app.presentation.screens.canvas
+package com.carled.app.presentation.screens.canvas.Screen
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -47,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +61,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -70,17 +74,23 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.carled.app.domain.model.MirrorMode
-import com.carled.app.domain.model.PixelDocument
-import com.carled.app.domain.model.PixelFont
-import com.carled.app.domain.model.PixelText
-import com.carled.app.presentation.components.MirageBackground
 import com.carled.app.presentation.components.MirageBar
 import com.carled.app.presentation.components.MirageButton
 import com.carled.app.presentation.components.MirageCard
 import com.carled.app.presentation.components.MirageInk
 import com.carled.app.presentation.components.MirageMuted
 import com.carled.app.presentation.components.MirageSage
+import com.carled.app.presentation.screens.canvas.ColorEditor
+import com.carled.app.presentation.screens.canvas.ColorSwatch
+import com.carled.app.presentation.screens.canvas.Model.StudioState
+import com.carled.app.presentation.screens.canvas.Model.StudioViewModel
+import com.carled.app.presentation.screens.upload.MirrorMode
+import com.carled.app.presentation.screens.upload.PixelDocument
+import com.carled.app.presentation.screens.upload.PixelFont
+import com.carled.app.presentation.screens.upload.PixelText
+import com.carled.app.presentation.theme.Cream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -94,7 +104,7 @@ fun CanvasOptionsSheet(state: StudioState, vm: StudioViewModel, close: () -> Uni
     ModalBottomSheet(
         onDismissRequest = close,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MirageBackground,
+        containerColor = Cream,
         modifier = Modifier.testTag("canvasOptionsSheet")
     ) {
         Column(
@@ -187,7 +197,6 @@ fun PixelTextDialog(doc: PixelDocument, color: Int, vm: StudioViewModel, close: 
     var font by remember {
         mutableStateOf(initial?.let { it.glyphWidth to it.glyphHeight } ?: (3 to 5))
     }
-    // CHANGED: default position is now the center of the canvas instead of (0,0).
     var x by remember { mutableIntStateOf(initial?.x ?: ((doc.width - (3 + 1) - 1).coerceAtLeast(0)) / 2) }
     var y by remember { mutableIntStateOf(initial?.y ?: ((doc.height - 5) / 2).coerceAtLeast(0)) }
     var textColor by remember { mutableIntStateOf(initial?.color ?: color) }
@@ -198,9 +207,7 @@ fun PixelTextDialog(doc: PixelDocument, color: Int, vm: StudioViewModel, close: 
     val maxX = (doc.width - textWidth).coerceAtLeast(0)
     val maxY = (doc.height - font.second).coerceAtLeast(0)
 
-    // NEW: overflow is now detected and handled by auto-enabling scroll, instead
-    // of just blocking Apply. scrolling is derived, not a separate manual toggle.
-    val overflowsHorizontally = text.isNotBlank() && (x + textWidth) >= doc.width
+    val overflowsHorizontally = text.isNotBlank() && (x + textWidth) > doc.width
     val scrolling = overflowsHorizontally
 
     val block = PixelText(selected ?: "new", text, x, y, font.first, font.second, textColor, scrolling = scrolling)
@@ -209,7 +216,8 @@ fun PixelTextDialog(doc: PixelDocument, color: Int, vm: StudioViewModel, close: 
             (overflowsHorizontally || PixelFont.fits(block, doc.width, doc.height))
 
     fun move(dx: Int, dy: Int) {
-        x = (x + dx).coerceIn(0, maxX); y = (y + dy).coerceIn(0, maxY)
+        x = (x + dx).coerceIn(0, maxX)
+        y = (y + dy).coerceIn(0, maxY)
     }
 
     val preview =
@@ -224,7 +232,7 @@ fun PixelTextDialog(doc: PixelDocument, color: Int, vm: StudioViewModel, close: 
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("pixelTextScreen"),
-            containerColor = MirageBackground,
+            containerColor = Cream,
             topBar = {
                 MirageBar("Chèn chữ & Marquee", close) {
                     TextButton(
@@ -243,7 +251,7 @@ fun PixelTextDialog(doc: PixelDocument, color: Int, vm: StudioViewModel, close: 
                         .fillMaxWidth()
                         .navigationBarsPadding()
                         .imePadding()
-                        .background(MirageBackground)
+                        .background(Cream)
                         .padding(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -296,7 +304,6 @@ fun PixelTextDialog(doc: PixelDocument, color: Int, vm: StudioViewModel, close: 
                     Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    // CHANGED: reset to center instead of (0,0).
                     ChoiceTile("+ Khối mới", selected == null) {
                         selected = null; text = ""; x = maxX / 2; y = maxY / 2
                     }
@@ -328,8 +335,6 @@ fun PixelTextDialog(doc: PixelDocument, color: Int, vm: StudioViewModel, close: 
                                 text = ""
                             }) { Icon(Icons.Default.Cancel, "Xóa văn bản") }
                         })
-                    // CHANGED: overflow is no longer just an error — it's now a
-                    // supported state (auto-scroll), with its own neutral message.
                     if (!supported) Text(
                         "Ký tự chưa hỗ trợ. Hãy dùng tiếng Việt không dấu, ví dụ XE HOI.",
                         color = MaterialTheme.colorScheme.error
@@ -350,10 +355,6 @@ fun PixelTextDialog(doc: PixelDocument, color: Int, vm: StudioViewModel, close: 
                         color = MirageMuted
                     )
 
-                    // NEW: more sizing options, all exact multiples of the base 3×5
-                    // glyph (3×5, 6×10, 9×15, 12×20) scale with zero rounding
-                    // artifacts in PixelDocument.composite()'s nearest-neighbor
-                    // scaling — marked "✓". The existing 5×7/7×9 are kept as-is.
                     Text("Kích thước font Bitmap", style = MaterialTheme.typography.titleSmall)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(3 to 5, 5 to 7, 6 to 10, 7 to 9, 9 to 15, 12 to 20).forEach { size ->
@@ -388,9 +389,6 @@ fun PixelTextDialog(doc: PixelDocument, color: Int, vm: StudioViewModel, close: 
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // CHANGED: X controls disabled while scrolling, since
-                        // scrollFrames() overrides x every frame — editing it
-                        // manually would have no visible effect and confuse users.
                         IconButton(
                             onClick = { move(-1, 0) },
                             enabled = x > 0 && !scrolling
@@ -487,19 +485,19 @@ private fun MatrixObjectPreview(
     val pixels = remember(doc) { doc.composite() }
     val currentBlock by rememberUpdatedState(block)
     val move by rememberUpdatedState(onMove)
+    var imageBitmap by remember(doc.width, doc.height) { mutableStateOf<ImageBitmap?>(null) }
 
-    val bitmap = remember(doc.width, doc.height) {
-        android.graphics.Bitmap.createBitmap(doc.width, doc.height, android.graphics.Bitmap.Config.ARGB_8888)
-    }
-    remember(pixels, doc.width, doc.height) {
-        val argbPixels = IntArray(pixels.size) { i ->
-            val c = pixels[i]
-            if (c == 0) 0xff182127.toInt() else c
+    LaunchedEffect(pixels, doc.width, doc.height) {
+        imageBitmap = withContext(Dispatchers.Default) {
+            val bmp = Bitmap.createBitmap(doc.width, doc.height, Bitmap.Config.ARGB_8888)
+            val argbPixels = IntArray(pixels.size) { i ->
+                val c = pixels[i]
+                if (c == 0) 0xff182127.toInt() else c
+            }
+            bmp.setPixels(argbPixels, 0, doc.width, 0, 0, doc.width, doc.height)
+            bmp.asImageBitmap()
         }
-        bitmap.setPixels(argbPixels, 0, doc.width, 0, 0, doc.width, doc.height)
-        true
     }
-    val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
 
     Canvas(
         Modifier
@@ -529,11 +527,13 @@ private fun MatrixObjectPreview(
                     }
                 })
             }) {
-        drawImage(
-            image = imageBitmap,
-            dstSize = IntSize(size.width.toInt(), size.height.toInt()),
-            filterQuality = androidx.compose.ui.graphics.FilterQuality.None
-        )
+        imageBitmap?.let { bmp ->
+            drawImage(
+                image = bmp,
+                dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+                filterQuality = FilterQuality.None
+            )
+        }
 
         if (mirror == MirrorMode.HORIZONTAL || mirror == MirrorMode.BOTH) drawLine(
             MirageSage,
@@ -570,8 +570,4 @@ private fun MatrixObjectPreview(
             }
         }
     }
-}
-
-private fun Color.luminance(): Float {
-    return 0.299f * red + 0.587f * green + 0.114f * blue
 }
