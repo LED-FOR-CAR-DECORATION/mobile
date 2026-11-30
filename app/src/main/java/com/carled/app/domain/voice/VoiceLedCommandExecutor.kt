@@ -9,8 +9,6 @@ import com.carled.app.data.local.UserPreferences
 import com.carled.app.data.media.GifFrameDecoder
 import com.carled.app.domain.model.CustomerOwnedCharacterResponse
 import com.carled.app.domain.model.MarqueeLayout
-import com.carled.app.domain.model.PhotoFit
-import com.carled.app.domain.model.PhotoRasterizer
 import com.carled.app.domain.model.ServerTextProfilePlanProvider
 import com.carled.app.domain.model.TelemetryEvent
 import com.carled.app.domain.model.TextProfile
@@ -22,6 +20,8 @@ import com.carled.app.domain.repository.CharacterRepository
 import com.carled.app.domain.repository.DeviceRepository
 import com.carled.app.domain.usecase.ble.BleUseCases
 import com.carled.app.presentation.screens.marquee.MarqueeViewModel
+import com.carled.app.presentation.screens.upload.PhotoFit
+import com.carled.app.presentation.screens.upload.PhotoRasterizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -680,7 +680,6 @@ class VoiceLedCommandExecutor(
                 PhotoFit.CONTAIN,
                 100,
                 100,
-                dither = false
             )
         }
         val combined = docs.map { it.rgb565() }.reduce { acc, frameBytes -> acc + frameBytes }

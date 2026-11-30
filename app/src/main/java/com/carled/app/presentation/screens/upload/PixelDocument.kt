@@ -1,4 +1,4 @@
-package com.carled.app.domain.model
+package com.carled.app.presentation.screens.upload
 
 import kotlin.math.PI
 import kotlin.math.abs
@@ -36,9 +36,8 @@ data class PixelDocument(
     }
 
     companion object {
-        val sizes = listOf(32 to 32, 64 to 32, 64 to 64)
+        val sizes = listOf(32 to 32, 32 to 64, 64 to 32, 64 to 64)
     }
-
     fun brush(
         x0: Int,
         y0: Int,

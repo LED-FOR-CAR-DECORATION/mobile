@@ -1,4 +1,6 @@
 package com.carled.app.domain.model
+import com.carled.app.presentation.screens.upload.PhotoFit
+import com.carled.app.presentation.screens.upload.PhotoRasterizer
 import org.junit.Assert.*
 import org.junit.Test
 class PhotoRasterizerTest {
@@ -11,7 +13,7 @@ class PhotoRasterizerTest {
  }
  @Test fun coverCropsAndTransparentIsBlack() {
   val source = intArrayOf(0xffff0000.toInt(),0xff00ff00.toInt(),0xff0000ff.toInt(),0xffffffff.toInt())
-  val cover = PhotoRasterizer.process(source,1,4,PhotoFit.COVER)
+  val cover = PhotoRasterizer.process(source,1,4, PhotoFit.COVER)
   assertEquals(0xff00ff00.toInt(),cover.pixels.first())
   assertEquals(0xff0000ff.toInt(),cover.pixels.last())
   assertTrue(PhotoRasterizer.process(intArrayOf(0x00ffffff),1,1).pixels.all { it == 0xff000000.toInt() })

@@ -15,7 +15,6 @@ class ControlViewModel(private val bleUseCases: BleUseCases) : ViewModel() {
     private val _uiState = MutableStateFlow(ControlUiState())
     val uiState = _uiState.asStateFlow()
 
-
     val connectionState: StateFlow<ConnectionState> = _uiState
         .map { it.connectionState }
         .distinctUntilChanged()
@@ -73,9 +72,9 @@ class ControlViewModel(private val bleUseCases: BleUseCases) : ViewModel() {
         try {
             action()
             _uiState.update { it.copy(feedbackMessage = null) }
-        }
-        catch (e: CancellationException) { throw e }
-        catch (e: Exception) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             _uiState.update { it.copy(feedbackMessage = "Không gửi được lệnh: ${e.message}") }
         }
     }
@@ -95,9 +94,9 @@ class ControlViewModel(private val bleUseCases: BleUseCases) : ViewModel() {
             try {
                 action()
                 _uiState.update { it.copy(feedbackMessage = "Đã gửi yêu cầu tới thiết bị.") }
-            }
-            catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 _uiState.update { it.copy(feedbackMessage = "Không gửi được lệnh: ${e.message}") }
             }
         }
@@ -133,7 +132,7 @@ class ControlViewModel(private val bleUseCases: BleUseCases) : ViewModel() {
     fun setColor(color: RgbColor, throttled: Boolean = true) {
         if (_uiState.value.connectionState !is ConnectionState.Connected) return
         _uiState.update { it.copy(ledState = it.ledState.copy(currentColor = color)) }
-        continuous("color") { bleUseCases.sendColorCommand(color, false) }
+        continuous("color") { bleUseCases.sendColorCommand(color, throttled) }
     }
 
     fun setSpeed(speed: Int) {
@@ -141,12 +140,6 @@ class ControlViewModel(private val bleUseCases: BleUseCases) : ViewModel() {
         val level = speed.coerceIn(1, 100)
         _uiState.update { it.copy(ledState = it.ledState.copy(speed = level)) }
         continuous("mode") { bleUseCases.sendModeCommand(_uiState.value.ledState.currentMode, level) }
-    }
-
-    fun setSensitivity(sens: Int) {
-        val level = sens.coerceIn(1, 100)
-        _uiState.update { it.copy(ledState = it.ledState.copy(sensitivity = level)) }
-        continuous("sensitivity") { bleUseCases.sendSensitivityCommand(level) }
     }
 
     fun sendWifiConfig(ssid: String, pass: String) = command {

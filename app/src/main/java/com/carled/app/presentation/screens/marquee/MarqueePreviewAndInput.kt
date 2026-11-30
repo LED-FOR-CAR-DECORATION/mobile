@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.carled.app.domain.model.MarqueeLayout
-import com.carled.app.domain.model.PixelDocument
+import com.carled.app.presentation.screens.upload.PixelDocument
 import com.carled.app.domain.model.TextProfilePlan
 import com.carled.app.presentation.components.HardButton
 import com.carled.app.presentation.components.hardSurface

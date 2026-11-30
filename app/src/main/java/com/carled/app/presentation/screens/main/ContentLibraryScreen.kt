@@ -19,8 +19,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.carled.app.core.common.Resource
-import com.carled.app.data.local.PixelDraft
-import com.carled.app.data.local.PixelDraftStore
 import com.carled.app.domain.model.CustomerOwnedCharacterResponse
 import com.carled.app.presentation.components.*
 import com.carled.app.presentation.screens.upload.FitMode
@@ -29,6 +27,15 @@ import com.carled.app.presentation.theme.Green
 import com.carled.app.presentation.theme.GreenLight
 import com.carled.app.presentation.theme.Ink
 import kotlin.math.ceil
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import com.carled.app.presentation.screens.canvas.ExportDialog
+import com.carled.app.presentation.screens.canvas.ImageExportHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.carled.app.R
 
 private val LibraryCardBorder = 3.dp
 private const val PageSize = 8
@@ -81,7 +88,14 @@ private fun GalleryTab(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val draftsResult = remember { runCatching { PixelDraftStore(context).drafts() } }
+    val scope = rememberCoroutineScope()
+    var refreshKey by remember { mutableStateOf(0) }
+    val draftsResult = remember(refreshKey) { runCatching { PixelDraftStore(context).drafts() } }
+
+    var draftPendingAction by remember { mutableStateOf<PixelDraft?>(null) }
+    var showExportFormatDialog by remember { mutableStateOf(false) }
+    var isWorking by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -112,12 +126,69 @@ private fun GalleryTab(
                         draftsResult.getOrDefault(emptyList()).forEach { draft ->
                             SavedDraftCard(
                                 draft = draft,
-                                onOpen = { openCanvas(draft.id) }
+                                onOpen = { openCanvas(draft.id) },
+                                onDelete = { draftPendingAction = draft }
                             )
                         }
                     }
                 }
             }
+        }
+
+        feedback?.let {
+            Text(it, color = MirageMuted, fontSize = 12.sp)
+        }
+    }
+
+    draftPendingAction?.let { draft ->
+        if (!showExportFormatDialog) {
+            DraftActionDialog(
+                draftName = draft.name,
+                busy = isWorking,
+                onDismiss = { draftPendingAction = null },
+                onDelete = {
+                    isWorking = true
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) {
+                            runCatching { PixelDraftStore(context).delete(draft.id) }.isSuccess
+                        }
+                        feedback = if (ok) "Đã xóa bản nháp." else "Không thể xóa bản nháp."
+                        isWorking = false
+                        draftPendingAction = null
+                        if (ok) refreshKey++
+                    }
+                },
+                onExport = { showExportFormatDialog = true }
+            )
+        } else {
+            ExportDialog(
+                onDismiss = {
+                    showExportFormatDialog = false
+                    draftPendingAction = null
+                },
+                onConfirm = { format ->
+                    isWorking = true
+                    scope.launch {
+                        val exported = withContext(Dispatchers.IO) {
+                            ImageExportHelper.exportDocument(context, draft.document, draft.name, format)
+                        }
+                        val deleted = if (exported) {
+                            withContext(Dispatchers.IO) {
+                                runCatching { PixelDraftStore(context).delete(draft.id) }.isSuccess
+                            }
+                        } else false
+                        feedback = when {
+                            exported && deleted -> "Đã xuất ảnh vào Gallery và xóa bản nháp."
+                            exported -> "Đã xuất ảnh, nhưng không xóa được bản nháp."
+                            else -> "Không thể xuất ảnh vào Gallery."
+                        }
+                        isWorking = false
+                        showExportFormatDialog = false
+                        draftPendingAction = null
+                        if (exported) refreshKey++
+                    }
+                }
+            )
         }
     }
 }
@@ -126,6 +197,7 @@ private fun GalleryTab(
 private fun SavedDraftCard(
     draft: PixelDraft,
     onOpen: () -> Unit,
+    onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val safeHeight = draft.document.height.coerceAtLeast(1).toFloat()
@@ -174,13 +246,105 @@ private fun SavedDraftCard(
                 )
             }
             Spacer(Modifier.width(10.dp))
-            HardButton(
-                text = "Mở sửa",
-                onClick = onOpen,
-                modifier = Modifier.width(104.dp),
-                filled = true,
-                shadowOffset = 4.dp
-            )
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .flatSurface(color = Cream, borderWidth = HardStyle.Border)
+                    .clickable(onClick = onOpen),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_edit),
+                    contentDescription = "Sửa bản nháp",
+                    tint = Color.Unspecified,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .flatSurface(color = Cream, borderWidth = HardStyle.Border)
+                    .clickable(onClick = onDelete),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Default.DeleteOutline,
+                    contentDescription = "Xóa bản nháp",
+                    tint = Ink,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DraftActionDialog(
+    draftName: String,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onDelete: () -> Unit,
+    onExport: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        WindowFrame(
+            title = "Xóa bản nháp?",
+            onClose = if (!busy) onDismiss else null,
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .widthIn(min = 340.dp, max = 560.dp)
+                .padding(14.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = "\"$draftName\" sẽ bị xóa khỏi điện thoại. Chọn Xuất ra PNG/JPEG để giữ lại ảnh trước khi xóa.",
+                    color = Ink,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
+                )
+                HardButton(
+                    text = if (busy) "Đang xử lý…" else "Xuất ra PNG/JPEG rồi xóa",
+                    onClick = onExport,
+                    enabled = !busy,
+                    filled = true,
+                    shadowOffset = 3.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    HardButton(
+                        text = "Hủy bỏ",
+                        onClick = onDismiss,
+                        enabled = !busy,
+                        filled = false,
+                        shadowOffset = 2.dp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                    )
+                    HardButton(
+                        text = "Xóa",
+                        onClick = onDelete,
+                        enabled = !busy,
+                        filled = false,
+                        shadowOffset = 2.dp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                    )
+                }
+            }
         }
     }
 }

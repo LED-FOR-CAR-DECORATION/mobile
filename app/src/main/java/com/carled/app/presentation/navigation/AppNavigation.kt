@@ -23,8 +23,10 @@ import com.carled.app.domain.model.CustomerOwnedCharacterResponse
 import com.carled.app.domain.model.User
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.voice.VoiceNavigationTarget
-import com.carled.app.presentation.screens.auth.*
-import com.carled.app.presentation.screens.canvas.*
+import com.carled.app.presentation.screens.auth.Model.LoginViewModel
+import com.carled.app.presentation.screens.auth.Screen.LoginScreen
+import com.carled.app.presentation.screens.canvas.Model.StudioViewModel
+import com.carled.app.presentation.screens.canvas.Screen.StudioScreen
 import com.carled.app.presentation.screens.claim.ClaimDeviceScreen
 import com.carled.app.presentation.screens.claim.ClaimDeviceViewModel
 import com.carled.app.presentation.screens.control.*
@@ -32,6 +34,7 @@ import com.carled.app.presentation.screens.main.HOME_TAB_COMMISSION
 import com.carled.app.presentation.screens.main.HOME_TAB_CONTROL
 import com.carled.app.presentation.screens.main.HOME_TAB_HOME
 import com.carled.app.presentation.screens.main.HOME_TAB_LIBRARY
+import com.carled.app.presentation.screens.main.MirageEffectScreen
 import com.carled.app.presentation.screens.main.MirageHomeScreen
 import com.carled.app.presentation.screens.marquee.*
 import com.carled.app.presentation.screens.scan.*

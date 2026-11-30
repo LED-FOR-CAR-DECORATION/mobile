@@ -1,4 +1,4 @@
-package com.carled.app.presentation.screens.auth
+package com.carled.app.presentation.screens.auth.State
 
 data class ForgotPasswordUiState(
     val email: String = "",

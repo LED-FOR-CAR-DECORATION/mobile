@@ -6,15 +6,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.carled.app.core.common.Resource
 import com.carled.app.core.di.ServiceLocator
-import com.carled.app.data.local.PixelDraft
 import com.carled.app.data.media.GifFrameDecoder
 import com.carled.app.domain.model.CustomerOwnedCharacterResponse
-import com.carled.app.domain.model.PhotoFit
-import com.carled.app.domain.model.PhotoRasterizer
-import com.carled.app.domain.model.PixelDocument
+import com.carled.app.presentation.screens.upload.PhotoFit
+import com.carled.app.presentation.screens.upload.PhotoRasterizer
+import com.carled.app.presentation.screens.upload.PixelDocument
 import com.carled.app.domain.model.TelemetryEvent
 import com.carled.app.domain.model.ble.ConnectionState
-import com.carled.app.domain.model.scrollFrames
+import com.carled.app.presentation.screens.upload.scrollFrames
 import com.carled.app.domain.repository.CharacterRepository
 import com.carled.app.domain.usecase.ble.BleUseCases
 import com.carled.app.presentation.screens.upload.FitMode
@@ -254,13 +253,14 @@ internal class ContentLibraryViewModel(
                     frames.map { frame ->
                         ensureActive()
                         PhotoRasterizer.process(
-                            frame.pixels,
-                            frame.width,
-                            frame.height,
-                            fit,
-                            options.brightnessPercent,
-                            options.contrastPercent,
-                            dither = false
+                            source = frame.pixels,
+                            sourceWidth = frame.width,
+                            sourceHeight = frame.height,
+                            fit = fit,
+                            brightness = options.brightnessPercent,
+                            contrast = options.contrastPercent,
+                            targetWidth = activeWidth,
+                            targetHeight = activeHeight
                         )
                     }
                 }

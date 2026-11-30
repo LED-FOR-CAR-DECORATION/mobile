@@ -19,7 +19,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.carled.app.domain.model.MarqueeLayout
-import com.carled.app.domain.model.PixelDocument
+import com.carled.app.presentation.screens.upload.PixelDocument
 import com.carled.app.domain.model.TextProfile
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.presentation.components.WindowFrame

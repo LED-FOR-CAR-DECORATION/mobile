@@ -14,6 +14,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import kotlin.math.abs
 
 class UploadViewModel(
     private val bleUseCases: BleUseCases,
@@ -29,10 +30,12 @@ class UploadViewModel(
     private var previewJob: Job? = null
     private var loadJob: Job? = null
     private var processJob: Job? = null
+    private var panThrottleJob: Job? = null
+    private var lastPanProcessAtMs = 0L
 
     fun onImageSelected(context: Context, uri: Uri) {
         if (_uiState.value.isUploading) return
-        loadJob?.cancel(); processJob?.cancel(); previewJob?.cancel()
+        loadJob?.cancel(); processJob?.cancel(); previewJob?.cancel(); panThrottleJob?.cancel()
         original = null; animation = emptyList(); preparedFrames = emptyList()
         _uiState.update { it.copy(isLoadingImage = true, previewBitmap = null, previewDocument = null, feedbackMessage = null, uploadStatus = UploadStatus.Idle) }
         loadJob = viewModelScope.launch {
@@ -72,7 +75,16 @@ class UploadViewModel(
                     listOf(bitmap) to 200
                 }
                 ensureActive(); animation = decoded.first; original = animation.first(); frameDelayMs = decoded.second
-                _uiState.update { it.copy(selectedImageUri = uri.toString(), isLoadingImage = false, imageNote = if (animation.size > 1) "GIF động · ${animation.size} khung hình · ${frameDelayMs} ms/khung. Tối đa 16 khung được lấy mẫu cho bộ nhớ LED." else null) }
+                _uiState.update {
+                    it.copy(
+                        selectedImageUri = uri.toString(),
+                        isLoadingImage = false,
+                        imageNote = if (animation.size > 1) "GIF động · ${animation.size} khung hình · ${frameDelayMs} ms/khung. Tối đa 16 khung được lấy mẫu cho bộ nhớ LED." else null,
+                        panOffsetX = 0.5f,
+                        panOffsetY = 0.5f,
+                        canPan = computeCanPan(it.fitMode, it.panelSize)
+                    )
+                }
                 process()
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { original = null; animation = emptyList(); _uiState.update { it.copy(isLoadingImage = false, isProcessing = false, feedbackMessage = "Không đọc được ảnh: ${e.message ?: "Hãy chọn lại JPG, PNG hoặc GIF."}") } }
@@ -104,7 +116,10 @@ class UploadViewModel(
                 _uiState.update {
                     it.copy(
                         isLoadingImage = false,
-                        imageNote = "Character: chiếu khung hình đầu tiên. Dùng \"Quick projection\" ở Inventory để chiếu hoạt ảnh đầy đủ."
+                        imageNote = "Character: chiếu khung hình đầu tiên. Dùng \"Quick projection\" ở Inventory để chiếu hoạt ảnh đầy đủ.",
+                        panOffsetX = 0.5f,
+                        panOffsetY = 0.5f,
+                        canPan = computeCanPan(it.fitMode, it.panelSize)
                     )
                 }
                 animation = emptyList(); frameDelayMs = 200
@@ -114,34 +129,85 @@ class UploadViewModel(
         }
     }
 
-    fun setFitMode(mode: FitMode) { if (!_uiState.value.isUploading) { _uiState.update { it.copy(fitMode = mode) }; process() } }
-    fun setDitherMode(mode: DitherMode) { if (!_uiState.value.isUploading) { _uiState.update { it.copy(ditherMode = mode) }; process() } }
+    fun setFitMode(mode: FitMode) {
+        if (_uiState.value.isUploading) return
+        _uiState.update { it.copy(fitMode = mode, panOffsetX = 0.5f, panOffsetY = 0.5f, canPan = computeCanPan(mode, it.panelSize)) }
+        process()
+    }
     fun setBrightness(percent: Int) { if (!_uiState.value.isUploading) { _uiState.update { it.copy(brightnessPercent = percent.coerceIn(40, 220)) }; process() } }
     fun setContrast(percent: Int) { if (!_uiState.value.isUploading) { _uiState.update { it.copy(contrastPercent = percent.coerceIn(40, 220)) }; process() } }
 
-    private fun process() {
+    /** Changes the target panel resolution and re-renders the preview for it. */
+    fun setPanelSize(size: PanelSize) {
+        if (_uiState.value.isUploading) return
+        _uiState.update { it.copy(panelSize = size, panOffsetX = 0.5f, panOffsetY = 0.5f, canPan = computeCanPan(it.fitMode, size)) }
+        process()
+    }
+
+    fun pan(dx: Float, dy: Float) {
+        val state = _uiState.value
+        if (state.isUploading || !state.canPan) return
+        val newX = (state.panOffsetX - dx).coerceIn(0f, 1f)
+        val newY = (state.panOffsetY - dy).coerceIn(0f, 1f)
+        if (newX == state.panOffsetX && newY == state.panOffsetY) return
+        _uiState.update { it.copy(panOffsetX = newX, panOffsetY = newY) }
+
+        val now = System.currentTimeMillis()
+        panThrottleJob?.cancel()
+        if (now - lastPanProcessAtMs >= 50) {
+            lastPanProcessAtMs = now
+            process(showProgressIndicator = false)
+        } else {
+            panThrottleJob = viewModelScope.launch {
+                delay(50)
+                lastPanProcessAtMs = System.currentTimeMillis()
+                process(showProgressIndicator = false)
+            }
+        }
+    }
+
+    private fun computeCanPan(fitMode: FitMode, panelSize: PanelSize): Boolean {
+        val bmp = original ?: return false
+        if (fitMode != FitMode.COVER) return false
+        val sourceAspect = bmp.width.toFloat() / bmp.height.toFloat()
+        val targetAspect = panelSize.width.toFloat() / panelSize.height.toFloat()
+        return abs(sourceAspect - targetAspect) > 0.001f
+    }
+
+    private fun process(showProgressIndicator: Boolean = true) {
         val input = original ?: return
         processJob?.cancel()
         previewJob?.cancel(); preparedFrames = emptyList()
         val options = _uiState.value
-        _uiState.update { it.copy(isProcessing = true, uploadStatus = UploadStatus.Idle, feedbackMessage = null) }
+        _uiState.update {
+            it.copy(
+                isProcessing = if (showProgressIndicator) true else it.isProcessing,
+                uploadStatus = UploadStatus.Idle,
+                feedbackMessage = null
+            )
+        }
         processJob = viewModelScope.launch {
             try {
                 val documents = withContext(Dispatchers.Default) {
                     (animation.ifEmpty { listOf(input) }).map { frame ->
-                    ensureActive()
-                    val input = frame
-                    val pixels = IntArray(input.width * input.height)
-                    input.getPixels(pixels, 0, input.width, 0, 0, input.width, input.height)
-                    PhotoRasterizer.process(pixels, input.width, input.height, when(options.fitMode) {
-                        FitMode.STRETCH -> PhotoFit.STRETCH; FitMode.COVER -> PhotoFit.COVER; FitMode.CONTAIN -> PhotoFit.CONTAIN
-                    }, options.brightnessPercent, options.contrastPercent, options.ditherMode == DitherMode.FLOYD_STEINBERG)
+                        ensureActive()
+                        val pixels = IntArray(frame.width * frame.height)
+                        frame.getPixels(pixels, 0, frame.width, 0, 0, frame.width, frame.height)
+                        PhotoRasterizer.process(
+                            pixels, frame.width, frame.height,
+                            fit = when (options.fitMode) {
+                                FitMode.STRETCH -> PhotoFit.STRETCH; FitMode.COVER -> PhotoFit.COVER; FitMode.CONTAIN -> PhotoFit.CONTAIN
+                            },
+                            brightness = options.brightnessPercent, contrast = options.contrastPercent,
+                            targetWidth = options.panelSize.width, targetHeight = options.panelSize.height,
+                            horizontalBias = options.panOffsetX, verticalBias = options.panOffsetY
+                        )
                     }
                 }
                 ensureActive()
                 preparedFrames = documents
                 val document = documents.first()
-                val preview = Bitmap.createBitmap(document.pixels.toIntArray(), 64, 32, Bitmap.Config.ARGB_8888)
+                val preview = Bitmap.createBitmap(document.pixels.toIntArray(), options.panelSize.width, options.panelSize.height, Bitmap.Config.ARGB_8888)
                 _uiState.update { it.copy(previewBitmap = preview, previewDocument = document, isProcessing = false) }
                 if (documents.size > 1) previewJob = viewModelScope.launch {
                     var index = 0
@@ -151,7 +217,16 @@ class UploadViewModel(
                     }
                 }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { _uiState.update { it.copy(isProcessing = false, previewDocument = null, previewBitmap = null, feedbackMessage = "Không xử lý được ảnh. Hãy chọn lại.") } }
+            catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isProcessing = false,
+                        previewDocument = null,
+                        previewBitmap = null,
+                        feedbackMessage = "Không xử lý được ảnh. Hãy chọn lại."
+                    )
+                }
+            }
         }
     }
 
@@ -160,16 +235,18 @@ class UploadViewModel(
         if (state.isUploading || state.isProcessing || state.isLoadingImage) return
         val frames = preparedFrames.takeIf { it.isNotEmpty() } ?: return
         if (connection.value !is ConnectionState.Connected) { _uiState.update { it.copy(feedbackMessage = "Kết nối LED trước khi chiếu ảnh.") }; return }
-        _uiState.update { it.copy(isUploading = true, uploadProgress = 0f, uploadStatus = UploadStatus.Uploading, feedbackMessage = "Đang gửi ảnh 64×32…") }
+        val panelWidth = state.panelSize.width
+        val panelHeight = state.panelSize.height
+        _uiState.update { it.copy(isUploading = true, uploadProgress = 0f, uploadStatus = UploadStatus.Uploading, feedbackMessage = "Đang gửi ảnh ${panelWidth}×${panelHeight}…") }
         viewModelScope.launch {
             try {
                 coroutineScope {
                     val ack = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(30_000L + frames.size * 2_000L) {
                         bleUseCases.getTelemetryEvent().first { it is TelemetryEvent.UploadComplete || it is TelemetryEvent.UploadError }
                     } }
-                    val data = ByteArray(frames.size * 64 * 32 * 2)
-                    frames.forEachIndexed { index, frame -> frame.rgb565().copyInto(data, index * 64 * 32 * 2) }
-                    bleUseCases.uploadProjection(data, width = 64, height = 32, frameCount = frames.size, frameDelayMs = frameDelayMs)
+                    val data = ByteArray(frames.size * panelWidth * panelHeight * 2)
+                    frames.forEachIndexed { index, frame -> frame.rgb565().copyInto(data, index * panelWidth * panelHeight * 2) }
+                    bleUseCases.uploadProjection(data, width = panelWidth, height = panelHeight, frameCount = frames.size, frameDelayMs = frameDelayMs)
                     _uiState.update { it.copy(feedbackMessage = "Đã gửi dữ liệu; chờ LED xác nhận…") }
                     when (val result = ack.await()) {
                         is TelemetryEvent.UploadComplete -> _uiState.update { it.copy(uploadStatus = UploadStatus.Complete, uploadProgress = 1f, feedbackMessage = "LED đã xác nhận nhận ảnh.") }

@@ -1,5 +1,10 @@
 package com.carled.app.domain.model
 
+import com.carled.app.presentation.screens.upload.MirrorMode
+import com.carled.app.presentation.screens.upload.PixelDocument
+import com.carled.app.presentation.screens.upload.PixelFont
+import com.carled.app.presentation.screens.upload.PixelShape
+import com.carled.app.presentation.screens.upload.PixelText
 import org.junit.Assert.*
 import org.junit.Test
 

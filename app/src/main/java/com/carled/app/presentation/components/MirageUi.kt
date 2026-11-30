@@ -14,7 +14,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
-import com.carled.app.domain.model.PixelDocument
+import com.carled.app.presentation.screens.upload.PixelDocument
 import androidx.compose.ui.platform.LocalContext
 import com.carled.app.R
 

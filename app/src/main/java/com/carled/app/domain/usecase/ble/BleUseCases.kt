@@ -76,11 +76,7 @@ class SendBrightnessCommandUseCase(private val repository: BleDeviceRepository) 
     }
 }
 
-class SendSensitivityCommandUseCase(private val repository: BleDeviceRepository) {
-    suspend operator fun invoke(sensitivity: Int) {
-        repository.setSensitivity(sensitivity)
-    }
-}
+
 
 // ──────── Marquee / WiFi / Canvas ────────
 
@@ -116,15 +112,13 @@ class ReloadProjectionUseCase(private val repository: BleDeviceRepository) {
 }
 
 class UploadProjectionUseCase(private val repository: BleDeviceRepository) {
-    /**
-     * FIX: width/height were previously hardcoded to 64×32 in the size check below,
-     * which threw on any 32×32 or 64×64 canvas (both valid per PixelDocument.sizes).
-     * Now takes the actual canvas dimensions so the byte-count check is correct
-     * for all three supported sizes — required for StudioViewModel.send() to work
-     * on anything other than 64×32, and for multi-frame scroll animations to pass
-     * their correct per-frame size through to this check.
-     */
-    suspend operator fun invoke(rgb565Data: ByteArray, width: Int, height: Int, frameCount: Int = 1, frameDelayMs: Int = 200) {
+    suspend operator fun invoke(
+        rgb565Data: ByteArray,
+        width: Int,
+        height: Int,
+        frameCount: Int = 1,
+        frameDelayMs: Int = 200
+    ) {
         require(frameCount in 1..255 && frameDelayMs in 1..65535)
         require(rgb565Data.size == width * height * 2 * frameCount)
         if (frameCount == 1 && frameDelayMs == 200) repository.uploadProjection(rgb565Data)
@@ -173,7 +167,6 @@ data class BleUseCases(
     val sendModeCommand: SendModeCommandUseCase,
     val sendPowerCommand: SendPowerCommandUseCase,
     val sendBrightnessCommand: SendBrightnessCommandUseCase,
-    val sendSensitivityCommand: SendSensitivityCommandUseCase,
     val sendMarquee: SendMarqueeUseCase,
     val sendWifiConfig: SendWifiConfigUseCase,
     val clearCanvas: ClearCanvasUseCase,
