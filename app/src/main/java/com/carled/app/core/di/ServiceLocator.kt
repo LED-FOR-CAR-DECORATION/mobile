@@ -263,7 +263,6 @@ object ServiceLocator {
             sendModeCommand        = SendModeCommandUseCase(bleDeviceRepository),
             sendPowerCommand       = SendPowerCommandUseCase(bleDeviceRepository),
             sendBrightnessCommand  = SendBrightnessCommandUseCase(bleDeviceRepository),
-            sendSensitivityCommand = SendSensitivityCommandUseCase(bleDeviceRepository),
             sendMarquee            = SendMarqueeUseCase(bleDeviceRepository),
             sendWifiConfig         = SendWifiConfigUseCase(bleDeviceRepository),
             clearCanvas            = ClearCanvasUseCase(bleDeviceRepository),

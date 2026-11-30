@@ -131,11 +131,6 @@ class BleDeviceRepositoryImpl(
         _ledState.update { it.copy(currentColor = color) }
     }
 
-    override suspend fun setSensitivity(sensitivity: Int) {
-        bleManager.sendCommand(BleProtocolHelper.buildSensitivityFrame(sensitivity), throttled = false)
-        _ledState.update { it.copy(sensitivity = sensitivity) }
-    }
-
     override suspend fun sendMarquee(
         text: String,
         r: Int, g: Int, b: Int,
@@ -160,15 +155,23 @@ class BleDeviceRepositoryImpl(
         bleManager.sendJson(BleProtocolHelper.buildReloadProjectionJson())
     }
 
-    override suspend fun uploadProjection(rgb565Data: ByteArray) = uploadAnimation(rgb565Data, 1, 200)
+    override suspend fun uploadProjection(rgb565Data: ByteArray, width: Int, height: Int) =
+        uploadAnimation(rgb565Data, frameCount = 1, frameDelayMs = 200, width = width, height = height)
 
-    override suspend fun uploadAnimation(rgb565Data: ByteArray, frameCount: Int, frameDelayMs: Int) {
+    override suspend fun uploadAnimation(
+        rgb565Data: ByteArray,
+        frameCount: Int,
+        frameDelayMs: Int,
+        width: Int,
+        height: Int
+    ) {
+        require(width > 0 && height > 0)
         require(frameCount in 1..255 && frameDelayMs in 1..65535)
-        require(rgb565Data.size == 64 * 32 * 2 * frameCount) { "Invalid projection frame length" }
+        require(rgb565Data.size == width * height * 2 * frameCount) { "Invalid projection frame length" }
 
         bleManager.sendCommand(
             BleProtocolHelper.buildProjectionStartFrame(
-                frameCount = frameCount, width = 64, height = 32, frameDelayMs = frameDelayMs
+                frameCount = frameCount, width = width, height = height, frameDelayMs = frameDelayMs
             ),
             throttled = false
         )

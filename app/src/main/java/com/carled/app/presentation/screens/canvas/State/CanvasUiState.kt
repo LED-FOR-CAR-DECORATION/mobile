@@ -1,6 +1,7 @@
-package com.carled.app.presentation.screens.canvas
+package com.carled.app.presentation.screens.canvas.State
 
 import androidx.compose.ui.graphics.Color
+import java.util.Objects
 
 enum class CanvasTool {
     PENCIL,
@@ -24,7 +25,8 @@ data class CanvasUiState(
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is CanvasUiState) return false
-        return drawColor == other.drawColor &&
+        return pixels.contentDeepEquals(other.pixels) &&
+                drawColor == other.drawColor &&
                 currentTool == other.currentTool &&
                 brushSize == other.brushSize &&
                 canUndo == other.canUndo &&
@@ -36,14 +38,17 @@ data class CanvasUiState(
                 canvasVersion == other.canvasVersion
     }
 
-    override fun hashCode(): Int {
-        var result = drawColor.hashCode()
-        result = 31 * result + currentTool.hashCode()
-        result = 31 * result + brushSize
-        result = 31 * result + canUndo.hashCode()
-        result = 31 * result + isClearing.hashCode()
-        result = 31 * result + canvasVersion.hashCode()
-        return result
-    }
+    override fun hashCode(): Int = Objects.hash(
+        pixels.contentDeepHashCode(),
+        drawColor,
+        currentTool,
+        brushSize,
+        canUndo,
+        isClearing,
+        feedbackMessage,
+        lastEventFromDevice,
+        showColorPicker,
+        touchCoord,
+        canvasVersion
+    )
 }
-

@@ -1,4 +1,4 @@
-package com.carled.app.presentation.screens.auth
+package com.carled.app.presentation.screens.auth.Screen
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +22,8 @@ import com.carled.app.presentation.components.HardTextField
 import com.carled.app.presentation.components.KeyGlyph
 import com.carled.app.presentation.components.PersonGlyph
 import com.carled.app.presentation.components.WindowFrame
+import com.carled.app.presentation.screens.auth.AuthCodeDialog
+import com.carled.app.presentation.screens.auth.Model.ForgotPasswordViewModel
 import com.carled.app.presentation.theme.ErrorRed
 import com.carled.app.presentation.theme.Ink
 
