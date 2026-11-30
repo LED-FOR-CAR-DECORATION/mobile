@@ -39,7 +39,8 @@ class AuthRepositoryImpl(
         val token = userPreferences.getAuthToken()?.takeIf { it.isNotBlank() } ?: return null
         val id    = userPreferences.getUserId()?.takeIf    { it.isNotBlank() } ?: return null
         val email = userPreferences.getUserEmail()?.takeIf { it.isNotBlank() } ?: return null
-        return User(id = id, email = email, fullName = "", role = "", token = token)
+        val role  = JwtUtils.decodeClaims(token)?.primaryRole().orEmpty()
+        return User(id = id, email = email, fullName = "", role = role, token = token)
     }
 
     override fun getCurrentUser(): Flow<User?> = _currentUser.asStateFlow()

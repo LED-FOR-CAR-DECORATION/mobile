@@ -16,6 +16,7 @@ import com.carled.app.data.repository.CharacterRepositoryImpl
 import com.carled.app.data.repository.CommissionPricingRepositoryImpl
 import com.carled.app.data.repository.CommissionRepositoryImpl
 import com.carled.app.data.repository.MediaRepositoryImpl
+import com.carled.app.data.repository.StaffOrderRepositoryImpl
 import com.carled.app.data.repository.SubscriptionRepositoryImpl
 import com.carled.app.domain.model.ServerTextProfilePlanProvider
 import com.carled.app.domain.repository.AuthRepository
@@ -27,6 +28,7 @@ import com.carled.app.domain.repository.DeviceClaimRepository
 import com.carled.app.domain.repository.DeviceRepository
 import com.carled.app.domain.repository.MediaRepository
 import com.carled.app.domain.repository.ProductRepository
+import com.carled.app.domain.repository.StaffOrderRepository
 import com.carled.app.domain.repository.SubscriptionRepository
 import com.carled.app.domain.usecase.auth.ForgotPasswordUseCase
 import com.carled.app.domain.usecase.auth.GoogleAuthUseCase
@@ -242,6 +244,10 @@ object ServiceLocator {
 
     val subscriptionRepository: SubscriptionRepository by lazy {
         SubscriptionRepositoryImpl(apiService, deviceAuthHeaderProvider)
+    }
+
+    val staffOrderRepository: StaffOrderRepository by lazy {
+        StaffOrderRepositoryImpl(apiService, deviceAuthHeaderProvider, gson)
     }
 
     val textProfilePlanProvider: ServerTextProfilePlanProvider by lazy {
