@@ -10,8 +10,12 @@ sealed class NavRoute(val route: String) {
     object Control : NavRoute("control")
     object Effect : NavRoute("effect")
     object Photo : NavRoute("image")
-    object Marquee : NavRoute("marquee")
     object Commission : NavRoute("commission")
+
+    object Marquee : NavRoute("marquee?profileId={profileId}&openModal={openModal}") {
+        fun create(profileId: String? = null, openModal: Boolean = false) =
+            "marquee?profileId=${Uri.encode(profileId.orEmpty())}&openModal=$openModal"
+    }
 
     object Studio : NavRoute("studio?draft={draft}") {
         fun create(draftId: String? = null) = "studio?draft=${Uri.encode(draftId.orEmpty())}"

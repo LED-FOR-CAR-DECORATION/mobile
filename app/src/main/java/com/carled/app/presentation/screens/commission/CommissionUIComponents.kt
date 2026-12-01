@@ -19,6 +19,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.carled.app.domain.model.commission.CommissionSummaryResponse
+import com.carled.app.presentation.components.HardStyle
+import com.carled.app.presentation.components.flatSurface
 import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.Green
 import com.carled.app.presentation.theme.Ink
@@ -48,7 +50,7 @@ internal fun CommissionPanel(
             .fillMaxWidth()
             .background(Green)
             .border(2.dp, Ink)
-            .padding(12.dp),
+            .padding(horizontal = 8.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
@@ -103,6 +105,12 @@ internal fun CommissionField(
     )
 }
 
+// Statuses reported by the backend after a successful payment. Adjust this set if the
+// server's commission status enum uses different literals for "paid".
+private val PaidCommissionStatuses = setOf("PAID")
+
+private fun isPaidStatus(status: String): Boolean = status.uppercase() in PaidCommissionStatuses
+
 @Composable
 internal fun RequestCard(commission: CommissionSummaryResponse, onClick: () -> Unit) {
     Column(
@@ -115,9 +123,27 @@ internal fun RequestCard(commission: CommissionSummaryResponse, onClick: () -> U
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text("#${commission.commissionId} · ${commission.title}", color = Ink, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(formatVnd(commission.totalPrice), Modifier.weight(1f), color = Ink, style = MaterialTheme.typography.bodySmall)
-            Text(commission.status, color = Ink, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            Box(
+                modifier = Modifier
+                    .flatSurface(
+                        color = if (isPaidStatus(commission.status)) Green else Cream,
+                        borderWidth = HardStyle.Border
+                    )
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = commission.status,
+                    color = Ink,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
 }

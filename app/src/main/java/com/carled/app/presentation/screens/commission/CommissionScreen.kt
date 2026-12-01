@@ -2,26 +2,39 @@ package com.carled.app.presentation.screens.commission
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.carled.app.core.common.Resource
 import com.carled.app.domain.model.User
 import com.carled.app.domain.model.commission.isChatActive
+import com.carled.app.presentation.components.HardStyle
 import com.carled.app.presentation.components.MirageButton
 import com.carled.app.presentation.components.WindowFrame
+import com.carled.app.presentation.components.flatSurface
+import com.carled.app.presentation.components.hardSurface
 import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.GreenLight
 import com.carled.app.presentation.theme.Ink
@@ -31,6 +44,8 @@ private enum class CommissionTab(val label: String) {
     PROGRESS("Lịch sử"),
     INBOX("Inbox")
 }
+
+private const val CommissionPageSize = 5
 
 @Composable
 internal fun CommissionScreen(user: User, modifier: Modifier = Modifier, back: () -> Unit = {}) {
@@ -54,6 +69,7 @@ internal fun CommissionScreen(user: User, modifier: Modifier = Modifier, back: (
     WindowFrame(
         title = "Commission",
         onClose = back,
+        compact = true,
         modifier = modifier.fillMaxSize()
     ) {
         Column(Modifier.fillMaxWidth()) {
@@ -71,7 +87,7 @@ internal fun CommissionScreen(user: User, modifier: Modifier = Modifier, back: (
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .padding(horizontal = 6.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     when (tab) {
@@ -169,6 +185,7 @@ private fun CommissionHistoryTab(
     onSelectCommission: (Long) -> Unit
 ) {
     val commissionsState by model.commissions.collectAsState()
+    var statusFilter by rememberSaveable { mutableStateOf<String?>(null) }
     CommissionPanel(
         "Lịch sử đơn tạo",
         onRefresh = { model.loadCommissions() },
@@ -184,8 +201,20 @@ private fun CommissionHistoryTab(
                 MirageButton("Thử lại", { model.loadCommissions() })
             }
             is Resource.Success -> {
-                if (state.data.isEmpty()) Text("Chưa có yêu cầu commission nào.", color = Ink)
-                state.data.forEach { item ->
+                val statuses = remember(state.data) { state.data.map { it.status }.distinct().sorted() }
+                CommissionStatusFilterDropdown(
+                    statuses = statuses,
+                    selected = statusFilter,
+                    onSelect = { statusFilter = it }
+                )
+                val filtered = remember(state.data, statusFilter) {
+                    statusFilter?.let { f -> state.data.filter { it.status == f } } ?: state.data
+                }
+                PaginatedCommissionList(
+                    items = filtered,
+                    emptyMessage = if (statusFilter == null) "Chưa có yêu cầu commission nào." else "Không có đơn nào ở trạng thái này.",
+                    resetKey = statusFilter
+                ) { item ->
                     RequestCard(item) { onSelectCommission(item.commissionId) }
                 }
             }
@@ -199,6 +228,7 @@ private fun CommissionInboxTab(
     onOpenConversation: (Long) -> Unit
 ) {
     val commissionsState by model.commissions.collectAsState()
+    var statusFilter by rememberSaveable { mutableStateOf<String?>(null) }
     CommissionPanel(
         "Quản lý inbox",
         onRefresh = { model.loadCommissions() },
@@ -211,12 +241,192 @@ private fun CommissionInboxTab(
                 MirageButton("Thử lại", { model.loadCommissions() })
             }
             is Resource.Success -> {
-                val chatty = state.data.filter { it.isChatActive }
-                if (chatty.isEmpty()) Text("Chưa có cuộc trò chuyện nào.", color = Ink)
-                chatty.forEach { item ->
+                val chatty = remember(state.data) { state.data.filter { it.isChatActive } }
+                val statuses = remember(chatty) { chatty.map { it.status }.distinct().sorted() }
+                CommissionStatusFilterDropdown(
+                    statuses = statuses,
+                    selected = statusFilter,
+                    onSelect = { statusFilter = it }
+                )
+                val filtered = remember(chatty, statusFilter) {
+                    statusFilter?.let { f -> chatty.filter { it.status == f } } ?: chatty
+                }
+                PaginatedCommissionList(
+                    items = filtered,
+                    emptyMessage = if (statusFilter == null) "Chưa có cuộc trò chuyện nào." else "Không có cuộc trò chuyện nào ở trạng thái này.",
+                    resetKey = statusFilter
+                ) { item ->
                     RequestCard(item) { onOpenConversation(item.commissionId) }
                 }
             }
         }
+    }
+}
+
+/** Dropdown filter defaulting to "Tất cả" followed by each distinct status. */
+@Composable
+private fun CommissionStatusFilterDropdown(
+    statuses: List<String>,
+    selected: String?,
+    onSelect: (String?) -> Unit
+) {
+    if (statuses.isEmpty()) return
+    var expanded by remember { mutableStateOf(false) }
+    val currentLabel = selected ?: "Tất cả"
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .flatSurface(color = Cream)
+                .clickable(role = Role.DropdownList) { expanded = true }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Trạng thái: $currentLabel",
+                color = Ink,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = Icons.Default.ArrowDropDown,
+                contentDescription = "Chọn trạng thái",
+                tint = Ink
+            )
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.background(Cream)
+        ) {
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "Tất cả",
+                        color = Ink,
+                        fontWeight = if (selected == null) FontWeight.ExtraBold else FontWeight.Normal
+                    )
+                },
+                onClick = {
+                    onSelect(null)
+                    expanded = false
+                }
+            )
+            statuses.forEach { status ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = status,
+                            color = Ink,
+                            fontWeight = if (selected == status) FontWeight.ExtraBold else FontWeight.Normal
+                        )
+                    },
+                    onClick = {
+                        onSelect(status)
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
+}
+
+/** Shared list pager for the history and inbox tabs: N items per page, with prev/next controls. */
+@Composable
+private fun <T> PaginatedCommissionList(
+    items: List<T>,
+    emptyMessage: String,
+    resetKey: Any? = null,
+    itemContent: @Composable (T) -> Unit
+) {
+    if (items.isEmpty()) {
+        Text(emptyMessage, color = Ink)
+        return
+    }
+
+    var page by rememberSaveable(resetKey) { mutableIntStateOf(0) }
+    val totalPages = ((items.size + CommissionPageSize - 1) / CommissionPageSize).coerceAtLeast(1)
+    LaunchedEffect(items.size) {
+        if (page >= totalPages) page = (totalPages - 1).coerceAtLeast(0)
+    }
+    val paged = remember(items, page) {
+        val fromIndex = (page * CommissionPageSize).coerceAtMost(items.size)
+        val toIndex = (fromIndex + CommissionPageSize).coerceAtMost(items.size)
+        items.subList(fromIndex, toIndex)
+    }
+
+    paged.forEach { itemContent(it) }
+
+    if (totalPages > 1) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CommissionPagerButton(
+                label = "< Trước",
+                enabled = page > 0,
+                onClick = { page = (page - 1).coerceAtLeast(0) },
+                modifier = Modifier.weight(1f).height(40.dp)
+            )
+            Box(
+                modifier = Modifier
+                    .flatSurface(color = GreenLight)
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = "Trang ${page + 1}/$totalPages",
+                    color = Ink,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+            CommissionPagerButton(
+                label = "Sau >",
+                enabled = page < totalPages - 1,
+                onClick = { page = (page + 1).coerceAtMost(totalPages - 1) },
+                modifier = Modifier.weight(1f).height(40.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun CommissionPagerButton(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .alpha(if (enabled) 1f else 0.45f)
+            .hardSurface(
+                color = Cream,
+                offset = HardStyle.CardOffset,
+                borderWidth = 2.dp
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = Ink,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
