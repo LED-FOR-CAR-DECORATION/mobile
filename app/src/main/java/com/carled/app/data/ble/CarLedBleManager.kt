@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -50,6 +51,7 @@ class CarLedBleManager(private val context: Context) {
 
     companion object {
         private const val TAG = "CarLedBLE"
+        private const val DEFAULT_ATT_MTU = 23
     }
 
     private val bluetoothAdapter: BluetoothAdapter? by lazy {
@@ -60,6 +62,11 @@ class CarLedBleManager(private val context: Context) {
     private var bluetoothGatt: BluetoothGatt? = null
     private var writeCharacteristic: BluetoothGattCharacteristic? = null
     private val telemetryAssembler = TelemetryJsonAssembler()
+
+    /** ATT MTU agreed with the LED; sizes LIVE frame chunks. */
+    @Volatile
+    var negotiatedMtu: Int = DEFAULT_ATT_MTU
+        private set
 
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val connectionState = _connectionState.asStateFlow()
@@ -275,6 +282,7 @@ class CarLedBleManager(private val context: Context) {
 
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
             Log.i(TAG, "MTU đã đổi: $mtu bytes (status: $status)")
+            if (status == BluetoothGatt.GATT_SUCCESS) negotiatedMtu = mtu
             Handler(Looper.getMainLooper()).postDelayed({
                 gatt.discoverServices()
             }, 100)
@@ -349,7 +357,8 @@ class CarLedBleManager(private val context: Context) {
                         obj.optString("request_id"), obj.optString("device_id"),
                         obj.optString("version"), obj.optString("nonce"),
                         obj.optBoolean("wifi"), obj.optBoolean("busy"),
-                        obj.optBoolean("healthy"), obj.optBoolean("configured", true)
+                        obj.optBoolean("healthy"), obj.optBoolean("configured", true),
+                        obj.optString("last_reset")
                     )
                     "ota_status" -> TelemetryEvent.OtaStatus(
                         obj.optString("request_id"), obj.optString("state"),
@@ -367,6 +376,10 @@ class CarLedBleManager(private val context: Context) {
                         TelemetryEvent.DeviceName(obj.optString("request_id"), name, obj.optString("error"))
                     }
                     "canvas_batch_applied" -> TelemetryEvent.CanvasBatchApplied(obj.optInt("sequence", -1))
+                    "canvas_frame_applied" -> TelemetryEvent.CanvasFrameApplied(obj.optInt("sequence", -1))
+                    "canvas_frame_error" -> TelemetryEvent.CanvasFrameError(
+                        obj.optInt("sequence", -1), obj.optString("error", "unknown")
+                    )
                     "upload_started"     -> TelemetryEvent.UploadStarted(
                         expected = obj.optInt("expected", 0)
                     )
@@ -387,6 +400,10 @@ class CarLedBleManager(private val context: Context) {
                         ip = obj.optString("ip", "")
                     )
                     "wifi_disconnected"  -> TelemetryEvent.WifiDisconnected
+                    "wifi_failed"        -> TelemetryEvent.WifiFailed(
+                        ssid = obj.optString("ssid", ""),
+                        reason = obj.optInt("reason", 0)
+                    )
                     "emergency_stop"     -> TelemetryEvent.EmergencyStop(
                         active = obj.optBoolean("active", true)
                     )
@@ -413,7 +430,10 @@ class CarLedBleManager(private val context: Context) {
                     b               = colorObj?.optInt("b", 255) ?: 255,
                     freeHeap        = obj.optInt("free_heap", 0),
                     isEmergencyStop = isEstop,
-                    wifiIp          = ip
+                    wifiIp          = ip,
+                    panelWidth      = obj.optInt("panel_w", 64),
+                    panelHeight     = obj.optInt("panel_h", 32),
+                    liveFrame       = obj.optInt("live_frame", 0) == 1
                 )
             }
         }.onFailure {
@@ -482,6 +502,9 @@ class CarLedBleManager(private val context: Context) {
 
     private fun cleanupGatt() {
         telemetryAssembler.reset()
+        negotiatedMtu = DEFAULT_ATT_MTU
+        // The next device (or the same one after an OTA) must re-announce what it supports.
+        _telemetryStatus.update { it.copy(panelWidth = 64, panelHeight = 32, liveFrame = false) }
         bluetoothGatt?.let {
             try {
                 it.disconnect()

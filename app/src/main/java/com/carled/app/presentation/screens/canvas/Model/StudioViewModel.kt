@@ -77,6 +77,9 @@ data class StudioState(
     val movedSelection: Boolean = false
 )
 
+/** Changed pixels above which LIVE sends one full frame instead of 12-pixel batches (about 8 batches). */
+private const val LIVE_FRAME_THRESHOLD = 96
+
 class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: String? = null) :
     ViewModel() {
     private val store = PixelDraftStore(context)
@@ -128,6 +131,7 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
             for (signal in changed) {
                 try {
                     while (true) {
+                        var legacyPacing = true
                         val more = writes.withLock {
                             val epoch = generation
                             val state = _state.value
@@ -137,6 +141,24 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
                             }
                             val document = state.document ?: return@withLock false
                             val totalPixels = document.width * document.height
+                            val useFrames = document.width == 64 && document.height == 32 &&
+                                ble.sendLiveFrame.isSupported()
+                            legacyPacing = !useFrames
+                            if (useFrames) {
+                                val target = livePixels(document)
+                                val sent = wire
+                                val changedCount = if (sent == null || sent.size != totalPixels) Int.MAX_VALUE
+                                else target.indices.count { target[it] != sent[it] }
+                                // Big changes (first sync, fill, clear, undo, import) go out as one
+                                // frame the LED shows at once; small stroke diffs stay on 0x1A batches.
+                                if (changedCount > LIVE_FRAME_THRESHOLD) {
+                                    _state.update { it.copy(syncing = true) }
+                                    ble.sendLiveFrame(BleProtocolHelper.encodeRgb565Le(target))
+                                    if (epoch != generation) return@withLock false
+                                    wire = target
+                                    return@withLock true
+                                }
+                            }
                             if (wire == null || wire?.size != totalPixels) {
                                 _state.update { it.copy(syncing = true) }
                                 ble.clearCanvas()
@@ -169,7 +191,8 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
                             true
                         }
                         if (!more) break
-                        delay(40)
+                        // ACKs already pace frame-capable LEDs; keep the old pause for older firmware.
+                        if (legacyPacing) delay(40)
                     }
                 } catch (e: CancellationException) {
                     throw e

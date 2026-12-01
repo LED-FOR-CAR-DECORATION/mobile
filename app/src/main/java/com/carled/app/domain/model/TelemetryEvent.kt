@@ -16,7 +16,9 @@ sealed class TelemetryEvent {
         val wifi: Boolean,
         val busy: Boolean,
         val healthy: Boolean,
-        val configured: Boolean = true
+        val configured: Boolean = true,
+        /** Why the ESP32 last restarted, e.g. "reset=panic, previous OTA stopped at downloading 10%". */
+        val lastReset: String = ""
     ) : TelemetryEvent()
 
     data class OtaStatus(
@@ -28,6 +30,10 @@ sealed class TelemetryEvent {
 
     data class DeviceName(val requestId: String, val name: String, val error: String) : TelemetryEvent()
     data class CanvasBatchApplied(val sequence: Int) : TelemetryEvent()
+    /** Firmware đã ghép đủ và hiển thị một khung LIVE 64×32 (0x1B). */
+    data class CanvasFrameApplied(val sequence: Int) : TelemetryEvent()
+    /** Firmware bỏ khung LIVE (mất gói, sai checksum, hết bộ nhớ, bận). */
+    data class CanvasFrameError(val sequence: Int, val error: String) : TelemetryEvent()
 
     /** ESP32 bắt đầu nhận gói ảnh/animation, expected = số bytes dự kiến */
     data class UploadStarted(val expected: Int) : TelemetryEvent()
@@ -49,6 +55,9 @@ sealed class TelemetryEvent {
 
     /** ESP32 bị mất kết nối WiFi */
     object WifiDisconnected : TelemetryEvent()
+
+    /** ESP32 could not join the network sent over BLE; reason = ESP-IDF wifi_err_reason_t. */
+    data class WifiFailed(val ssid: String, val reason: Int) : TelemetryEvent()
 
     /** Cảnh báo nút dừng khẩn cấp (E-Stop) */
     data class EmergencyStop(val active: Boolean) : TelemetryEvent()
@@ -76,5 +85,10 @@ data class DeviceTelemetryStatus(
     val b: Int = 255,
     val freeHeap: Int = 0,
     val isEmergencyStop: Boolean = false,
-    val wifiIp: String = ""
+    val wifiIp: String = "",
+    /** Kích thước panel LED; firmware cũ không gửi nên mặc định 64×32. */
+    val panelWidth: Int = 64,
+    val panelHeight: Int = 32,
+    /** Firmware hỗ trợ gửi nguyên khung LIVE (0x1B). */
+    val liveFrame: Boolean = false
 )

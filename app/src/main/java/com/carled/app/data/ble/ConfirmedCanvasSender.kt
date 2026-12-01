@@ -10,8 +10,9 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** One outstanding packet; retry absolute pixel writes safely when a packet/notification is lost. */
 class ConfirmedCanvasSender(private val events: SharedFlow<TelemetryEvent>,
-    private val write: (ByteArray) -> Unit, private val timeoutMs: Long = 800, private val retryDelayMs: Long = 40) {
-    private val mutex = Mutex()
+    private val write: (ByteArray) -> Unit, private val timeoutMs: Long = 800, private val retryDelayMs: Long = 40,
+    /** Shared with LiveFrameSender so batches and frames never interleave on the wire. */
+    private val mutex: Mutex = Mutex()) {
     private val sequences = AtomicInteger(kotlin.random.Random.nextInt(65536))
     suspend fun send(points: List<TouchPoint>) = mutex.withLock {
         for (chunk in points.chunked(BleProtocolHelper.MAX_DRAW_POINTS)) {

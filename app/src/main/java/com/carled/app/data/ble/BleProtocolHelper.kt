@@ -31,6 +31,15 @@ object BleProtocolHelper {
     const val CMD_DRAW_BATCH: Byte = 0x14
     const val CMD_CANVAS_CLEAR: Byte = 0x15
 
+    // Full-frame LIVE sync (firmware advertises it with "live_frame":1 in telemetry)
+    const val CMD_LIVE_FRAME: Byte = 0x1B
+    const val LIVE_FRAME_BYTES = 64 * 32 * 2
+    const val LIVE_FRAME_MAX_CHUNK = 240
+    private const val LIVE_FRAME_OVERHEAD = 9 // 7 header + checksum + tail
+    private const val ATT_WRITE_OVERHEAD = 3
+    /** Smallest chunk worth using; below this (MTU < 40) LIVE stays on 0x1A batches. */
+    const val LIVE_FRAME_MIN_CHUNK = 28
+
     /**
      * Khung chuẩn 7 bytes: [0xAA, cmd, p1, p2, p3, checksum, 0x55]
      * checksum = cmd XOR p1 XOR p2 XOR p3
@@ -96,6 +105,45 @@ object BleProtocolHelper {
         payload[3 + count * 5]     = (csum and 0xFF).toByte()
         payload[3 + count * 5 + 1] = TAIL
         return payload
+    }
+
+    /** Largest even chunk that fits one write at this ATT MTU, capped at 240 bytes. */
+    fun liveFrameChunkSize(mtu: Int): Int =
+        (minOf(LIVE_FRAME_MAX_CHUNK, mtu - ATT_WRITE_OVERHEAD - LIVE_FRAME_OVERHEAD)).coerceAtLeast(0) and 1.inv()
+
+    /**
+     * Live Frame Chunks — one 64×32 RGB565 frame split into 0x1B writes:
+     * [0xAA, 0x1B, seqHi, seqLo, offHi, offLo, len, data[len], xor, 0x55]
+     * xor = XOR of every byte from the opcode through the last data byte.
+     */
+    fun buildLiveFrameChunks(rgb565: ByteArray, sequence: Int, chunkSize: Int): List<ByteArray> {
+        require(rgb565.size == LIVE_FRAME_BYTES) { "Live frame must be 64×32 RGB565" }
+        require(sequence in 0..65535)
+        require(chunkSize in 2..LIVE_FRAME_MAX_CHUNK && chunkSize % 2 == 0)
+        return (0 until LIVE_FRAME_BYTES step chunkSize).map { offset ->
+            val length = minOf(chunkSize, LIVE_FRAME_BYTES - offset)
+            val frame = ByteArray(LIVE_FRAME_OVERHEAD + length)
+            frame[0] = HEADER; frame[1] = CMD_LIVE_FRAME
+            frame[2] = (sequence ushr 8).toByte(); frame[3] = sequence.toByte()
+            frame[4] = (offset ushr 8).toByte(); frame[5] = offset.toByte()
+            frame[6] = length.toByte()
+            rgb565.copyInto(frame, 7, offset, offset + length)
+            var checksum = 0
+            for (i in 1 until 7 + length) checksum = checksum xor (frame[i].toInt() and 255)
+            frame[7 + length] = checksum.toByte(); frame[8 + length] = TAIL
+            frame
+        }
+    }
+
+    /** 0xRRGGBB pixels → RGB565 little-endian, the same encoding as PixelDocument.rgb565(). */
+    fun encodeRgb565Le(rgb: IntArray): ByteArray {
+        val out = ByteArray(rgb.size * 2)
+        rgb.forEachIndexed { i, pixel ->
+            val value = (((pixel ushr 19) and 31) shl 11) or (((pixel ushr 10) and 63) shl 5) or ((pixel ushr 3) and 31)
+            out[i * 2] = value.toByte()
+            out[i * 2 + 1] = (value ushr 8).toByte()
+        }
+        return out
     }
 
     fun buildConfirmedBatchFrame(points: List<TouchPoint>, sequence: Int): ByteArray {

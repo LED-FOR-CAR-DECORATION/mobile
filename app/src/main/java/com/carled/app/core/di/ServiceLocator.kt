@@ -290,7 +290,8 @@ object ServiceLocator {
             getTelemetryStatus     = GetTelemetryStatusUseCase(bleDeviceRepository),
             getTelemetryEvent      = GetTelemetryEventUseCase(bleDeviceRepository),
             sendSinglePixel        = SendSinglePixelUseCase(bleDeviceRepository),
-            sendBatchDraw          = SendBatchDrawUseCase(bleDeviceRepository)
+            sendBatchDraw          = SendBatchDrawUseCase(bleDeviceRepository),
+            sendLiveFrame          = SendLiveFrameUseCase(bleDeviceRepository)
         )
     }
 

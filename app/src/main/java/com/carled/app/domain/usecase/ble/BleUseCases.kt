@@ -148,6 +148,14 @@ class SendBatchDrawUseCase(private val repository: BleDeviceRepository) {
     }
 }
 
+/** Full-frame LIVE sync; only use it while [isSupported] says the connected LED can take it. */
+class SendLiveFrameUseCase(private val repository: BleDeviceRepository) {
+    fun isSupported(): Boolean = repository.supportsLiveFrame()
+    suspend operator fun invoke(rgb565: ByteArray) {
+        repository.sendLiveFrame(rgb565)
+    }
+}
+
 // ──────── Aggregate ────────
 
 class RenameDeviceUseCase(private val repository: BleDeviceRepository) {
@@ -175,5 +183,6 @@ data class BleUseCases(
     val getTelemetryStatus: GetTelemetryStatusUseCase,
     val getTelemetryEvent: GetTelemetryEventUseCase,
     val sendSinglePixel: SendSinglePixelUseCase,
-    val sendBatchDraw: SendBatchDrawUseCase
+    val sendBatchDraw: SendBatchDrawUseCase,
+    val sendLiveFrame: SendLiveFrameUseCase
 )

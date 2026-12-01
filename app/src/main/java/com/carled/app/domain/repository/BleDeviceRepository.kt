@@ -70,4 +70,10 @@ interface BleDeviceRepository {
 
     /** Gửi batch điểm vẽ gộp (tối đa 12 điểm/gói, chờ xác nhận ESP32, tần suất 25 FPS) */
     suspend fun sendBatchDraw(points: List<TouchPoint>)
+
+    /** LED đã báo hỗ trợ khung LIVE (0x1B) và MTU đủ lớn để gửi. */
+    fun supportsLiveFrame(): Boolean
+
+    /** Gửi nguyên một khung 64×32 RGB565 (little-endian) cho LIVE, chờ LED xác nhận. */
+    suspend fun sendLiveFrame(rgb565: ByteArray)
 }

@@ -4,6 +4,7 @@ import android.util.Log
 import com.carled.app.data.ble.BleProtocolHelper
 import com.carled.app.data.ble.CarLedBleManager
 import com.carled.app.data.ble.ConfirmedCanvasSender
+import com.carled.app.data.ble.LiveFrameSender
 import com.carled.app.data.ble.TouchPoint
 import com.carled.app.domain.model.ble.BleDeviceModel
 import com.carled.app.domain.model.ble.ConnectionState
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 
 class BleDeviceRepositoryImpl(
     private val bleManager: CarLedBleManager,
@@ -199,12 +201,31 @@ class BleDeviceRepositoryImpl(
         bleManager.sendCommand(BleProtocolHelper.buildDrawPixelFrame(x, y, r, g, b), throttled = false)
     }
 
+    // One lock for both LIVE senders so a batch and a frame never interleave on the wire.
+    private val liveWireLock = Mutex()
+
     private val liveSender = ConfirmedCanvasSender(
         events = telemetryEvent,
-        write = { frame -> bleManager.sendCommand(frame, throttled = false) }
+        write = { frame -> bleManager.sendCommand(frame, throttled = false) },
+        mutex = liveWireLock
+    )
+
+    private val liveFrameSender = LiveFrameSender(
+        events = telemetryEvent,
+        write = { frame -> bleManager.sendCommand(frame, throttled = false) },
+        chunkSize = { BleProtocolHelper.liveFrameChunkSize(bleManager.negotiatedMtu) },
+        mutex = liveWireLock
     )
 
     override suspend fun sendBatchDraw(points: List<TouchPoint>) {
         liveSender.send(points)
+    }
+
+    override fun supportsLiveFrame(): Boolean =
+        telemetryStatus.value.liveFrame &&
+            BleProtocolHelper.liveFrameChunkSize(bleManager.negotiatedMtu) >= BleProtocolHelper.LIVE_FRAME_MIN_CHUNK
+
+    override suspend fun sendLiveFrame(rgb565: ByteArray) {
+        liveFrameSender.send(rgb565)
     }
 }
