@@ -18,9 +18,9 @@ import androidx.compose.ui.unit.sp
 import com.carled.app.domain.model.device.FirmwareRelease
 import com.carled.app.domain.model.device.FirmwareTag
 import com.carled.app.presentation.theme.Cream
+import com.carled.app.presentation.theme.Green
 import com.carled.app.presentation.theme.GreenDark
 import com.carled.app.presentation.theme.Ink
-import com.carled.app.R
 private val ThickBorder = 3.dp
 private val SectionTitleSize = 20.sp
 
@@ -34,7 +34,7 @@ fun DeviceSection(
     Column(
         Modifier
             .fillMaxWidth()
-            .imageSurface(imageRes = R.drawable.bg_image_card, borderWidth = ThickBorder)
+            .hardSurface(color = Green, borderWidth = ThickBorder)
     ) {
         Row(
             Modifier.fillMaxWidth().padding(12.dp),

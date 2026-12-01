@@ -6,7 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -19,7 +18,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,6 +29,7 @@ import com.carled.app.domain.model.TextProfile
 import com.carled.app.presentation.components.*
 import com.carled.app.presentation.screens.canvas.ColorEditor
 import com.carled.app.presentation.theme.Cream
+import com.carled.app.presentation.theme.Green
 import com.carled.app.presentation.theme.GreenLight
 import com.carled.app.presentation.theme.Ink
 import kotlin.math.ceil
@@ -49,7 +48,6 @@ internal fun MarqueeMenuSheet(
     onOpenDeviceInfo: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
-    onOpenSize: () -> Unit,
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Cream) {
@@ -92,14 +90,6 @@ internal fun MarqueeMenuSheet(
                 shadowOffset = 3.dp,
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             )
-            HardButton(
-                text = "Kích thước canvas & tỷ lệ",
-                onClick = { onDismiss(); onOpenSize() },
-                enabled = enabled,
-                filled = false,
-                shadowOffset = 3.dp,
-                modifier = Modifier.fillMaxWidth().height(48.dp)
-            )
             Spacer(Modifier.height(6.dp))
         }
     }
@@ -109,17 +99,9 @@ internal fun MarqueeMenuSheet(
 internal fun CanvasSizeDialog(
     options: List<CanvasSizeOption>,
     selectedCanvas: CanvasSizeOption,
-    customRatioText: String?,
     onDismiss: () -> Unit,
-    onSelectCanvas: (CanvasSizeOption) -> Unit,
-    onApplyRatio: (Int, Int) -> Unit
+    onSelectCanvas: (CanvasSizeOption) -> Unit
 ) {
-    var ratioW by remember { mutableStateOf("64") }
-    var ratioH by remember { mutableStateOf("32") }
-    val w = ratioW.toIntOrNull()
-    val h = ratioH.toIntOrNull()
-    val valid = w != null && h != null && w > 0 && h > 0
-
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         WindowFrame(
             title = "Kích thước canvas",
@@ -138,7 +120,7 @@ internal fun CanvasSizeDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 options.forEach { opt ->
-                    val isSel = customRatioText == null && opt == selectedCanvas
+                    val isSel = opt == selectedCanvas
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -153,42 +135,16 @@ internal fun CanvasSizeDialog(
                     ) {
                         Text(opt.label, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
                         Text(
-                            text = if (opt.width == opt.height) "Vuông" else "Chữ nhật",
+                            text = when {
+                                opt.width > opt.height -> "Ngang"
+                                opt.height > opt.width -> "Dọc"
+                                else -> "Vuông"
+                            },
                             color = MirageMuted,
                             fontSize = 12.sp
                         )
                     }
                 }
-                Text("Tỷ lệ khung xem trước tùy ý:", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = ratioW,
-                        onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) ratioW = it },
-                        label = { Text("W") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(":", color = Ink, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    OutlinedTextField(
-                        value = ratioH,
-                        onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) ratioH = it },
-                        label = { Text("H") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                HardButton(
-                    text = "Áp dụng tỷ lệ",
-                    onClick = { if (valid) onApplyRatio(w!!, h!!) },
-                    enabled = valid,
-                    shadowOffset = 3.dp,
-                    modifier = Modifier.fillMaxWidth().height(44.dp)
-                )
             }
         }
     }
@@ -303,7 +259,7 @@ internal fun MarqueeProfileDialogs(
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
             WindowFrame(
-                title = "Profile đã lưu (${profiles.entries.size}/${profiles.plan.limit})",
+                title = "Mẫu chữ đã lưu (${profiles.entries.size}/${profiles.plan.limit})",
                 onClose = { if (!profiles.busy) onDismissChoosing() },
                 modifier = Modifier
                     .fillMaxWidth(0.95f)
@@ -366,7 +322,6 @@ internal fun MarqueeProfileDialogs(
                                     borderWidth = 1.5.dp
                                 )
                                 .clickable(enabled = canCreateNow) {
-                                    onDismissChoosing()
                                     onCreateProfile()
                                 }
                                 .padding(horizontal = 8.dp)
@@ -376,13 +331,13 @@ internal fun MarqueeProfileDialogs(
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_edit),
-                                contentDescription = "Tạo profile mới",
+                                contentDescription = "Thêm mẫu chữ",
                                 tint = Color.Unspecified,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(5.dp))
                             Text(
-                                text = "Tạo mới",
+                                text = "Thêm mẫu chữ hiện tại",
                                 color = Ink,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -408,6 +363,7 @@ internal fun MarqueeProfileDialogs(
                     ) {
                         pageItems.forEach { profile ->
                             val isActiveProfile = profile.id == profiles.selectedId
+                            val canSelectItem = editable && !isActiveProfile
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -452,58 +408,29 @@ internal fun MarqueeProfileDialogs(
                                     color = MirageMuted,
                                     fontSize = 11.sp
                                 )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(36.dp)
+                                        .alpha(if (editable) 1f else 0.5f)
+                                        .hardSurface(
+                                            color = if (isActiveProfile) Green else GreenLight,
+                                            offset = 2.dp,
+                                            borderWidth = 1.5.dp
+                                        )
+                                        .clickable(enabled = canSelectItem) { onSelectProfile(profile) }
+                                        .padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(34.dp)
-                                            .alpha(if (editable) 1f else 0.5f)
-                                            .hardSurface(
-                                                color = GreenLight,
-                                                offset = 2.dp,
-                                                borderWidth = 1.5.dp
-                                            )
-                                            .clickable(enabled = editable) { onSelectProfile(profile) }
-                                            .padding(horizontal = 8.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = "Dùng ${profile.name}",
-                                            color = Ink,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(34.dp)
-                                            .alpha(if (editable) 1f else 0.5f)
-                                            .hardSurface(
-                                                color = Color.White,
-                                                offset = 2.dp,
-                                                borderWidth = 1.5.dp
-                                            )
-                                            .clickable(enabled = editable) { onRequestDelete(profile) }
-                                            .padding(horizontal = 8.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = "Xóa ${profile.name}",
-                                            color = Ink,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                                    Text(
+                                        text = if (isActiveProfile) "✓ Đang dùng · ${profile.name}" else "Dùng ${profile.name}",
+                                        color = if (isActiveProfile) Color.White else Ink,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
