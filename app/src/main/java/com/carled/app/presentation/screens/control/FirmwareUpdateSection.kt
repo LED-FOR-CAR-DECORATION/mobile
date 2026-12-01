@@ -9,11 +9,32 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.core.app.ActivityCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.carled.app.data.ble.currentWifiSsid
+import com.carled.app.data.ble.hasWifiSsidPermission
+import com.carled.app.data.ble.isLocationEnabled
+import com.carled.app.data.ble.SsidBand
+import com.carled.app.data.ble.ssidBand
 import com.carled.app.data.ble.wifiSsidPermissions
 import com.carled.app.presentation.components.HardButton
 import com.carled.app.presentation.components.MirageMuted
 import com.carled.app.presentation.theme.Ink
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 @Composable
 fun FirmwareUpdateSection(vm: FirmwareUpdateViewModel, connected: Boolean) {
@@ -21,14 +42,35 @@ fun FirmwareUpdateSection(vm: FirmwareUpdateViewModel, connected: Boolean) {
     var confirm by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
     var permissionRequested by remember { mutableStateOf(false) }
+    var bandError by remember { mutableStateOf<String?>(null) }
     val target = state.check?.targetFirmware
     val context = LocalContext.current
 
     var detectedSsid by remember { mutableStateOf(currentWifiSsid(context)) }
+    var fromButton by remember { mutableStateOf(false) }
     val wifiPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
         detectedSsid = currentWifiSsid(context)
+        val activity = context.findActivity()
+        if (fromButton && !hasWifiSsidPermission(context) && activity != null &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_FINE_LOCATION)
+        ) {
+            // Permanently denied: Android returns instantly without a dialog.
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+            )
+        }
+        fromButton = false
+    }
+    // Re-read when returning from system settings.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) detectedSsid = currentWifiSsid(context)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     var manualSsid by remember { mutableStateOf(detectedSsid.orEmpty()) }
 
@@ -87,9 +129,17 @@ fun FirmwareUpdateSection(vm: FirmwareUpdateViewModel, connected: Boolean) {
                     "Không tự đọc được tên Wi-Fi hiện tại. Hãy cấp quyền hoặc nhập tên Wi-Fi thủ công.",
                     color = Ink
                 )
+                val needsLocationOn = hasWifiSsidPermission(context) && !isLocationEnabled(context)
                 HardButton(
-                    text = "Cấp quyền đọc tên Wi-Fi",
-                    onClick = { wifiPermissionLauncher.launch(wifiSsidPermissions()) },
+                    text = if (needsLocationOn) "Bật Vị trí để đọc tên Wi-Fi" else "Cấp quyền đọc tên Wi-Fi",
+                    onClick = {
+                        if (needsLocationOn) {
+                            context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                        } else {
+                            fromButton = true
+                            wifiPermissionLauncher.launch(wifiSsidPermissions())
+                        }
+                    },
                     filled = false,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
                 )
@@ -111,10 +161,19 @@ fun FirmwareUpdateSection(vm: FirmwareUpdateViewModel, connected: Boolean) {
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth()
             )
+            bandError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             HardButton(
                 text = "Kết nối Wi-Fi",
                 enabled = !state.working && manualSsid.isNotBlank(),
-                onClick = { vm.configureWifi(manualSsid, password); password = "" },
+                onClick = {
+                    val ssid = manualSsid.trim()
+                    if (ssidBand(context, ssid) == SsidBand.ONLY_5_GHZ) {
+                        bandError = "Mạng \"$ssid\" chỉ phát 5 GHz. ESP32 chỉ hỗ trợ 2.4 GHz — hãy chọn mạng khác hoặc bật băng tần 2.4 GHz."
+                    } else {
+                        bandError = null
+                        vm.configureWifi(ssid, password); password = ""
+                    }
+                },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             )
         }
