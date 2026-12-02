@@ -162,6 +162,25 @@ class RenameDeviceUseCase(private val repository: BleDeviceRepository) {
     suspend operator fun invoke(name: String) = repository.renameDevice(name)
 }
 
+class UploadVehicleSlotUseCase(private val repository: BleDeviceRepository) {
+    suspend operator fun invoke(
+        slotId: Int,
+        rgb565Data: ByteArray,
+        frameCount: Int,
+        frameDelayMs: Int,
+        width: Int = 64,
+        height: Int = 32
+    ) = repository.uploadVehicleSlotAnimation(slotId, rgb565Data, frameCount, frameDelayMs, width, height)
+}
+
+class FetchVehicleSlotCatalogUseCase(private val repository: BleDeviceRepository) {
+    suspend operator fun invoke(): Map<String, Boolean> = repository.fetchVehicleSlotCatalog()
+}
+
+class ClearVehicleSlotUseCase(private val repository: BleDeviceRepository) {
+    suspend operator fun invoke(slotWireName: String): Map<String, Boolean> = repository.clearVehicleSlot(slotWireName)
+}
+
 data class BleUseCases(
     val renameDevice: RenameDeviceUseCase,
     val scanDevices: ScanDevicesUseCase,
@@ -184,5 +203,8 @@ data class BleUseCases(
     val getTelemetryEvent: GetTelemetryEventUseCase,
     val sendSinglePixel: SendSinglePixelUseCase,
     val sendBatchDraw: SendBatchDrawUseCase,
-    val sendLiveFrame: SendLiveFrameUseCase
+    val sendLiveFrame: SendLiveFrameUseCase,
+    val uploadVehicleSlot: UploadVehicleSlotUseCase,
+    val fetchVehicleSlotCatalog: FetchVehicleSlotCatalogUseCase,
+    val clearVehicleSlot: ClearVehicleSlotUseCase
 )

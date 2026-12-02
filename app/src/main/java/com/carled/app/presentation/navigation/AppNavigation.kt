@@ -43,6 +43,8 @@ import com.carled.app.presentation.screens.staff.StaffOrderFulfillmentViewModel
 import com.carled.app.presentation.screens.staff.StaffOrdersScreen
 import com.carled.app.presentation.screens.staff.StaffOrdersViewModel
 import com.carled.app.presentation.screens.upload.*
+import com.carled.app.presentation.screens.vehicle.VehicleSlotsScreen
+import com.carled.app.presentation.screens.vehicle.VehicleSlotsViewModel
 import kotlinx.coroutines.launch
 
 private fun <T : ViewModel> factory(create: () -> T) = object : ViewModelProvider.Factory {
@@ -339,6 +341,23 @@ fun AppNavigation(
                 MirageMarqueeScreen(marquee, goBack)
             }
         }
+        composable(NavRoute.VehicleSlots.route) { entry ->
+            val vm: VehicleSlotsViewModel = viewModel(
+                entry,
+                factory = factory {
+                    VehicleSlotsViewModel(
+                        bleUseCases = ServiceLocator.bleUseCases,
+                        characterRepository = ServiceLocator.characterRepository,
+                        slotStore = ServiceLocator.vehicleSlotPreferencesStore
+                    )
+                }
+            )
+            VehicleSlotsScreen(
+                vm = vm,
+                onBack = goBack,
+                onConnectDevice = goConnectDevice
+            )
+        }
         composable(NavRoute.PanelControl.route) { entry ->
             val id = entry.arguments?.getString("id")
             PanelControlScreen(control, id, goBack, goConnectDevice)
@@ -451,6 +470,7 @@ private fun HomeRoute(
         openCanvas = { navController.navigate(NavRoute.Studio.create(it)) },
         openMarquee = { navController.navigate(NavRoute.Marquee.route) },
         openUpload = { navController.navigate(NavRoute.Photo.route) },
+        openVehicleSlots = { navController.navigate(NavRoute.VehicleSlots.route) },
         logout = onLogout,
         openEffect = { navController.navigate(NavRoute.Effect.route) },
         openClaimDevice = { navController.navigate(NavRoute.ClaimDevice.route) },

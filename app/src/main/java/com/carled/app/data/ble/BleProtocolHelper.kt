@@ -200,16 +200,28 @@ object BleProtocolHelper {
     }
 
     /**
-     * Projection Finish — [0xAA, 0x12, activateNow, 0x00, 0x00, checksum, 0x55]
+     * Projection Finish — [0xAA, 0x12, activateNow, targetSlot, 0x00, checksum, 0x55]
+     * targetSlot: 0 = normal active pattern, 1=left, 2=right, 3=hazard, 4=reverse.
      */
-    fun buildProjectionFinishFrame(activateNow: Boolean = true): ByteArray {
-        return buildFrame(CMD_PROJ_FINISH, if (activateNow) 1 else 0)
+    fun buildProjectionFinishFrame(activateNow: Boolean = true, targetSlot: Int = 0): ByteArray {
+        return buildFrame(CMD_PROJ_FINISH, if (activateNow) 1 else 0, targetSlot.coerceIn(0, 4))
     }
 
     // ──────────────── JSON Command Builders ────────────────
     // All use JSONObject so special characters in user-supplied strings
     // (quotes, backslashes, control chars) are properly escaped rather
     // than breaking the JSON frame or producing unexpected firmware behaviour.
+
+    fun buildSlotCatalogJson(requestId: String): String = JSONObject().apply {
+        put("command", "slot_catalog")
+        put("request_id", requestId)
+    }.toString()
+
+    fun buildSlotClearJson(slotWireName: String, requestId: String): String = JSONObject().apply {
+        put("command", "slot_clear")
+        put("slot", slotWireName)
+        put("request_id", requestId)
+    }.toString()
 
     fun buildMarqueeJson(
         text: String,
