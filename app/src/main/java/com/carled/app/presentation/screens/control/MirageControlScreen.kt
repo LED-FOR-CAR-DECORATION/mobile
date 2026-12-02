@@ -4,15 +4,19 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.presentation.components.*
 import com.carled.app.presentation.theme.*
+
+private const val DevicesPageSize = 4
 
 @Composable
 fun MirageControlScreen(
@@ -57,7 +61,33 @@ fun MirageControlScreen(
                             if (state.devices.isEmpty()) {
                                 EmptyRow("Chưa có thiết bị nào. Nhấn + để quét mã QR và thêm thiết bị.")
                             } else {
-                                state.devices.forEach { device ->
+                                // The device currently in use is pinned to the front so it always
+                                // lands on page 1, pushing the greyed-out ones back.
+                                val orderedDevices = remember(state.devices, connectedMac) {
+                                    if (connectedMac == null) {
+                                        state.devices
+                                    } else {
+                                        val inUse = state.devices.filter { it.macAddress == connectedMac }
+                                        val rest = state.devices.filterNot { it.macAddress == connectedMac }
+                                        inUse + rest
+                                    }
+                                }
+
+                                var devicePage by rememberSaveable(connectedMac) { mutableIntStateOf(0) }
+                                val totalDevicePages = ((orderedDevices.size + DevicesPageSize - 1) / DevicesPageSize)
+                                    .coerceAtLeast(1)
+                                LaunchedEffect(orderedDevices.size) {
+                                    if (devicePage >= totalDevicePages) {
+                                        devicePage = (totalDevicePages - 1).coerceAtLeast(0)
+                                    }
+                                }
+                                val pagedDevices = remember(orderedDevices, devicePage) {
+                                    val fromIndex = (devicePage * DevicesPageSize).coerceAtMost(orderedDevices.size)
+                                    val toIndex = (fromIndex + DevicesPageSize).coerceAtMost(orderedDevices.size)
+                                    orderedDevices.subList(fromIndex, toIndex)
+                                }
+
+                                pagedDevices.forEach { device ->
                                     val isConnectedDevice = connectedMac != null && device.macAddress == connectedMac
                                     OwnedDeviceRow(
                                         label = device.deviceName,
@@ -66,6 +96,41 @@ fun MirageControlScreen(
                                         connected = isConnectedDevice,
                                         onOpenInfo = { openDeviceInfo(device.id) }
                                     )
+                                }
+
+                                if (totalDevicePages > 1) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        DevicePagerButton(
+                                            label = "< Trước",
+                                            enabled = devicePage > 0,
+                                            onClick = { devicePage = (devicePage - 1).coerceAtLeast(0) },
+                                            modifier = Modifier.weight(1f).height(40.dp)
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .flatSurface(color = GreenLight)
+                                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = "Trang ${devicePage + 1}/$totalDevicePages",
+                                                color = Ink,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                        DevicePagerButton(
+                                            label = "Sau >",
+                                            enabled = devicePage < totalDevicePages - 1,
+                                            onClick = { devicePage = (devicePage + 1).coerceAtMost(totalDevicePages - 1) },
+                                            modifier = Modifier.weight(1f).height(40.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -87,6 +152,37 @@ fun MirageControlScreen(
     }
 }
 
+
+@Composable
+private fun DevicePagerButton(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .alpha(if (enabled) 1f else 0.45f)
+            .hardSurface(
+                color = Cream,
+                offset = HardStyle.CardOffset,
+                borderWidth = 2.dp
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = Ink,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
 
 @Composable
 private fun OwnedDeviceRow(

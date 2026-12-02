@@ -139,7 +139,7 @@ internal fun MarqueeBottomBar(
     canSend: Boolean,
     sizeLabel: String,
     hasProfiles: Boolean,
-    editable: Boolean,
+    profileSettingsEnabled: Boolean,
     profileNameInput: String,
     fallbackProfileName: String,
     onProfileNameChange: (String) -> Unit,
@@ -322,15 +322,15 @@ internal fun MarqueeBottomBar(
                 Box(
                     modifier = Modifier
                         .height(30.dp)
-                        .alpha(if (editable) 1f else 0.5f)
+                        .alpha(if (profileSettingsEnabled) 1f else 0.5f)
                         .flatSurface(color = Color(0xFFD6D8D4), borderWidth = 1.5.dp)
-                        .clickable(enabled = editable, onClick = onSwitchProfile)
+                        .clickable(enabled = profileSettingsEnabled, onClick = onSwitchProfile)
                         .padding(horizontal = 8.dp)
                         .testTag("switchProfileButton"),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Đổi profile",
+                        text = "Cài đặt mẫu chữ",
                         color = Ink,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,

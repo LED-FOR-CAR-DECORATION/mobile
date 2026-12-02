@@ -14,7 +14,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.*
+import androidx.navigation.navArgument
 import com.carled.app.core.common.JwtUtils
 import com.carled.app.core.common.Resource
 import com.carled.app.core.di.ServiceLocator
@@ -90,11 +92,6 @@ fun AppNavigation(
         viewModel(
             key = "marquee:$accountId",
             factory = factory {
-                // ServiceLocator.textProfilePlanProvider is shared between the store (so
-                // TextProfileStore.plan() reflects the real subscription entitlement
-                // instead of staying pinned to BASIC) and the ViewModel (so init{} can
-                // call .refresh() on login and .reset() already runs on logout via
-                // ServiceLocator.logoutUseCase) — same singleton, one cache, not two.
                 MarqueeViewModel(
                     ServiceLocator.bleUseCases,
                     TextProfileStore(context, accountId, ServiceLocator.textProfilePlanProvider),
@@ -106,9 +103,7 @@ fun AppNavigation(
 
     var homeTab by rememberSaveable { mutableIntStateOf(HOME_TAB_HOME) }
 
-
     LaunchedEffect(marquee) { marquee?.refreshPlan() }
-
 
     var backNavigationInFlight by remember { mutableStateOf(false) }
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
@@ -179,7 +174,7 @@ fun AppNavigation(
                 target.selectProfileId?.let { profileId ->
                     marquee?.selectProfile(profileId)
                 }
-                navController.navigate(NavRoute.Marquee.route) {
+                navController.navigate(NavRoute.Marquee.create(target.selectProfileId, openModal = false)) {
                     launchSingleTop = true
                 }
             }
@@ -222,7 +217,7 @@ fun AppNavigation(
                     val token = ServiceLocator.userPreferences.getAuthToken()
                     val roleFromToken = token?.let { JwtUtils.decodeClaims(it)?.primaryRole().orEmpty() }.orEmpty()
                     val loggedInIsStaff = user?.isStaffFulfillmentRole == true ||
-                        roleFromToken.removePrefix("ROLE_").uppercase() in setOf("STAFF", "MANAGER", "ADMIN")
+                            roleFromToken.removePrefix("ROLE_").uppercase() in setOf("STAFF", "MANAGER", "ADMIN")
 
                     if (loggedInIsStaff) {
                         navController.navigate(NavRoute.StaffOrders.route) {
@@ -282,7 +277,7 @@ fun AppNavigation(
                 onOpenDeviceTab = goConnectDevice
             )
         }
-        composable(NavRoute.Scan.route) { MirageScanScreen(scanner) { goBack() } }
+        composable(NavRoute.Scan.route) { MirageScanScreen(scanner, goBack) }
         composable(NavRoute.Effect.route) { MirageEffectScreen(control, goBack, goConnectDevice) }
         composable(NavRoute.Studio.route) { entry ->
             val id = entry.arguments?.getString("draft")?.takeIf { it.isNotBlank() }
@@ -332,11 +327,38 @@ fun AppNavigation(
                 }
             }
         }
-        composable(NavRoute.Marquee.route) {
+        composable(
+            route = NavRoute.Marquee.route,
+            arguments = listOf(
+                navArgument("profileId") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("openModal") {
+                    type = NavType.BoolType
+                    defaultValue = false
+                }
+            )
+        ) { entry ->
             if (marquee == null) {
                 RouteMessage("Đang tải tài khoản…")
             } else {
-                MirageMarqueeScreen(marquee, goBack)
+                val targetProfileId = entry.arguments?.getString("profileId")?.takeIf { it.isNotBlank() }
+                val openModal = entry.arguments?.getBoolean("openModal") == true
+                val profilesState by marquee.profiles.collectAsState()
+
+                LaunchedEffect(targetProfileId, profilesState.loaded, profilesState.entries) {
+                    if (targetProfileId != null && profilesState.loaded && profilesState.entries.any { it.id == targetProfileId }) {
+                        marquee.selectProfile(targetProfileId)
+                    }
+                }
+
+                MirageMarqueeScreen(
+                    vm = marquee,
+                    back = goBack,
+                    initialChoosing = openModal
+                )
             }
         }
         composable(NavRoute.PanelControl.route) { entry ->
@@ -449,7 +471,9 @@ private fun HomeRoute(
             }
         },
         openCanvas = { navController.navigate(NavRoute.Studio.create(it)) },
-        openMarquee = { navController.navigate(NavRoute.Marquee.route) },
+        openMarquee = { profileId, openModal ->
+            navController.navigate(NavRoute.Marquee.create(profileId = profileId, openModal = openModal))
+        },
         openUpload = { navController.navigate(NavRoute.Photo.route) },
         logout = onLogout,
         openEffect = { navController.navigate(NavRoute.Effect.route) },

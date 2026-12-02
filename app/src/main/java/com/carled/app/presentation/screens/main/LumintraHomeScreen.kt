@@ -96,7 +96,7 @@ fun MirageHomeScreen(
     control: ControlViewModel, scanner: ScanViewModel, ownedDevices: OwnedDevicesViewModel, user: User?,
     marquee: MarqueeViewModel?,
     openScan: () -> Unit, openControl: () -> Unit, openCanvas: (String?) -> Unit,
-    openMarquee: () -> Unit, openUpload: () -> Unit, logout: () -> Unit,
+    openMarquee: (String?, Boolean) -> Unit, openUpload: () -> Unit, logout: () -> Unit,
     openEffect: () -> Unit = {},
     openEditProfile: () -> Unit = {},
     openClaimDevice: () -> Unit = {},
@@ -251,34 +251,6 @@ fun MirageHomeScreen(
                                         Text("Màu đơn sắc & hiệu ứng LED.", color = Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
                                         ChevronGlyph()
                                     }
-                                    Row(
-                                        Modifier.fillMaxWidth().flatSurface(color = Cream)
-                                            .clickable(onClick = openClaimDevice).padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                                            Image(painterResource(R.drawable.ic_qrcode), contentDescription = null, modifier = Modifier.size(48.dp))
-                                        }
-                                        Spacer(Modifier.width(12.dp))
-                                        Text("Kích hoạt thiết bị qua mã QR.", color = Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                                        ChevronGlyph()
-                                    }
-                                    Row(
-                                        Modifier.fillMaxWidth().flatSurface(color = Cream)
-                                            .clickable { setTab(HOME_TAB_COMMISSION) }.padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                                            Image(
-                                                painter = painterResource(R.drawable.ic_com),
-                                                contentDescription = null,
-                                                modifier = Modifier.size(96.dp)
-                                            )
-                                        }
-                                        Spacer(Modifier.width(12.dp))
-                                        Text("Dịch vụ Commission thiết kế riêng. ", color = Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                                        ChevronGlyph()
-                                    }
                                 }
                             }
 
@@ -312,7 +284,7 @@ fun MirageHomeScreen(
                                                     offset = 2.dp,
                                                     borderWidth = 2.dp
                                                 )
-                                                .clickable(enabled = canCreateProfile, onClick = openMarquee),
+                                                .clickable(enabled = canCreateProfile) { openMarquee(null, false) },
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
@@ -357,7 +329,10 @@ fun MirageHomeScreen(
                                                         modifier = Modifier
                                                             .size(40.dp)
                                                             .flatSurface(color = Cream, borderWidth = HardStyle.Border)
-                                                            .clickable(onClick = openMarquee),
+                                                            .clickable {
+                                                                marquee.selectProfile(profile.id)
+                                                                openMarquee(profile.id, true)
+                                                            },
                                                         contentAlignment = Alignment.Center
                                                     ) {
                                                         Icon(
@@ -430,7 +405,12 @@ fun MirageHomeScreen(
             }
             HOME_TAB_LIBRARY -> {
                 Box(Modifier.padding(padding).fillMaxSize()) {
-                    ContentLibraryScreen(user?.id ?: "", openCanvas, back = { setTab(HOME_TAB_HOME) })
+                    ContentLibraryScreen(
+                        user?.id ?: "",
+                        openCanvas,
+                        back = { setTab(HOME_TAB_HOME) },
+                        initialTab = LibraryTab.PICTURES
+                    )
                 }
             }
             HOME_TAB_CONTROL -> {
