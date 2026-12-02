@@ -29,10 +29,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
@@ -84,11 +88,19 @@ class VoiceLedCommandExecutor(
     @Volatile
     private var cachedCharactersTimestampMs: Long = 0L
 
+    @Volatile
+    private var cachedOwnedMacsUserId: String? = null
+    @Volatile
+    private var cachedOwnedMacs: List<String>? = null
+    @Volatile
+    private var cachedOwnedMacsTimestampMs: Long = 0L
+
+    private val bleConnectMutex = Mutex()
     private val rasterizedCache = object : LruCache<String, RasterizedPayload>(8) {}
 
     /**
-     * Silently warms up owned-character cache and reconnects the last known LED over BLE
-     * as soon as the Voice overlay opens, cutting perceived latency from ~5s down to ~1s.
+     * Silently warms up owned-character cache, owned-device MAC list, and connects to whichever
+     * linked LED is currently powered on nearby as soon as the Voice overlay opens.
      */
     fun prewarm(scope: CoroutineScope, canConnectBle: Boolean) {
         val token = userPreferences.getAuthToken()?.takeIf { it.isNotBlank() } ?: return
@@ -101,11 +113,23 @@ class VoiceLedCommandExecutor(
         if (canConnectBle) {
             scope.launch(Dispatchers.IO) {
                 runCatching {
-                    val state = bleUseCases.getConnectionState().value
-                    if (state !is ConnectionState.Connected && state !is ConnectionState.Connecting) {
-                        val mac = resolveTargetMacAddress()
-                        if (!mac.isNullOrBlank()) {
-                            bleUseCases.connectDevice(mac)
+                    val candidates = resolveCandidateMacAddresses(userId, forceRemoteRefresh = true)
+                    if (candidates.isEmpty()) return@launch
+                    if (bleUseCases.getConnectionState().value is ConnectionState.Connected) return@launch
+
+                    bleConnectMutex.withLock {
+                        if (bleUseCases.getConnectionState().value is ConnectionState.Connected) return@withLock
+
+                        val targetMac = if (candidates.size > 1) {
+                            // Multiple owned LEDs: scan quickly to pick whichever device is actually nearby/on,
+                            // instead of blocking on an offline Device #1.
+                            discoverNearbyOwnedMac(candidates)
+                        } else {
+                            candidates.first()
+                        }
+
+                        if (!targetMac.isNullOrBlank()) {
+                            connectSingleMac(targetMac, PREWARM_CONNECT_TIMEOUT_MS)
                         }
                     }
                 }
@@ -482,40 +506,215 @@ class VoiceLedCommandExecutor(
             return null
         }
 
-        val mac = resolveTargetMacAddress()
-            ?: return VoiceExecutionResult.Failure(
-                "Chưa có thiết bị LED nào được kết nối trước đó. Hãy mở app và kết nối LED 1 lần trước."
-            )
+        val userId = userPreferences.getUserId()?.takeIf { it.isNotBlank() }
+        onProgress(VoiceExecutionProgress.ConnectingLed(null))
 
-        onProgress(VoiceExecutionProgress.ConnectingLed(mac))
-        if (bleUseCases.getConnectionState().value !is ConnectionState.Connecting) {
-            bleUseCases.connectDevice(mac)
+        return bleConnectMutex.withLock {
+            if (bleUseCases.getConnectionState().value is ConnectionState.Connected) {
+                return@withLock null
+            }
+
+            val candidates = resolveCandidateMacAddresses(userId, forceRemoteRefresh = false)
+            if (candidates.isEmpty()) {
+                return@withLock VoiceExecutionResult.Failure(
+                    "Chưa có thiết bị LED nào được liên kết. Hãy mở app và kết nối LED 1 lần trước."
+                )
+            }
+
+            // Build an ordered attempt list:
+            // 1. If user owns 2+ devices, run a fast BLE scan (~2.8s) to immediately detect whichever
+            //    owned LED is powered on nearby (e.g. Device #2 when Device #1 is off).
+            // 2. Fall back to trying remaining linked devices one-by-one if scan didn't catch it or lacks permission.
+            val nearbyMac = if (candidates.size > 1) {
+                discoverNearbyOwnedMac(candidates)
+            } else {
+                null
+            }
+
+            val orderedMacs = buildList {
+                if (!nearbyMac.isNullOrBlank()) add(nearbyMac)
+                candidates.forEach { mac ->
+                    if (none { it.equals(mac, ignoreCase = true) }) add(mac)
+                }
+            }
+
+            var lastError: String? = null
+            val perAttemptTimeout = if (orderedMacs.size > 1) BLE_MULTI_TRY_TIMEOUT_MS else BLE_CONNECT_TIMEOUT_MS
+
+            for ((index, mac) in orderedMacs.withIndex()) {
+                onProgress(VoiceExecutionProgress.ConnectingLed(mac))
+                val attemptError = connectSingleMac(mac, perAttemptTimeout)
+                if (attemptError == null) {
+                    return@withLock null
+                }
+                lastError = attemptError
+
+                // Stop immediately on phone-level blockers (Bluetooth off or missing BLUETOOTH_CONNECT permission).
+                if (isFatalBleBlocker(attemptError)) {
+                    return@withLock VoiceExecutionResult.Failure(attemptError)
+                }
+
+                // Short pause before next GATT connect attempt to avoid Android GATT 133 collisions.
+                if (index < orderedMacs.lastIndex) {
+                    delay(150L)
+                }
+            }
+
+            val message = if (orderedMacs.size == 1) {
+                lastError ?: "Không kết nối được với bảng LED (${orderedMacs.first()}). Kiểm tra nguồn LED và Bluetooth."
+            } else {
+                "Không kết nối được với thiết bị LED nào trong ${orderedMacs.size} thiết bị đã liên kết. Kiểm tra nguồn LED và Bluetooth."
+            }
+            VoiceExecutionResult.Failure(message)
+        }
+    }
+
+    /**
+     * Scans briefly in LOW_LATENCY mode and returns the first nearby owned device MAC.
+     * If multiple owned devices are advertising nearby simultaneously, prefers the last connected MAC,
+     * otherwise picks the strongest RSSI (already sorted descending by CarLedBleManager).
+     */
+    private suspend fun discoverNearbyOwnedMac(candidates: List<String>): String? {
+        val candidateSet = candidates.map { it.uppercase() }.toSet()
+        val preferredMac = candidates.firstOrNull()?.uppercase()
+
+        fun pickBestMatch(devices: List<com.carled.app.domain.model.ble.BleDeviceModel>): String? {
+            val matched = devices.filter { it.macAddress.trim().uppercase() in candidateSet }
+            if (matched.isEmpty()) return null
+            if (preferredMac != null) {
+                matched.firstOrNull { it.macAddress.trim().uppercase() == preferredMac }?.let { return it.macAddress }
+            }
+            return matched.first().macAddress
+        }
+
+        // Always perform a fresh scan (CarLedBleManager.startScan clears stale scan results)
+        // so powered-off devices from earlier sessions are never mistakenly selected.
+        if (bleUseCases.getConnectionState().value !is ConnectionState.Disconnected) {
+            bleUseCases.disconnectDevice()
+            withTimeoutOrNull(500L) {
+                bleUseCases.getConnectionState().first { it is ConnectionState.Disconnected }
+            }
+        }
+
+        bleUseCases.scanDevices()
+        // If startScan failed immediately (e.g. missing BLUETOOTH_SCAN / Location / BT off), skip scan cleanly.
+        if (bleUseCases.getConnectionState().value is ConnectionState.Error) {
+            return null
         }
 
         return try {
-            val state = withTimeout(BLE_CONNECT_TIMEOUT_MS) {
+            withTimeoutOrNull(BLE_SCAN_DISCOVERY_TIMEOUT_MS) {
+                var found: String? = null
+                bleUseCases.getScannedDevices().first { devices ->
+                    found = pickBestMatch(devices)
+                    found != null || bleUseCases.getConnectionState().value is ConnectionState.Error
+                }
+                found
+            }
+        } finally {
+            runCatching { bleUseCases.stopScan() }
+        }
+    }
+
+    /**
+     * Connects to one specific MAC and waits for Connected / Error / timeout.
+     * Always cleans up the GATT attempt on timeout so subsequent MAC attempts start cleanly.
+     * Returns null on success, or an error message on failure.
+     */
+    private suspend fun connectSingleMac(mac: String, timeoutMs: Long): String? {
+        if (bleUseCases.getConnectionState().value is ConnectionState.Connected) {
+            return null
+        }
+
+        // Abort any leftover scan, stale Connecting, or stale Error state before dialing this MAC
+        // so the Flow waiter below never immediately reads an Error emitted by a previous MAC.
+        runCatching { bleUseCases.stopScan() }
+        if (bleUseCases.getConnectionState().value !is ConnectionState.Disconnected) {
+            bleUseCases.disconnectDevice()
+            withTimeoutOrNull(500L) {
+                bleUseCases.getConnectionState().first { it is ConnectionState.Disconnected }
+            }
+        }
+
+        bleUseCases.connectDevice(mac)
+
+        return try {
+            val state = withTimeout(timeoutMs) {
                 bleUseCases.getConnectionState().first {
                     it is ConnectionState.Connected || it is ConnectionState.Error
                 }
             }
             when (state) {
                 is ConnectionState.Connected -> null
-                is ConnectionState.Error -> VoiceExecutionResult.Failure(state.message)
-                else -> VoiceExecutionResult.Failure("Không thể kết nối Bluetooth tới bảng LED ($mac).")
+                is ConnectionState.Error -> {
+                    bleUseCases.disconnectDevice()
+                    state.message
+                }
+                else -> {
+                    bleUseCases.disconnectDevice()
+                    "Không thể kết nối Bluetooth tới bảng LED ($mac)."
+                }
             }
         } catch (_: TimeoutCancellationException) {
-            VoiceExecutionResult.Failure("Không kết nối được với bảng LED ($mac). Kiểm tra nguồn LED và Bluetooth.")
+            bleUseCases.disconnectDevice()
+            "Không kết nối được với bảng LED ($mac). Kiểm tra nguồn LED và Bluetooth."
         }
     }
 
-    private suspend fun resolveTargetMacAddress(): String? {
-        userPreferences.getLastDeviceMac()?.takeIf { it.isNotBlank() }?.let { return it }
+    private fun isFatalBleBlocker(errorMessage: String): Boolean {
+        val lower = errorMessage.lowercase()
+        return lower.contains("bluetooth_connect") ||
+            lower.contains("chưa có quyền bluetooth") ||
+            lower.contains("bật bluetooth")
+    }
+
+    /**
+     * Returns ALL linked/owned MAC addresses in priority order:
+     * 1. Last successfully connected device MAC (if any)
+     * 2. All owned devices from local cache + remote API (refreshed every 60s)
+     */
+    private suspend fun resolveCandidateMacAddresses(
+        userId: String?,
+        forceRemoteRefresh: Boolean
+    ): List<String> {
+        val result = LinkedHashSet<String>()
+
+        userPreferences.getLastDeviceMac()
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.uppercase()
+            ?.let { result.add(it) }
 
         val cached = (deviceRepository.getOwnedDevicesFromCache() as? Resource.Success)?.data
-        cached?.firstOrNull { it.macAddress.isNotBlank() }?.macAddress?.let { return it }
+        cached?.forEach { device ->
+            device.macAddress.trim().takeIf { it.isNotEmpty() }?.uppercase()?.let { result.add(it) }
+        }
 
-        val remote = (deviceRepository.getOwnedDevices() as? Resource.Success)?.data
-        return remote?.firstOrNull { it.macAddress.isNotBlank() }?.macAddress
+        val now = System.currentTimeMillis()
+        val hasFreshRemote = !forceRemoteRefresh &&
+            userId != null &&
+            cachedOwnedMacsUserId == userId &&
+            cachedOwnedMacs != null &&
+            (now - cachedOwnedMacsTimestampMs) < DEVICE_CACHE_TTL_MS
+
+        if (hasFreshRemote) {
+            cachedOwnedMacs?.forEach { result.add(it) }
+        } else {
+            val remote = (deviceRepository.getOwnedDevices() as? Resource.Success)?.data
+            if (remote != null) {
+                val remoteMacs = remote
+                    .mapNotNull { it.macAddress.trim().takeIf { m -> m.isNotEmpty() }?.uppercase() }
+                    .distinct()
+                if (userId != null) {
+                    cachedOwnedMacsUserId = userId
+                    cachedOwnedMacs = remoteMacs
+                    cachedOwnedMacsTimestampMs = System.currentTimeMillis()
+                }
+                remoteMacs.forEach { result.add(it) }
+            }
+        }
+
+        return result.toList()
     }
 
     private suspend fun sendTextProfileToLed(
@@ -709,7 +908,11 @@ class VoiceLedCommandExecutor(
 
     companion object {
         private const val CHARACTER_CACHE_TTL_MS = 60_000L
-        private const val BLE_CONNECT_TIMEOUT_MS = 12_000L
+        private const val DEVICE_CACHE_TTL_MS = 60_000L
+        private const val BLE_SCAN_DISCOVERY_TIMEOUT_MS = 2_800L
+        private const val PREWARM_CONNECT_TIMEOUT_MS = 5_000L
+        private const val BLE_MULTI_TRY_TIMEOUT_MS = 5_000L
+        private const val BLE_CONNECT_TIMEOUT_MS = 10_000L
         private const val DOWNLOAD_TIMEOUT_MS = 20_000L
         private const val MARQUEE_ACK_TIMEOUT_MS = 10_000L
         private const val UPLOAD_ACK_TIMEOUT_MS = 30_000L
