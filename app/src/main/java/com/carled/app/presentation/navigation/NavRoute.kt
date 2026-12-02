@@ -11,6 +11,7 @@ sealed class NavRoute(val route: String) {
     object Effect : NavRoute("effect")
     object Photo : NavRoute("image")
     object Marquee : NavRoute("marquee")
+    object VehicleSlots : NavRoute("vehicle-slots")
     object Commission : NavRoute("commission")
 
     object Studio : NavRoute("studio?draft={draft}") {

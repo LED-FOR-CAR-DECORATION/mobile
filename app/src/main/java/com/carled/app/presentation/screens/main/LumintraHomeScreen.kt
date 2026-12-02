@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -97,6 +98,7 @@ fun MirageHomeScreen(
     marquee: MarqueeViewModel?,
     openScan: () -> Unit, openControl: () -> Unit, openCanvas: (String?) -> Unit,
     openMarquee: () -> Unit, openUpload: () -> Unit, logout: () -> Unit,
+    openVehicleSlots: () -> Unit = {},
     openEffect: () -> Unit = {},
     openEditProfile: () -> Unit = {},
     openClaimDevice: () -> Unit = {},
@@ -231,6 +233,23 @@ fun MirageHomeScreen(
                                         }
                                         Spacer(Modifier.width(12.dp))
                                         Text("Ra lệnh giọng nói: Đổi nhanh Profile chữ / Ảnh LED.", color = Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                        ChevronGlyph()
+                                    }
+                                    Row(
+                                        Modifier.fillMaxWidth().flatSurface(color = Cream)
+                                            .clickable(onClick = openVehicleSlots).padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.DirectionsCar,
+                                                contentDescription = null,
+                                                tint = Ink,
+                                                modifier = Modifier.size(30.dp)
+                                            )
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Text("Ảnh tín hiệu xe (CAN): Rẽ trái, phải, dừng, lùi.", color = Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
                                         ChevronGlyph()
                                     }
                                     Row(

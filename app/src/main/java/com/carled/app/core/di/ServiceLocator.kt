@@ -268,30 +268,37 @@ object ServiceLocator {
     }
 
 
+    val vehicleSlotPreferencesStore: com.carled.app.data.local.VehicleSlotPreferencesStore by lazy {
+        com.carled.app.data.local.VehicleSlotPreferencesStore(requireContext())
+    }
+
     val bleUseCases: BleUseCases by lazy {
         BleUseCases(
-            renameDevice           = RenameDeviceUseCase(bleDeviceRepository),
-            scanDevices            = ScanDevicesUseCase(bleDeviceRepository),
-            stopScan               = StopScanUseCase(bleDeviceRepository),
-            connectDevice          = ConnectDeviceUseCase(bleDeviceRepository),
-            disconnectDevice       = DisconnectDeviceUseCase(bleDeviceRepository),
-            getScannedDevices      = GetScannedDevicesUseCase(bleDeviceRepository),
-            getConnectionState     = GetConnectionStateUseCase(bleDeviceRepository),
-            getLedState            = GetLedStateUseCase(bleDeviceRepository),
-            sendColorCommand       = SendColorCommandUseCase(bleDeviceRepository),
-            sendModeCommand        = SendModeCommandUseCase(bleDeviceRepository),
-            sendPowerCommand       = SendPowerCommandUseCase(bleDeviceRepository),
-            sendBrightnessCommand  = SendBrightnessCommandUseCase(bleDeviceRepository),
-            sendMarquee            = SendMarqueeUseCase(bleDeviceRepository),
-            sendWifiConfig         = SendWifiConfigUseCase(bleDeviceRepository),
-            clearCanvas            = ClearCanvasUseCase(bleDeviceRepository),
-            reloadProjection       = ReloadProjectionUseCase(bleDeviceRepository),
-            uploadProjection       = UploadProjectionUseCase(bleDeviceRepository),
-            getTelemetryStatus     = GetTelemetryStatusUseCase(bleDeviceRepository),
-            getTelemetryEvent      = GetTelemetryEventUseCase(bleDeviceRepository),
-            sendSinglePixel        = SendSinglePixelUseCase(bleDeviceRepository),
-            sendBatchDraw          = SendBatchDrawUseCase(bleDeviceRepository),
-            sendLiveFrame          = SendLiveFrameUseCase(bleDeviceRepository)
+            renameDevice            = RenameDeviceUseCase(bleDeviceRepository),
+            scanDevices             = ScanDevicesUseCase(bleDeviceRepository),
+            stopScan                = StopScanUseCase(bleDeviceRepository),
+            connectDevice           = ConnectDeviceUseCase(bleDeviceRepository),
+            disconnectDevice        = DisconnectDeviceUseCase(bleDeviceRepository),
+            getScannedDevices       = GetScannedDevicesUseCase(bleDeviceRepository),
+            getConnectionState      = GetConnectionStateUseCase(bleDeviceRepository),
+            getLedState             = GetLedStateUseCase(bleDeviceRepository),
+            sendColorCommand        = SendColorCommandUseCase(bleDeviceRepository),
+            sendModeCommand         = SendModeCommandUseCase(bleDeviceRepository),
+            sendPowerCommand        = SendPowerCommandUseCase(bleDeviceRepository),
+            sendBrightnessCommand   = SendBrightnessCommandUseCase(bleDeviceRepository),
+            sendMarquee             = SendMarqueeUseCase(bleDeviceRepository),
+            sendWifiConfig          = SendWifiConfigUseCase(bleDeviceRepository),
+            clearCanvas             = ClearCanvasUseCase(bleDeviceRepository),
+            reloadProjection        = ReloadProjectionUseCase(bleDeviceRepository),
+            uploadProjection        = UploadProjectionUseCase(bleDeviceRepository),
+            getTelemetryStatus      = GetTelemetryStatusUseCase(bleDeviceRepository),
+            getTelemetryEvent       = GetTelemetryEventUseCase(bleDeviceRepository),
+            sendSinglePixel         = SendSinglePixelUseCase(bleDeviceRepository),
+            sendBatchDraw           = SendBatchDrawUseCase(bleDeviceRepository),
+            sendLiveFrame           = SendLiveFrameUseCase(bleDeviceRepository),
+            uploadVehicleSlot       = UploadVehicleSlotUseCase(bleDeviceRepository),
+            fetchVehicleSlotCatalog = FetchVehicleSlotCatalogUseCase(bleDeviceRepository),
+            clearVehicleSlot        = ClearVehicleSlotUseCase(bleDeviceRepository)
         )
     }
 

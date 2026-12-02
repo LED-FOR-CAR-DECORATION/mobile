@@ -411,6 +411,26 @@ class CarLedBleManager(private val context: Context) {
                         mode = obj.optInt("mode", 6)
                     )
                     "canvas_cleared"     -> TelemetryEvent.CanvasCleared
+                    "slot_catalog"       -> TelemetryEvent.SlotCatalog(
+                        requestId = obj.optString("request_id"),
+                        customSlots = parseCustomSlotMap(obj.optJSONObject("custom_slots")),
+                        maxSlotFrames = obj.optInt("max_slot_frames", 4),
+                        error = obj.optString("error")
+                    )
+                    "slot_clear"         -> TelemetryEvent.SlotCleared(
+                        requestId = obj.optString("request_id"),
+                        slot = obj.optString("slot"),
+                        customSlots = parseCustomSlotMap(obj.optJSONObject("custom_slots")),
+                        error = obj.optString("error")
+                    )
+                    "slot_upload_complete" -> TelemetryEvent.SlotUploadComplete(
+                        slot = obj.optString("slot"),
+                        frameCount = obj.optInt("frame_count", 1)
+                    )
+                    "slot_upload_error"  -> TelemetryEvent.SlotUploadError(
+                        slot = obj.optString("slot"),
+                        error = obj.optString("error", "unknown")
+                    )
                     else                 -> TelemetryEvent.Unknown(json)
                 }
                 scope.launch { _telemetryEvent.emit(event) }
@@ -439,6 +459,17 @@ class CarLedBleManager(private val context: Context) {
         }.onFailure {
             Log.w(TAG, "Telemetry parse error: ${it.message} — raw: $json")
         }
+    }
+
+    private fun parseCustomSlotMap(obj: JSONObject?): Map<String, Boolean> {
+        if (obj == null) return emptyMap()
+        val map = LinkedHashMap<String, Boolean>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            map[k] = obj.optBoolean(k, false)
+        }
+        return map
     }
 
     fun sendCommand(frame: ByteArray, throttled: Boolean = false) {
