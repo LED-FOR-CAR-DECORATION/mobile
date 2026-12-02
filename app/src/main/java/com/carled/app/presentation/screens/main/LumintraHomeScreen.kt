@@ -196,7 +196,7 @@ fun MirageHomeScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            DeviceSection(title = "Shortcut các chức năng:") {
+                            DeviceSection(title = "Phím tắt các chức năng:") {
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -230,7 +230,7 @@ fun MirageHomeScreen(
                                             Image(painterResource(R.drawable.ic_mic_led), contentDescription = null, modifier = Modifier.size(30.dp))
                                         }
                                         Spacer(Modifier.width(12.dp))
-                                        Text("Ra lệnh giọng nói: Đổi nhanh Profile chữ / Ảnh LED.", color = Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                        Text("Ra lệnh giọng nói: Đổi nhanh mẫu chữ / Ảnh LED.", color = Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
                                         ChevronGlyph()
                                     }
                                     Row(
@@ -282,10 +282,10 @@ fun MirageHomeScreen(
                                 }
                             }
 
-                            DeviceSection(title = "Profile chữ cá nhân  ${allowedProfiles.size}/${profilesState.plan.limit}") {
+                            DeviceSection(title = "") {
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                           verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -293,14 +293,14 @@ fun MirageHomeScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = "Profile chữ cá nhân (${allowedProfiles.size}/${profilesState.plan.limit})",
+                                            text = "Mẫu chữ cá nhân (${allowedProfiles.size}/${profilesState.plan.limit})",
                                             color = Ink,
-                                            fontSize = 14.sp,
+                                            fontSize = 23.sp,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
                                             softWrap = false,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.weight(1f),
                                         )
                                         Spacer(Modifier.width(8.dp))
                                         Box(
@@ -327,7 +327,7 @@ fun MirageHomeScreen(
                                     }
 
                                     when {
-                                        marquee == null -> EmptyRow("Đăng nhập để xem profile đã lưu.")
+                                        marquee == null -> EmptyRow("Đăng nhập để xem mẫu chữ đã lưu.")
                                         allowedProfiles.isEmpty() -> EmptyRow("Chưa có bản lưu nào. Nhấn + để tạo profile mới.")
                                         else -> {
                                             pagedProfiles.forEach { profile ->
