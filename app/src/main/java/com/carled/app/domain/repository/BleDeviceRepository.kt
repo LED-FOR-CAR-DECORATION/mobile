@@ -70,4 +70,26 @@ interface BleDeviceRepository {
 
     /** Gửi batch điểm vẽ gộp (tối đa 12 điểm/gói, chờ xác nhận ESP32, tần suất 25 FPS) */
     suspend fun sendBatchDraw(points: List<TouchPoint>)
+
+    /** LED đã báo hỗ trợ khung LIVE (0x1B) và MTU đủ lớn để gửi. */
+    fun supportsLiveFrame(): Boolean
+
+    /** Gửi nguyên một khung 64×32 RGB565 (little-endian) cho LIVE, chờ LED xác nhận. */
+    suspend fun sendLiveFrame(rgb565: ByteArray)
+
+    /** Upload ảnh tĩnh / GIF tối đa 4 frame vào một CAN vehicle slot (1=left, 2=right, 3=hazard, 4=reverse). */
+    suspend fun uploadVehicleSlotAnimation(
+        slotId: Int,
+        rgb565Data: ByteArray,
+        frameCount: Int,
+        frameDelayMs: Int,
+        width: Int = 64,
+        height: Int = 32
+    )
+
+    /** Đọc danh sách trạng thái ảnh tùy chỉnh đang lưu trên ESP32 cho 4 slot CAN. */
+    suspend fun fetchVehicleSlotCatalog(): Map<String, Boolean>
+
+    /** Xóa ảnh tùy chỉnh của 1 slot ("left"/"right"/"hazard"/"reverse") hoặc "all" về mũi tên mặc định. */
+    suspend fun clearVehicleSlot(slotWireName: String): Map<String, Boolean>
 }

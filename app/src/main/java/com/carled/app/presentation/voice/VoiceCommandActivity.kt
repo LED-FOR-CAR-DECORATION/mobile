@@ -221,6 +221,10 @@ class VoiceCommandActivity : ComponentActivity() {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
+    private fun hasBleScanPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+
     private fun missingPermissions(): List<String> {
         val needed = mutableListOf<String>()
         if (!hasAudioPermission()) {
@@ -228,6 +232,9 @@ class VoiceCommandActivity : ComponentActivity() {
         }
         if (!hasBlePermission()) {
             needed += Manifest.permission.BLUETOOTH_CONNECT
+        }
+        if (!hasBleScanPermission()) {
+            needed += Manifest.permission.BLUETOOTH_SCAN
         }
         return needed
     }
@@ -573,7 +580,9 @@ class VoiceCommandActivity : ComponentActivity() {
                 val result = ServiceLocator.voiceLedCommandExecutor.execute(candidates) { progress ->
                     val label = when (progress) {
                         is VoiceExecutionProgress.Parsing -> "Đang phân tích..."
-                        is VoiceExecutionProgress.ConnectingLed -> "Đang kết nối bảng LED..."
+                        is VoiceExecutionProgress.ConnectingLed ->
+                            if (progress.macHint.isNullOrBlank()) "Đang tìm & kết nối bảng LED gần nhất..."
+                            else "Đang kết nối bảng LED (${progress.macHint.takeLast(5)})..."
                         is VoiceExecutionProgress.LoadingTarget -> progress.label
                         is VoiceExecutionProgress.SendingToLed -> progress.label
                     }

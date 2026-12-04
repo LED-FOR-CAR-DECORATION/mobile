@@ -31,6 +31,15 @@ object BleProtocolHelper {
     const val CMD_DRAW_BATCH: Byte = 0x14
     const val CMD_CANVAS_CLEAR: Byte = 0x15
 
+    // Full-frame LIVE sync (firmware advertises it with "live_frame":1 in telemetry)
+    const val CMD_LIVE_FRAME: Byte = 0x1B
+    const val LIVE_FRAME_BYTES = 64 * 32 * 2
+    const val LIVE_FRAME_MAX_CHUNK = 240
+    private const val LIVE_FRAME_OVERHEAD = 9 // 7 header + checksum + tail
+    private const val ATT_WRITE_OVERHEAD = 3
+    /** Smallest chunk worth using; below this (MTU < 40) LIVE stays on 0x1A batches. */
+    const val LIVE_FRAME_MIN_CHUNK = 28
+
     /**
      * Khung chuẩn 7 bytes: [0xAA, cmd, p1, p2, p3, checksum, 0x55]
      * checksum = cmd XOR p1 XOR p2 XOR p3
@@ -98,6 +107,45 @@ object BleProtocolHelper {
         return payload
     }
 
+    /** Largest even chunk that fits one write at this ATT MTU, capped at 240 bytes. */
+    fun liveFrameChunkSize(mtu: Int): Int =
+        (minOf(LIVE_FRAME_MAX_CHUNK, mtu - ATT_WRITE_OVERHEAD - LIVE_FRAME_OVERHEAD)).coerceAtLeast(0) and 1.inv()
+
+    /**
+     * Live Frame Chunks — one 64×32 RGB565 frame split into 0x1B writes:
+     * [0xAA, 0x1B, seqHi, seqLo, offHi, offLo, len, data[len], xor, 0x55]
+     * xor = XOR of every byte from the opcode through the last data byte.
+     */
+    fun buildLiveFrameChunks(rgb565: ByteArray, sequence: Int, chunkSize: Int): List<ByteArray> {
+        require(rgb565.size == LIVE_FRAME_BYTES) { "Live frame must be 64×32 RGB565" }
+        require(sequence in 0..65535)
+        require(chunkSize in 2..LIVE_FRAME_MAX_CHUNK && chunkSize % 2 == 0)
+        return (0 until LIVE_FRAME_BYTES step chunkSize).map { offset ->
+            val length = minOf(chunkSize, LIVE_FRAME_BYTES - offset)
+            val frame = ByteArray(LIVE_FRAME_OVERHEAD + length)
+            frame[0] = HEADER; frame[1] = CMD_LIVE_FRAME
+            frame[2] = (sequence ushr 8).toByte(); frame[3] = sequence.toByte()
+            frame[4] = (offset ushr 8).toByte(); frame[5] = offset.toByte()
+            frame[6] = length.toByte()
+            rgb565.copyInto(frame, 7, offset, offset + length)
+            var checksum = 0
+            for (i in 1 until 7 + length) checksum = checksum xor (frame[i].toInt() and 255)
+            frame[7 + length] = checksum.toByte(); frame[8 + length] = TAIL
+            frame
+        }
+    }
+
+    /** 0xRRGGBB pixels → RGB565 little-endian, the same encoding as PixelDocument.rgb565(). */
+    fun encodeRgb565Le(rgb: IntArray): ByteArray {
+        val out = ByteArray(rgb.size * 2)
+        rgb.forEachIndexed { i, pixel ->
+            val value = (((pixel ushr 19) and 31) shl 11) or (((pixel ushr 10) and 63) shl 5) or ((pixel ushr 3) and 31)
+            out[i * 2] = value.toByte()
+            out[i * 2 + 1] = (value ushr 8).toByte()
+        }
+        return out
+    }
+
     fun buildConfirmedBatchFrame(points: List<TouchPoint>, sequence: Int): ByteArray {
         require(sequence in 0..65535)
         require(points.all { it.x in 0..63 && it.y in 0..31 && listOf(it.r, it.g, it.b).all { c -> c in 0..255 } })
@@ -152,16 +200,28 @@ object BleProtocolHelper {
     }
 
     /**
-     * Projection Finish — [0xAA, 0x12, activateNow, 0x00, 0x00, checksum, 0x55]
+     * Projection Finish — [0xAA, 0x12, activateNow, targetSlot, 0x00, checksum, 0x55]
+     * targetSlot: 0 = normal active pattern, 1=left, 2=right, 3=hazard, 4=reverse.
      */
-    fun buildProjectionFinishFrame(activateNow: Boolean = true): ByteArray {
-        return buildFrame(CMD_PROJ_FINISH, if (activateNow) 1 else 0)
+    fun buildProjectionFinishFrame(activateNow: Boolean = true, targetSlot: Int = 0): ByteArray {
+        return buildFrame(CMD_PROJ_FINISH, if (activateNow) 1 else 0, targetSlot.coerceIn(0, 4))
     }
 
     // ──────────────── JSON Command Builders ────────────────
     // All use JSONObject so special characters in user-supplied strings
     // (quotes, backslashes, control chars) are properly escaped rather
     // than breaking the JSON frame or producing unexpected firmware behaviour.
+
+    fun buildSlotCatalogJson(requestId: String): String = JSONObject().apply {
+        put("command", "slot_catalog")
+        put("request_id", requestId)
+    }.toString()
+
+    fun buildSlotClearJson(slotWireName: String, requestId: String): String = JSONObject().apply {
+        put("command", "slot_clear")
+        put("slot", slotWireName)
+        put("request_id", requestId)
+    }.toString()
 
     fun buildMarqueeJson(
         text: String,

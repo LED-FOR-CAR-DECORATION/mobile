@@ -148,10 +148,37 @@ class SendBatchDrawUseCase(private val repository: BleDeviceRepository) {
     }
 }
 
+/** Full-frame LIVE sync; only use it while [isSupported] says the connected LED can take it. */
+class SendLiveFrameUseCase(private val repository: BleDeviceRepository) {
+    fun isSupported(): Boolean = repository.supportsLiveFrame()
+    suspend operator fun invoke(rgb565: ByteArray) {
+        repository.sendLiveFrame(rgb565)
+    }
+}
+
 // ──────── Aggregate ────────
 
 class RenameDeviceUseCase(private val repository: BleDeviceRepository) {
     suspend operator fun invoke(name: String) = repository.renameDevice(name)
+}
+
+class UploadVehicleSlotUseCase(private val repository: BleDeviceRepository) {
+    suspend operator fun invoke(
+        slotId: Int,
+        rgb565Data: ByteArray,
+        frameCount: Int,
+        frameDelayMs: Int,
+        width: Int = 64,
+        height: Int = 32
+    ) = repository.uploadVehicleSlotAnimation(slotId, rgb565Data, frameCount, frameDelayMs, width, height)
+}
+
+class FetchVehicleSlotCatalogUseCase(private val repository: BleDeviceRepository) {
+    suspend operator fun invoke(): Map<String, Boolean> = repository.fetchVehicleSlotCatalog()
+}
+
+class ClearVehicleSlotUseCase(private val repository: BleDeviceRepository) {
+    suspend operator fun invoke(slotWireName: String): Map<String, Boolean> = repository.clearVehicleSlot(slotWireName)
 }
 
 data class BleUseCases(
@@ -175,5 +202,9 @@ data class BleUseCases(
     val getTelemetryStatus: GetTelemetryStatusUseCase,
     val getTelemetryEvent: GetTelemetryEventUseCase,
     val sendSinglePixel: SendSinglePixelUseCase,
-    val sendBatchDraw: SendBatchDrawUseCase
+    val sendBatchDraw: SendBatchDrawUseCase,
+    val sendLiveFrame: SendLiveFrameUseCase,
+    val uploadVehicleSlot: UploadVehicleSlotUseCase,
+    val fetchVehicleSlotCatalog: FetchVehicleSlotCatalogUseCase,
+    val clearVehicleSlot: ClearVehicleSlotUseCase
 )

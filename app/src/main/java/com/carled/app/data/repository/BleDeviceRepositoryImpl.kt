@@ -4,6 +4,7 @@ import android.util.Log
 import com.carled.app.data.ble.BleProtocolHelper
 import com.carled.app.data.ble.CarLedBleManager
 import com.carled.app.data.ble.ConfirmedCanvasSender
+import com.carled.app.data.ble.LiveFrameSender
 import com.carled.app.data.ble.TouchPoint
 import com.carled.app.domain.model.ble.BleDeviceModel
 import com.carled.app.domain.model.ble.ConnectionState
@@ -14,15 +15,22 @@ import com.carled.app.domain.model.RgbColor
 import com.carled.app.domain.model.TelemetryEvent
 import com.carled.app.domain.repository.BleDeviceRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withTimeout
+import java.util.UUID
 
 class BleDeviceRepositoryImpl(
     private val bleManager: CarLedBleManager,
@@ -199,12 +207,111 @@ class BleDeviceRepositoryImpl(
         bleManager.sendCommand(BleProtocolHelper.buildDrawPixelFrame(x, y, r, g, b), throttled = false)
     }
 
+    // One lock for both LIVE senders so a batch and a frame never interleave on the wire.
+    private val liveWireLock = Mutex()
+
     private val liveSender = ConfirmedCanvasSender(
         events = telemetryEvent,
-        write = { frame -> bleManager.sendCommand(frame, throttled = false) }
+        write = { frame -> bleManager.sendCommand(frame, throttled = false) },
+        mutex = liveWireLock
+    )
+
+    private val liveFrameSender = LiveFrameSender(
+        events = telemetryEvent,
+        write = { frame -> bleManager.sendCommand(frame, throttled = false) },
+        chunkSize = { BleProtocolHelper.liveFrameChunkSize(bleManager.negotiatedMtu) },
+        mutex = liveWireLock
     )
 
     override suspend fun sendBatchDraw(points: List<TouchPoint>) {
         liveSender.send(points)
+    }
+
+    override fun supportsLiveFrame(): Boolean =
+        telemetryStatus.value.liveFrame &&
+            BleProtocolHelper.liveFrameChunkSize(bleManager.negotiatedMtu) >= BleProtocolHelper.LIVE_FRAME_MIN_CHUNK
+
+    override suspend fun sendLiveFrame(rgb565: ByteArray) {
+        liveFrameSender.send(rgb565)
+    }
+
+    override suspend fun uploadVehicleSlotAnimation(
+        slotId: Int,
+        rgb565Data: ByteArray,
+        frameCount: Int,
+        frameDelayMs: Int,
+        width: Int,
+        height: Int
+    ) {
+        require(slotId in 1..4) { "Invalid CAN slot id: $slotId" }
+        require(width == 64 && height == 32) { "CAN slot requires 64×32 panel size" }
+        require(frameCount in 1..4) { "CAN slot supports at most 4 frames" }
+        require(frameDelayMs in 1..65535)
+        require(rgb565Data.size == width * height * 2 * frameCount) { "Invalid CAN slot frame length" }
+
+        bleManager.sendCommand(
+            BleProtocolHelper.buildProjectionStartFrame(
+                frameCount = frameCount, width = width, height = height, frameDelayMs = frameDelayMs
+            ),
+            throttled = false
+        )
+        delay(200)
+
+        val chunkSize = 128
+        var chunkIndex = 0
+        var offset = 0
+        while (offset < rgb565Data.size) {
+            val end = minOf(offset + chunkSize, rgb565Data.size)
+            val chunk = rgb565Data.copyOfRange(offset, end)
+            bleManager.sendCommand(BleProtocolHelper.buildProjectionChunkFrame(chunkIndex, chunk), throttled = false)
+            delay(25)
+            offset = end
+            chunkIndex++
+        }
+
+        delay(100)
+        // activateNow = false so we don't disturb whatever normal pattern is currently showing on LED.
+        bleManager.sendCommand(
+            BleProtocolHelper.buildProjectionFinishFrame(activateNow = false, targetSlot = slotId),
+            throttled = false
+        )
+    }
+
+    override suspend fun fetchVehicleSlotCatalog(): Map<String, Boolean> = coroutineScope {
+        val requestId = UUID.randomUUID().toString()
+        val reply = async(start = CoroutineStart.UNDISPATCHED) {
+            withTimeout(5_000L) {
+                telemetryEvent.first {
+                    it is TelemetryEvent.SlotCatalog && (it.requestId == requestId || it.requestId.isBlank())
+                } as TelemetryEvent.SlotCatalog
+            }
+        }
+        try {
+            bleManager.sendJson(BleProtocolHelper.buildSlotCatalogJson(requestId))
+            val res = reply.await()
+            check(res.error.isBlank()) { res.error }
+            res.customSlots
+        } finally {
+            reply.cancel()
+        }
+    }
+
+    override suspend fun clearVehicleSlot(slotWireName: String): Map<String, Boolean> = coroutineScope {
+        val requestId = UUID.randomUUID().toString()
+        val reply = async(start = CoroutineStart.UNDISPATCHED) {
+            withTimeout(5_000L) {
+                telemetryEvent.first {
+                    it is TelemetryEvent.SlotCleared && (it.requestId == requestId || it.requestId.isBlank())
+                } as TelemetryEvent.SlotCleared
+            }
+        }
+        try {
+            bleManager.sendJson(BleProtocolHelper.buildSlotClearJson(slotWireName, requestId))
+            val res = reply.await()
+            check(res.error.isBlank()) { res.error }
+            res.customSlots
+        } finally {
+            reply.cancel()
+        }
     }
 }

@@ -10,6 +10,7 @@ import com.carled.app.domain.model.TelemetryEvent
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import java.io.IOException
 import java.time.Instant
@@ -61,16 +62,25 @@ class FirmwareUpdateViewModel(
             _state.update { it.copy(info = currentInfo, message = "Thiết bị đã kết nối Wi-Fi.") }
             return@runAction
         }
-        ble.configureWifi(mac, ssid, password)
-        _state.update { it.copy(info = currentInfo, message = "Đang chờ thiết bị kết nối Wi-Fi…") }
-        withTimeout(60_000) {
-            do {
-                delay(3_000)
-                val info = ble.readInfo(mac)
-                _state.update { it.copy(info = info) }
-            } while (!info.wifi)
+        // Subscribe before sending so a fast wifi_connected / wifi_failed isn't missed.
+        val outcome = viewModelScope.async(start = CoroutineStart.UNDISPATCHED) {
+            withTimeoutOrNull(30_000) {
+                ble.events.first { it is TelemetryEvent.WifiConnected || it is TelemetryEvent.WifiFailed }
+            }
         }
-        _state.update { it.copy(message = "Thiết bị đã kết nối Wi-Fi.") }
+        try {
+            ble.configureWifi(mac, ssid, password)
+            _state.update { it.copy(info = currentInfo, message = "Đang chờ thiết bị kết nối Wi-Fi…") }
+            val result = outcome.await()
+            if (result !is TelemetryEvent.WifiConnected) {
+                _state.update { it.copy(message = null) }
+                error(wifiFailureMessage(ssid, (result as? TelemetryEvent.WifiFailed)?.reason))
+            }
+        } finally {
+            outcome.cancel()
+        }
+        val info = try { ble.readInfo(mac) } catch (_: TimeoutCancellationException) { null }
+        _state.update { it.copy(info = info?.takeIf { i -> i.wifi } ?: currentInfo.copy(wifi = true), message = "Thiết bị đã kết nối Wi-Fi.") }
     }
 
     fun update() = runAction {
@@ -183,6 +193,14 @@ class FirmwareUpdateViewModel(
         } finally {
             statuses.cancel()
         }
+    }
+
+    // ESP-IDF wifi_err_reason_t codes reported by the device's wifi_failed event.
+    private fun wifiFailureMessage(ssid: String, reason: Int?): String = when (reason) {
+        201, 210, 211, 212 -> "Thiết bị không thấy mạng \"$ssid\". Kiểm tra tên Wi-Fi, và mạng phải phát băng tần 2.4 GHz (ESP32 không hỗ trợ 5 GHz)."
+        2, 15, 202, 204 -> "Sai mật khẩu Wi-Fi \"$ssid\"."
+        null -> "Thiết bị chưa vào được Wi-Fi \"$ssid\" sau 30 giây. Kiểm tra mật khẩu và dùng mạng 2.4 GHz."
+        else -> "Thiết bị không kết nối được Wi-Fi \"$ssid\" (mã lỗi $reason)."
     }
 
     private fun runAction(block: suspend () -> Unit) {
