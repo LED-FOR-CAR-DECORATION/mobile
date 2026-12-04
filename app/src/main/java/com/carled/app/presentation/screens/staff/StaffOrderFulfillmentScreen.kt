@@ -224,6 +224,8 @@ fun StaffOrderFulfillmentScreen(
             StaffQrScannerOverlay(
                 item = activeScanItem,
                 isSubmitting = state.isSubmitting,
+                scannerEnabled = !state.isScannerPaused,
+                scanSuccess = state.scanSuccess,
                 statusMessage = state.scanStatusMessage,
                 statusIsError = state.scanStatusIsError,
                 onBarcodeDetected = vm::onQrScanned,
@@ -853,6 +855,8 @@ private fun FulfillmentItemCard(
 private fun StaffQrScannerOverlay(
     item: FulfillmentItemOptions,
     isSubmitting: Boolean,
+    scannerEnabled: Boolean,
+    scanSuccess: StaffScanSuccess?,
     statusMessage: String?,
     statusIsError: Boolean,
     onBarcodeDetected: (String) -> Unit,
@@ -891,10 +895,10 @@ private fun StaffQrScannerOverlay(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "QUÉT QR THIẾT BỊ LED",
+                    text = if (scanSuccess != null) "QUÉT THÀNH CÔNG" else "QUÉT QR THIẾT BỊ LED",
                     fontWeight = FontWeight.Black,
                     fontSize = 16.sp,
-                    color = Ink
+                    color = if (scanSuccess != null) Color(0xFF1B7A43) else Ink
                 )
                 Text(
                     text = "${item.productName} · Đã gắn ${item.linkedCount}/${item.requiredCount}",
@@ -902,7 +906,7 @@ private fun StaffQrScannerOverlay(
                     color = MirageMuted
                 )
             }
-            IconButton(onClick = onClose) {
+            IconButton(onClick = onClose, enabled = !isSubmitting) {
                 Icon(Icons.Default.Close, contentDescription = "Đóng camera", tint = Ink)
             }
         }
@@ -912,13 +916,64 @@ private fun StaffQrScannerOverlay(
                 .fillMaxWidth()
                 .weight(1f)
                 .clip(RoundedCornerShape(16.dp))
-                .background(Color.Black)
-                .dashedScannerBorder(color = MirageSage),
+                .background(if (scanSuccess != null) Color(0xFFDFF5E5) else Color.Black)
+                .dashedScannerBorder(color = if (scanSuccess != null) Color(0xFF1B7A43) else MirageSage),
             contentAlignment = Alignment.Center
         ) {
-            if (hasCameraPermission) {
+            if (scanSuccess != null) {
+                // Camera is paused & hidden behind the green confirmation view so staff sees
+                // clear feedback and the same QR code can never be re-scanned accidentally.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = Color(0xFF1B7A43),
+                        modifier = Modifier.size(64.dp)
+                    )
+                    Text(
+                        text = "Quét & gắn LED thành công!",
+                        fontWeight = FontWeight.Black,
+                        fontSize = 18.sp,
+                        color = Ink,
+                        textAlign = TextAlign.Center
+                    )
+                    Box(
+                        modifier = Modifier
+                            .background(Color.White, RoundedCornerShape(8.dp))
+                            .border(1.5.dp, MirageInk, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = scanSuccess.serialNumber,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 15.sp,
+                            color = Ink
+                        )
+                    }
+                    Text(
+                        text = when {
+                            scanSuccess.orderFullyFulfilled ->
+                                "Đã gắn đủ ${scanSuccess.orderFulfilledCount}/${scanSuccess.orderRequiredCount} thiết bị LED cho đơn hàng. Bạn có thể quay lại để gửi hàng qua AhaMove!"
+                            scanSuccess.itemDone ->
+                                "Đã gắn đủ ${scanSuccess.itemFulfilledCount}/${scanSuccess.itemRequiredCount} thiết bị LED cho mục này."
+                            else ->
+                                "Tiến độ mục này: ${scanSuccess.itemFulfilledCount}/${scanSuccess.itemRequiredCount} thiết bị. Bấm \"Quét thiết bị tiếp theo\" khi đã đưa sang sản phẩm LED kế tiếp."
+                        },
+                        fontSize = 13.sp,
+                        color = Ink,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            } else if (hasCameraPermission) {
                 StaffCameraPreview(
-                    enabled = !isSubmitting,
+                    enabled = scannerEnabled,
                     onBarcodeDetected = onBarcodeDetected
                 )
                 Box(
@@ -957,51 +1012,80 @@ private fun StaffQrScannerOverlay(
             }
         }
 
-        if (statusMessage != null) {
-            val bg = if (statusIsError) Color(0xFFFFF1F1) else Color(0xFFDFF5E5)
-            val fg = if (statusIsError) ErrorRed else Ink
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(bg, RoundedCornerShape(10.dp))
-                    .border(1.5.dp, if (statusIsError) ErrorRed else MirageInk, RoundedCornerShape(10.dp))
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(statusMessage, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                if (statusIsError) {
-                    TextButton(onClick = onRetryScan, contentPadding = PaddingValues(0.dp)) {
-                        Text("Quét lại ngay", color = Ink, fontWeight = FontWeight.Bold)
+        if (scanSuccess == null) {
+            if (statusMessage != null) {
+                val bg = if (statusIsError) Color(0xFFFFF1F1) else Color(0xFFDFF5E5)
+                val fg = if (statusIsError) ErrorRed else Ink
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(bg, RoundedCornerShape(10.dp))
+                        .border(1.5.dp, if (statusIsError) ErrorRed else MirageInk, RoundedCornerShape(10.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(statusMessage, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    if (statusIsError) {
+                        TextButton(onClick = onRetryScan, contentPadding = PaddingValues(0.dp)) {
+                            Text("Quét lại ngay", color = Ink, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
+            } else {
+                Text(
+                    text = "Đưa tem mã QR in trên hộp hoặc tấm LED vào khung để tự động gắn vào đơn hàng.",
+                    fontSize = 12.sp,
+                    color = MirageMuted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
-        } else {
-            Text(
-                text = "Đưa tem mã QR in trên hộp hoặc tấm LED vào khung để tự động gắn vào đơn hàng.",
-                fontSize = 12.sp,
-                color = MirageMuted,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            MirageButton(
-                text = "Nhập serial tay",
-                onClick = onManualInput,
-                secondary = true,
-                enabled = !isSubmitting,
-                modifier = Modifier.weight(1f)
-            )
-            MirageButton(
-                text = "Xong / Đóng",
-                onClick = onClose,
-                enabled = !isSubmitting,
-                modifier = Modifier.weight(1f)
-            )
+        if (scanSuccess != null) {
+            if (!scanSuccess.itemDone) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MirageButton(
+                        text = "Quay lại đơn",
+                        onClick = onClose,
+                        secondary = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MirageButton(
+                        text = "Quét thiết bị tiếp theo",
+                        onClick = onRetryScan,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            } else {
+                MirageButton(
+                    text = "Hoàn tất · Quay lại đơn hàng",
+                    onClick = onClose,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MirageButton(
+                    text = "Nhập serial tay",
+                    onClick = onManualInput,
+                    secondary = true,
+                    enabled = !isSubmitting,
+                    modifier = Modifier.weight(1f)
+                )
+                MirageButton(
+                    text = "Xong / Đóng",
+                    onClick = onClose,
+                    enabled = !isSubmitting,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     }
 }
@@ -1017,9 +1101,13 @@ private fun StaffCameraPreview(
     val currentOnDetected by rememberUpdatedState(onBarcodeDetected)
     val scanner = remember { BarcodeScanning.getClient() }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+    var boundCameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var disposed by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         onDispose {
+            disposed = true
+            runCatching { boundCameraProvider?.unbindAll() }
             analysisExecutor.shutdown()
             scanner.close()
         }
@@ -1031,7 +1119,9 @@ private fun StaffCameraPreview(
             val previewView = PreviewView(ctx)
             val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
             cameraProviderFuture.addListener({
+                if (disposed) return@addListener
                 val cameraProvider = cameraProviderFuture.get()
+                boundCameraProvider = cameraProvider
                 val preview = Preview.Builder().build().also {
                     it.setSurfaceProvider(previewView.surfaceProvider)
                 }
@@ -1049,6 +1139,7 @@ private fun StaffCameraPreview(
                     val input = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
                     scanner.process(input)
                         .addOnSuccessListener { barcodes ->
+                            if (!currentEnabled) return@addOnSuccessListener
                             barcodes.firstNotNullOfOrNull { it.rawValue }?.let { raw ->
                                 currentOnDetected(raw)
                             }

@@ -10,6 +10,7 @@ sealed class NavRoute(val route: String) {
     object Control : NavRoute("control")
     object Effect : NavRoute("effect")
     object Photo : NavRoute("image")
+    object VehicleSlots : NavRoute("vehicle-slots")
     object Commission : NavRoute("commission")
 
     object Marquee : NavRoute("marquee?profileId={profileId}&openModal={openModal}") {

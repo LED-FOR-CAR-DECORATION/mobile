@@ -21,6 +21,16 @@ import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+data class StaffScanSuccess(
+    val serialNumber: String,
+    val itemFulfilledCount: Long,
+    val itemRequiredCount: Long,
+    val orderFulfilledCount: Long,
+    val orderRequiredCount: Long,
+    val itemDone: Boolean,
+    val orderFullyFulfilled: Boolean
+)
+
 data class StaffOrderFulfillmentUiState(
     val orderId: Long,
     val options: OrderFulfillmentOptions? = null,
@@ -34,6 +44,7 @@ data class StaffOrderFulfillmentUiState(
     val bannerIsError: Boolean = false,
     val scanStatusMessage: String? = null,
     val scanStatusIsError: Boolean = false,
+    val scanSuccess: StaffScanSuccess? = null,
     val isDispatchDialogOpen: Boolean = false,
     val isDispatching: Boolean = false,
     val dispatchServiceId: String = AHAMOVE_SERVICES.first().id,
@@ -44,6 +55,13 @@ data class StaffOrderFulfillmentUiState(
 ) {
     val activeScanItem: FulfillmentItemOptions?
         get() = activeScanOrderItemId?.let { id -> options?.items?.firstOrNull { it.orderItemId == id } }
+
+    /**
+     * Keeps camera QR detection paused while submitting, displaying a successful link result,
+     * or displaying an error so the camera never re-scans the same sticker automatically.
+     */
+    val isScannerPaused: Boolean
+        get() = isSubmitting || scanSuccess != null || scanStatusIsError
 
     val canShowDispatchAction: Boolean
         get() = options != null &&
@@ -67,8 +85,8 @@ class StaffOrderFulfillmentViewModel(
     private val _uiState = MutableStateFlow(StaffOrderFulfillmentUiState(orderId = orderId))
     val uiState: StateFlow<StaffOrderFulfillmentUiState> = _uiState.asStateFlow()
 
-    private var lastProcessedRaw: String? = null
-    private var lastProcessedAtMs: Long = 0L
+    private var scanLocked: Boolean = false
+    private val linkedSerialsInSession = mutableSetOf<String>()
 
     init {
         refresh()
@@ -109,33 +127,40 @@ class StaffOrderFulfillmentViewModel(
     }
 
     fun openScannerFor(orderItemId: Long) {
-        lastProcessedRaw = null
-        lastProcessedAtMs = 0L
+        scanLocked = false
+        linkedSerialsInSession.clear()
         _uiState.update {
             it.copy(
                 activeScanOrderItemId = orderItemId,
                 scanStatusMessage = null,
-                scanStatusIsError = false
+                scanStatusIsError = false,
+                scanSuccess = null
             )
         }
     }
 
     fun closeScanner() {
-        lastProcessedRaw = null
-        lastProcessedAtMs = 0L
+        scanLocked = false
+        linkedSerialsInSession.clear()
         _uiState.update {
             it.copy(
                 activeScanOrderItemId = null,
                 scanStatusMessage = null,
-                scanStatusIsError = false
+                scanStatusIsError = false,
+                scanSuccess = null
             )
         }
     }
 
     fun resumeScanning() {
-        lastProcessedRaw = null
-        lastProcessedAtMs = 0L
-        _uiState.update { it.copy(scanStatusMessage = null, scanStatusIsError = false) }
+        scanLocked = false
+        _uiState.update {
+            it.copy(
+                scanStatusMessage = null,
+                scanStatusIsError = false,
+                scanSuccess = null
+            )
+        }
     }
 
     fun dismissBanner() {
@@ -242,20 +267,27 @@ class StaffOrderFulfillmentViewModel(
     fun onQrScanned(raw: String) {
         val state = _uiState.value
         val orderItemId = state.activeScanOrderItemId ?: return
-        if (state.isSubmitting) return
+        if (scanLocked || state.isScannerPaused) return
 
-        val now = System.currentTimeMillis()
-        if (raw == lastProcessedRaw && now - lastProcessedAtMs < SCAN_COOLDOWN_MS) {
-            return
-        }
-        lastProcessedRaw = raw
-        lastProcessedAtMs = now
+        // Synchronously lock scanning before launching coroutine so consecutive frames cannot double-fire.
+        scanLocked = true
 
         val serialNumber = extractSerialNumberFromQr(raw)
         if (serialNumber == null) {
             _uiState.update {
                 it.copy(
                     scanStatusMessage = "Mã QR không phải tem thiết bị LED hợp lệ. Vui lòng quét mã QR in trên sản phẩm.",
+                    scanStatusIsError = true
+                )
+            }
+            return
+        }
+
+        val normalizedSerial = serialNumber.uppercase()
+        if (normalizedSerial in linkedSerialsInSession) {
+            _uiState.update {
+                it.copy(
+                    scanStatusMessage = "Thiết bị $serialNumber vừa được gắn xong. Vui lòng chuyển sang mã QR của thiết bị LED tiếp theo.",
                     scanStatusIsError = true
                 )
             }
@@ -282,45 +314,70 @@ class StaffOrderFulfillmentViewModel(
     private fun linkSerial(orderItemId: Long, serialNumber: String, fromScanner: Boolean) {
         if (_uiState.value.isSubmitting) return
 
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    isSubmitting = true,
-                    scanStatusMessage = if (fromScanner) "Đang gắn thiết bị $serialNumber..." else it.scanStatusMessage,
-                    scanStatusIsError = false
-                )
-            }
+        // Set submitting synchronously before launching to prevent any concurrent re-entry.
+        _uiState.update {
+            it.copy(
+                isSubmitting = true,
+                scanSuccess = null,
+                scanStatusMessage = if (fromScanner) "Đang gắn thiết bị $serialNumber..." else it.scanStatusMessage,
+                scanStatusIsError = false
+            )
+        }
 
+        viewModelScope.launch {
             when (val res = repository.linkDevice(orderId, orderItemId, serialNumber)) {
                 is Resource.Success -> {
                     val linked = res.data
+                    linkedSerialsInSession += linked.serialNumber.uppercase()
+                    linkedSerialsInSession += serialNumber.uppercase()
+
                     val refreshed = repository.getFulfillmentOptions(orderId)
-                    val refreshedOptions = (refreshed as? Resource.Success)?.data ?: _uiState.value.options
-                    val updatedItem = refreshedOptions?.items?.firstOrNull { it.orderItemId == orderItemId }
-                    val itemDone = updatedItem?.isFulfilled
-                        ?: (linked.itemFulfilledCount >= linked.itemRequiredCount && linked.itemRequiredCount > 0)
+                    val freshOptions = (refreshed as? Resource.Success)?.data
+                    val refreshedOptions = freshOptions ?: _uiState.value.options
 
-                    val successText = if (linked.isFullyFulfilled) {
-                        "Đã gắn ${linked.serialNumber}. Đủ ${linked.orderFulfilledCount}/${linked.orderRequiredCount} thiết bị LED — bạn có thể gửi hàng qua AhaMove ngay!"
+                    val itemDoneFromRefresh = freshOptions?.items
+                        ?.firstOrNull { it.orderItemId == orderItemId }
+                        ?.isFulfilled
+                    val itemDoneFromLink = linked.itemRequiredCount > 0 &&
+                        linked.itemFulfilledCount >= linked.itemRequiredCount
+                    val itemDone = itemDoneFromRefresh ?: itemDoneFromLink
+
+                    val refreshedItem = freshOptions?.items?.firstOrNull { it.orderItemId == orderItemId }
+                    val itemLinkedCount = refreshedItem?.linkedCount ?: linked.itemFulfilledCount
+                    val itemRequiredCount = refreshedItem?.requiredCount ?: linked.itemRequiredCount
+                    val orderLinkedCount = freshOptions?.orderLinkedCount ?: linked.orderFulfilledCount
+                    val orderRequiredCount = freshOptions?.orderRequiredCount ?: linked.orderRequiredCount
+                    val orderFullyFulfilled = freshOptions?.isFullyFulfilled ?: linked.isFullyFulfilled
+
+                    val successText = if (orderFullyFulfilled) {
+                        "Đã gắn ${linked.serialNumber}. Đủ $orderLinkedCount/$orderRequiredCount thiết bị LED — bạn có thể gửi hàng qua AhaMove ngay!"
                     } else {
-                        "Đã gắn ${linked.serialNumber} (${linked.itemFulfilledCount}/${linked.itemRequiredCount} cho dòng này)."
+                        "Đã gắn ${linked.serialNumber} ($itemLinkedCount/$itemRequiredCount cho mục này)."
                     }
-
-                    lastProcessedRaw = null
-                    lastProcessedAtMs = 0L
 
                     _uiState.update {
                         it.copy(
                             options = refreshedOptions,
                             isSubmitting = false,
-                            activeScanOrderItemId = if (fromScanner && !itemDone) orderItemId else null,
-                            bannerMessage = successText,
-                            bannerIsError = false,
-                            scanStatusMessage = if (fromScanner && !itemDone) {
-                                "Đã gắn ${linked.serialNumber}! Quét tiếp thiết bị kế tiếp (${linked.itemFulfilledCount}/${linked.itemRequiredCount})."
+                            // Keep overlay open on the green Success confirmation card (with camera paused)
+                            // so staff clearly sees "Quét thành công!" and camera NEVER re-scans the same QR.
+                            activeScanOrderItemId = if (fromScanner) orderItemId else null,
+                            scanSuccess = if (fromScanner) {
+                                StaffScanSuccess(
+                                    serialNumber = linked.serialNumber.ifBlank { serialNumber },
+                                    itemFulfilledCount = itemLinkedCount,
+                                    itemRequiredCount = itemRequiredCount,
+                                    orderFulfilledCount = orderLinkedCount,
+                                    orderRequiredCount = orderRequiredCount,
+                                    itemDone = itemDone,
+                                    orderFullyFulfilled = orderFullyFulfilled
+                                )
                             } else {
                                 null
                             },
+                            bannerMessage = successText,
+                            bannerIsError = false,
+                            scanStatusMessage = null,
                             scanStatusIsError = false
                         )
                     }
@@ -329,6 +386,7 @@ class StaffOrderFulfillmentViewModel(
                     _uiState.update {
                         it.copy(
                             isSubmitting = false,
+                            scanSuccess = null,
                             bannerMessage = if (!fromScanner) res.message else it.bannerMessage,
                             bannerIsError = if (!fromScanner) true else it.bannerIsError,
                             scanStatusMessage = if (fromScanner) res.message else it.scanStatusMessage,
@@ -348,6 +406,7 @@ class StaffOrderFulfillmentViewModel(
             _uiState.update { it.copy(unlinkingInstanceId = instanceId) }
             when (val res = repository.unlinkDevice(orderId, instanceId)) {
                 is Resource.Success -> {
+                    linkedSerialsInSession.remove(serialNumber.uppercase())
                     val refreshed = repository.getFulfillmentOptions(orderId)
                     val refreshedOptions = (refreshed as? Resource.Success)?.data ?: _uiState.value.options
                     _uiState.update {
@@ -371,9 +430,5 @@ class StaffOrderFulfillmentViewModel(
                 Resource.Loading -> Unit
             }
         }
-    }
-
-    companion object {
-        private const val SCAN_COOLDOWN_MS = 2500L
     }
 }

@@ -68,6 +68,34 @@ sealed class TelemetryEvent {
     /** Canvas đã được xóa sạch về màu đen */
     object CanvasCleared : TelemetryEvent()
 
+    /** Danh sách trạng thái ảnh tùy chỉnh theo các slot CAN trên ESP32 */
+    data class SlotCatalog(
+        val requestId: String,
+        val customSlots: Map<String, Boolean>,
+        val maxSlotFrames: Int = 4,
+        val error: String = ""
+    ) : TelemetryEvent()
+
+    /** Kết quả xóa ảnh tùy chỉnh của 1 hoặc tất cả slot CAN về mặc định */
+    data class SlotCleared(
+        val requestId: String,
+        val slot: String,
+        val customSlots: Map<String, Boolean>,
+        val error: String = ""
+    ) : TelemetryEvent()
+
+    /** Upload ảnh/GIF vào 1 slot CAN hoàn tất thành công */
+    data class SlotUploadComplete(
+        val slot: String,
+        val frameCount: Int
+    ) : TelemetryEvent()
+
+    /** Upload ảnh/GIF vào 1 slot CAN thất bại */
+    data class SlotUploadError(
+        val slot: String,
+        val error: String
+    ) : TelemetryEvent()
+
     /** Event không nhận dạng được (để debug) */
     data class Unknown(val raw: String) : TelemetryEvent()
 }
