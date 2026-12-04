@@ -4,32 +4,38 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.carled.app.domain.model.LedMode
-import com.carled.app.domain.model.TelemetryEvent
 import com.carled.app.domain.model.MarqueeLayout
 import com.carled.app.domain.model.ServerTextProfilePlanProvider
+import com.carled.app.domain.model.TelemetryEvent
 import com.carled.app.domain.model.TextProfile
 import com.carled.app.domain.model.TextProfilePlan
 import com.carled.app.domain.model.TextProfileRepository
 import com.carled.app.domain.model.ble.ConnectionState
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.util.UUID
 import com.carled.app.domain.usecase.ble.BleUseCases
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.flow.first
 
-data class TextProfilesState(val entries: List<TextProfile> = emptyList(), val plan: TextProfilePlan = TextProfilePlan.BASIC,
-                             val selectedId: String? = null, val busy: Boolean = false, val loaded: Boolean = false, val error: String? = null)
+data class TextProfilesState(
+    val entries: List<TextProfile> = emptyList(),
+    val plan: TextProfilePlan = TextProfilePlan.BASIC,
+    val selectedId: String? = null,
+    val busy: Boolean = false,
+    val loaded: Boolean = false,
+    val error: String? = null
+)
 
 class MarqueeViewModel(
     private val bleUseCases: BleUseCases,
@@ -44,9 +50,53 @@ class MarqueeViewModel(
     val hasProfiles = profileStore != null
     private val _profiles = MutableStateFlow(TextProfilesState())
     val profiles = _profiles.asStateFlow()
+
     init {
         reloadProfiles()
         refreshPlan()
+    }
+    fun createGenericProfile(name: String, onCreated: () -> Unit = {}) {
+        val store = profileStore ?: return
+        val ps = _profiles.value
+        if (ps.busy || !ps.loaded || _uiState.value.isSending) return
+        val defaults = MarqueeUiState()
+        val id = UUID.randomUUID().toString()
+        val profile = TextProfile(
+            id = id,
+            name = name.trim(),
+            text = MarqueeLayout.clean(defaults.text),
+            size = defaults.size,
+            speed = defaults.speed,
+            mode = defaults.scrollMode,
+            r = defaults.r,
+            g = defaults.g,
+            b = defaults.b,
+            rainbow = defaults.rainbow,
+            blinkSpeed = defaults.blinkSpeed
+        )
+        try {
+            profile.validate()
+        } catch (e: Exception) {
+            _profiles.update { it.copy(error = e.message) }
+            return
+        }
+        _profiles.update { it.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val (entries, plan) = withContext(Dispatchers.IO) {
+                    store.save(profile)
+                    store.list() to store.plan()
+                }
+                _profiles.update { it.copy(entries = entries, plan = plan, selectedId = id) }
+                onCreated()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _profiles.update { it.copy(error = e.message ?: "Không tạo được profile mặc định.") }
+            } finally {
+                _profiles.update { it.copy(busy = false) }
+            }
+        }
     }
 
     fun refreshPlan() {
@@ -62,58 +112,111 @@ class MarqueeViewModel(
             _profiles.update { it.copy(plan = provider.currentPlan()) }
         }
     }
-    fun clearProfileError() { _profiles.update { it.copy(error = null) } }
+
+    fun clearProfileError() {
+        _profiles.update { it.copy(error = null) }
+    }
+
     fun reloadProfiles() {
-        val store=profileStore ?: return
+        val store = profileStore ?: return
         if (_profiles.value.busy) return
-        _profiles.update { it.copy(busy=true,error=null) }
+        _profiles.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             try {
-                val (entries,plan)=withContext(Dispatchers.IO) { store.list() to store.plan() }
-                _profiles.update { it.copy(entries=entries,plan=plan,loaded=true,error=null) }
-            } catch(e: CancellationException) { throw e }
-            catch(e:Exception) { _profiles.update { it.copy(error="Không đọc được profile đã lưu. Hãy thử lại.",loaded=false) } }
-            finally { _profiles.update { it.copy(busy=false) } }
+                val (entries, plan) = withContext(Dispatchers.IO) { store.list() to store.plan() }
+                _profiles.update { it.copy(entries = entries, plan = plan, loaded = true, error = null) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _profiles.update {
+                    it.copy(error = "Không đọc được profile đã lưu. Hãy thử lại.", loaded = false)
+                }
+            } finally {
+                _profiles.update { it.copy(busy = false) }
+            }
         }
     }
-    fun selectProfile(id:String) {
+
+    fun selectProfile(id: String) {
         if (_uiState.value.isSending || _profiles.value.busy) return
-        val p=_profiles.value.entries.firstOrNull { it.id==id } ?: return
-        _uiState.update { it.copy(text=p.text,size=p.size,speed=p.speed,scrollMode=p.mode,r=p.r,g=p.g,b=p.b,rainbow=p.rainbow,blinkSpeed=p.blinkSpeed,feedbackMessage="Đã nạp profile ${p.name}. Chọn Hiển thị trên LED để phát.") }
-        _profiles.update { it.copy(selectedId=id,error=null) }
+        val p = _profiles.value.entries.firstOrNull { it.id == id } ?: return
+        _uiState.update {
+            it.copy(
+                text = p.text,
+                size = p.size,
+                speed = p.speed,
+                scrollMode = p.mode,
+                r = p.r,
+                g = p.g,
+                b = p.b,
+                rainbow = p.rainbow,
+                blinkSpeed = p.blinkSpeed,
+                feedbackMessage = "Đã nạp profile ${p.name}. Chọn Hiển thị trên LED để phát."
+            )
+        }
+        _profiles.update { it.copy(selectedId = id, error = null) }
     }
-    fun saveProfile(name:String, update:Boolean, onSaved:()->Unit = {}) {
-        val store=profileStore ?: return
-        val ps=_profiles.value
+
+    fun saveProfile(name: String, update: Boolean, onSaved: () -> Unit = {}) {
+        val store = profileStore ?: return
+        val ps = _profiles.value
         if (ps.busy || !ps.loaded || _uiState.value.isSending) return
-        val id=if(update) ps.selectedId ?: return else UUID.randomUUID().toString()
-        val s=_uiState.value
-        val p=TextProfile(id,name.trim(),MarqueeLayout.clean(s.text),s.size,s.speed,s.scrollMode,s.r,s.g,s.b,s.rainbow,s.blinkSpeed)
-        try { p.validate() } catch(e:Exception) { _profiles.update { it.copy(error=e.message) };return }
-        _profiles.update { it.copy(busy=true,error=null) }
+        val id = if (update) ps.selectedId ?: return else UUID.randomUUID().toString()
+        val s = _uiState.value
+        val p = TextProfile(
+            id,
+            name.trim(),
+            MarqueeLayout.clean(s.text),
+            s.size,
+            s.speed,
+            s.scrollMode,
+            s.r,
+            s.g,
+            s.b,
+            s.rainbow,
+            s.blinkSpeed
+        )
+        try {
+            p.validate()
+        } catch (e: Exception) {
+            _profiles.update { it.copy(error = e.message) }
+            return
+        }
+        _profiles.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             try {
-                val (entries,plan)=withContext(Dispatchers.IO) { store.save(p);store.list() to store.plan() }
-                _profiles.update { it.copy(entries=entries,plan=plan,selectedId=id) }
-                _uiState.update { it.copy(feedbackMessage="Đã lưu profile ${p.name} trên điện thoại.") }
+                val (entries, plan) = withContext(Dispatchers.IO) { store.save(p); store.list() to store.plan() }
+                _profiles.update { it.copy(entries = entries, plan = plan, selectedId = id) }
+                _uiState.update { it.copy(feedbackMessage = "Đã lưu profile ${p.name} trên điện thoại.") }
                 onSaved()
-            } catch(e:CancellationException) { throw e }
-            catch(e:Exception) { _profiles.update { it.copy(error=e.message ?: "Không lưu được profile.") } }
-            finally { _profiles.update { it.copy(busy=false) } }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _profiles.update { it.copy(error = e.message ?: "Không lưu được profile.") }
+            } finally {
+                _profiles.update { it.copy(busy = false) }
+            }
         }
     }
-    fun deleteProfile(id:String,onDeleted:()->Unit = {}) {
-        val store=profileStore ?: return
+
+    fun deleteProfile(id: String, onDeleted: () -> Unit = {}) {
+        val store = profileStore ?: return
         if (_profiles.value.busy || !_profiles.value.loaded || _uiState.value.isSending) return
-        _profiles.update { it.copy(busy=true,error=null) }
+        _profiles.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             try {
-                val entries=withContext(Dispatchers.IO) { store.delete(id);store.list() }
-                _profiles.update { it.copy(entries=entries,selectedId=it.selectedId.takeUnless { value -> value==id }) }
+                val entries = withContext(Dispatchers.IO) { store.delete(id); store.list() }
+                _profiles.update {
+                    it.copy(entries = entries, selectedId = it.selectedId.takeUnless { value -> value == id })
+                }
                 onDeleted()
-            } catch(e:CancellationException) { throw e }
-            catch(e:Exception) { _profiles.update { it.copy(error=e.message ?: "Không xóa được profile.") } }
-            finally { _profiles.update { it.copy(busy=false) } }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _profiles.update { it.copy(error = e.message ?: "Không xóa được profile.") }
+            } finally {
+                _profiles.update { it.copy(busy = false) }
+            }
         }
     }
 
@@ -126,7 +229,9 @@ class MarqueeViewModel(
     }
 
     fun updateSize(size: Int) {
-        _uiState.update { it.copy(size = size.coerceIn(MarqueeLayout.SCALE_RANGE.first, MarqueeLayout.SCALE_RANGE.last)) }
+        _uiState.update {
+            it.copy(size = size.coerceIn(MarqueeLayout.SCALE_RANGE.first, MarqueeLayout.SCALE_RANGE.last))
+        }
     }
 
     fun updateBlinkSpeed(speed: Int) {
@@ -177,7 +282,7 @@ class MarqueeViewModel(
         }
     }
 
-    fun sendMarquee() {
+    fun sendMarquee(targetWidth: Int = 64, targetHeight: Int = 32) {
         val state = _uiState.value
         if (state.text.isBlank()) {
             _uiState.update { it.copy(feedbackMessage = "Vui lòng nhập nội dung chữ") }
@@ -185,15 +290,22 @@ class MarqueeViewModel(
         }
         if (state.isSending) return
         if (bleUseCases.getConnectionState().value !is ConnectionState.Connected) {
-            _uiState.update { it.copy(feedbackMessage = "Kết nối LED trước khi gửi.") }; return
+            _uiState.update { it.copy(feedbackMessage = "Kết nối LED trước khi gửi.") }
+            return
         }
         if (!state.text.all { it.code in 32..126 }) {
-            _uiState.update { it.copy(feedbackMessage = "Vui lòng dùng ký tự tiếng Anh không dấu (ASCII).") }; return
+            _uiState.update { it.copy(feedbackMessage = "Vui lòng dùng ký tự tiếng Anh không dấu (ASCII).") }
+            return
         }
         val cleanText = MarqueeLayout.clean(state.text)
         val layout = MarqueeLayout.fit(cleanText, state.size)
         if (state.scrollMode != "scroll_left" && !layout.fits) {
-            _uiState.update { it.copy(feedbackMessage = "Chữ vượt khung 64×32 ở cỡ ${layout.glyphLabel}. Rút ngắn nội dung, giảm cỡ chữ hoặc chọn Cuộn trái.") }; return
+            _uiState.update {
+                it.copy(
+                    feedbackMessage = "Chữ vượt khung ${targetWidth}×${targetHeight} ở cỡ ${layout.glyphLabel}. Rút ngắn nội dung, giảm cỡ chữ hoặc chọn Cuộn trái."
+                )
+            }
+            return
         }
         _uiState.update { it.copy(isSending = true, feedbackMessage = null) }
         viewModelScope.launch {
@@ -201,45 +313,65 @@ class MarqueeViewModel(
                 coroutineScope {
                     val static = state.scrollMode != "scroll_left"
                     val blink = state.scrollMode == "blink"
-                    val ack = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(if (static) 30000L else 10000L) {
-                        bleUseCases.getTelemetryEvent().first {
-                            if (static) it is TelemetryEvent.UploadComplete || it is TelemetryEvent.UploadError
-                            else it is TelemetryEvent.MarqueeActive && it.text == cleanText
+                    val ack = async(start = CoroutineStart.UNDISPATCHED) {
+                        withTimeout(if (static) 30000L else 10000L) {
+                            bleUseCases.getTelemetryEvent().first {
+                                if (static) it is TelemetryEvent.UploadComplete || it is TelemetryEvent.UploadError
+                                else it is TelemetryEvent.MarqueeActive && it.text == cleanText
+                            }
                         }
-                    } }
+                    }
                     if (static) {
                         val color = (0xff shl 24) or (state.r shl 16) or (state.g shl 8) or state.b
-                        if (blink) bleUseCases.uploadProjection(
-                            rgb565Data = layout.projection(true, color),
-                            width = 64,
-                            height = 32,
-                            frameCount = 2,
-                            frameDelayMs = blinkDelayMs(state.blinkSpeed)
+                        if (blink) {
+                            bleUseCases.uploadProjection(
+                                rgb565Data = layout.projection(true, color),
+                                width = targetWidth,
+                                height = targetHeight,
+                                frameCount = 2,
+                                frameDelayMs = blinkDelayMs(state.blinkSpeed)
+                            )
+                        } else {
+                            bleUseCases.uploadProjection(
+                                rgb565Data = layout.projection(false, color),
+                                width = targetWidth,
+                                height = targetHeight
+                            )
+                        }
+                    } else {
+                        bleUseCases.sendMarquee(
+                            text = cleanText,
+                            r = state.r,
+                            g = state.g,
+                            b = state.b,
+                            speed = state.speed,
+                            size = state.size,
+                            rainbow = state.rainbow,
+                            scrollMode = state.scrollMode
                         )
-                        else bleUseCases.uploadProjection(
-                            rgb565Data = layout.projection(false, color),
-                            width = 64,
-                            height = 32
-                        )
-                    } else bleUseCases.sendMarquee(
-                        text       = cleanText,
-                        r          = state.r,
-                        g          = state.g,
-                        b          = state.b,
-                        speed      = state.speed,
-                        size       = state.size,
-                        rainbow    = state.rainbow,
-                        scrollMode = state.scrollMode
-                    )
+                    }
                     val event = ack.await()
                     if (event is TelemetryEvent.UploadError) error("LED báo lỗi: ${event.error}")
-                    _uiState.update { it.copy(lastEventText = cleanText, feedbackMessage = if (static) "LED đã xác nhận ${if (blink) "chữ nhấp nháy" else "chữ tĩnh"} · ${layout.glyphLabel} · ${layout.lines.size} dòng." else "Thiết bị đã xác nhận hiển thị chữ.") }
+                    _uiState.update {
+                        it.copy(
+                            lastEventText = cleanText,
+                            feedbackMessage = if (static) {
+                                "LED đã xác nhận ${if (blink) "chữ nhấp nháy" else "chữ tĩnh"} · ${layout.glyphLabel} · ${layout.lines.size} dòng."
+                            } else {
+                                "Thiết bị đã xác nhận hiển thị chữ."
+                            }
+                        )
+                    }
                 }
             } catch (e: TimeoutCancellationException) {
                 _uiState.update { it.copy(feedbackMessage = "Chưa nhận xác nhận từ LED. Kiểm tra kết nối.") }
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { _uiState.update { it.copy(feedbackMessage = "Không gửi được: ${e.message}") } }
-            finally { _uiState.update { it.copy(isSending = false) } }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(feedbackMessage = "Không gửi được: ${e.message}") }
+            } finally {
+                _uiState.update { it.copy(isSending = false) }
+            }
         }
     }
 

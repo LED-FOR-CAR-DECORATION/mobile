@@ -57,6 +57,8 @@ import com.carled.app.presentation.screens.canvas.Model.StudioState
 import com.carled.app.presentation.screens.canvas.Model.StudioViewModel
 import com.carled.app.presentation.theme.FieldGrey
 import kotlin.math.roundToInt
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
 
 
 @Composable
@@ -179,6 +181,15 @@ fun CanvasSidebar(
     }
 }
 
+private data class ToolbarAction(
+    val iconRes: Int,
+    val label: String,
+    val selected: Boolean,
+    val enabled: Boolean = true,
+    val iconSizeRatio: Float = 24f / 44f,
+    val onClick: () -> Unit
+)
+
 @Composable
 fun CanvasBottomBar(
     state: StudioState,
@@ -188,8 +199,34 @@ fun CanvasBottomBar(
     modifier: Modifier = Modifier
 ) {
     var showOpacity by remember { mutableStateOf(false) }
-    val buttonSize = 44.dp
-    val iconSize = 24.dp
+
+    val editActions = listOf(
+        ToolbarAction(R.drawable.ic_undo, "Hoàn tác", false, state.canUndo) { vm.undo() },
+        ToolbarAction(R.drawable.ic_redo, "Làm lại", false, state.canRedo) { vm.redo() },
+        ToolbarAction(
+            R.drawable.ic_opacity, "Độ đậm màu", showOpacity,
+            iconSizeRatio = 36f / 44f
+        ) { showOpacity = !showOpacity },
+        ToolbarAction(R.drawable.ic_select, "Chọn vùng", state.tool == PixelTool.SELECT) { vm.tool(PixelTool.SELECT) },
+        ToolbarAction(R.drawable.ic_cut, "Cắt vùng chọn", false, state.selection != null) { vm.cutSelection() },
+        ToolbarAction(
+            R.drawable.ic_copy, "Sao chép (giữ để dán)", false,
+            state.selection != null || state.hasClipboard
+        ) { vm.copySelection() },
+        ToolbarAction(
+            if (state.hasClipboard) R.drawable.ic_paste else R.drawable.ic_paste_disabled,
+            "Dán", false, state.hasClipboard
+        ) { vm.pasteClipboard() }
+    )
+    val fileActions = listOf(
+        ToolbarAction(R.drawable.ic_image_upload, "Nhập ảnh", false, onClick = onImport)
+    )
+
+    val idealButtonSize = 44.dp
+    val minButtonSize = 30.dp
+    val itemGap = 4.dp
+    val horizontalPadding = 8.dp
+    val totalButtons = editActions.size + fileActions.size
 
     Column(modifier.fillMaxWidth()) {
         if (showOpacity) {
@@ -203,96 +240,56 @@ fun CanvasBottomBar(
                 OpacityPopover(state.opacity) { vm.opacity(it) }
             }
         }
-        Row(
-            modifier = Modifier
+
+        BoxWithConstraints(
+            Modifier
                 .fillMaxWidth()
                 .background(FieldGrey)
                 .border(width = 1.dp, color = MirageInk.copy(alpha = .15f))
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically
         ) {
-            SidebarAssetButton(
-                R.drawable.ic_undo,
-                "Hoàn tác",
-                false,
-                enabled = state.canUndo,
-                size = buttonSize,
-                iconSize = iconSize
-            ) { vm.undo() }
-            SidebarAssetButton(
-                R.drawable.ic_redo,
-                "Làm lại",
-                false,
-                enabled = state.canRedo,
-                size = buttonSize,
-                iconSize = iconSize
-            ) { vm.redo() }
-            SidebarAssetButton(
-                R.drawable.ic_opacity,
-                "Độ đậm màu",
-                showOpacity,
-                size = buttonSize,
-                iconSize = 36.dp
-            ) { showOpacity = !showOpacity }
-            SidebarAssetButton(
-                R.drawable.ic_select,
-                "Chọn vùng",
-                state.tool == PixelTool.SELECT,
-                size = buttonSize,
-                iconSize = iconSize
-            ) { vm.tool(PixelTool.SELECT) }
-            SidebarAssetButton(
-                R.drawable.ic_cut,
-                "Cắt vùng chọn",
-                false,
-                enabled = state.selection != null,
-                size = buttonSize,
-                iconSize = iconSize
-            ) { vm.cutSelection() }
-            SidebarAssetButton(
-                R.drawable.ic_copy,
-                "Sao chép (giữ để dán)",
-                false,
-                enabled = state.selection != null || state.hasClipboard,
-                size = buttonSize,
-                iconSize = iconSize
-            ) { vm.copySelection() }
-            SidebarAssetButton(
-                if (state.hasClipboard) R.drawable.ic_paste else R.drawable.ic_paste_disabled,
-                "Dán",
-                false,
-                enabled = state.hasClipboard,
-                size = buttonSize,
-                iconSize = iconSize
-            ) { vm.pasteClipboard() }
+            // +1 gap for the flexible spacer sitting between the two groups
+            val gapsWidth = itemGap * totalButtons + horizontalPadding * 2
+            val availableForButtons = (maxWidth - gapsWidth).coerceAtLeast(0.dp)
+            val fittedSize = availableForButtons / totalButtons
+            val buttonSize = fittedSize.coerceIn(minButtonSize, idealButtonSize)
+            val needsScroll = buttonSize <= minButtonSize && fittedSize < minButtonSize
 
-            Spacer(Modifier.width(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .let { if (needsScroll) it.horizontalScroll(rememberScrollState()) else it }
+                    .padding(horizontal = horizontalPadding, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(itemGap),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                editActions.forEach { action ->
+                    SidebarAssetButton(
+                        action.iconRes,
+                        action.label,
+                        action.selected,
+                        enabled = action.enabled,
+                        size = buttonSize,
+                        iconSize = buttonSize * action.iconSizeRatio
+                    ) { action.onClick() }
+                }
 
-            SidebarAssetButton(
-                R.drawable.ic_image_upload,
-                "Nhập ảnh",
-                false,
-                size = buttonSize,
-                iconSize = iconSize,
-                onClick = onImport
-            )
-            SidebarAssetButton(
-                R.drawable.ic_save,
-                "Lưu bản nháp",
-                false,
-                enabled = !state.sending,
-                size = buttonSize,
-                iconSize = iconSize
-            ) { vm.save() }
-            SidebarAssetButton(
-                R.drawable.ic_gallery,
-                "Về danh sách thiết kế",
-                false,
-                size = buttonSize,
-                iconSize = iconSize,
-                onClick = onBack
-            )
+                if (!needsScroll) {
+                    Spacer(Modifier.weight(1f))
+                } else {
+                    Spacer(Modifier.width(itemGap))
+                }
+
+                fileActions.forEach { action ->
+                    SidebarAssetButton(
+                        action.iconRes,
+                        action.label,
+                        action.selected,
+                        enabled = action.enabled,
+                        size = buttonSize,
+                        iconSize = buttonSize * action.iconSizeRatio
+                    ) { action.onClick() }
+                }
+            }
         }
     }
 }

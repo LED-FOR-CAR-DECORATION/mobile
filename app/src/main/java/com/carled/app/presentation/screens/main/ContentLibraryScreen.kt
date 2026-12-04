@@ -36,13 +36,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.carled.app.R
+import androidx.compose.ui.draw.alpha
 
 private val LibraryCardBorder = 3.dp
 private const val PageSize = 8
+private const val DraftsPageSize = 3
 
-private enum class LibraryTab(val label: String) {
+enum class LibraryTab(val label: String) {
     GALLERY("Tự thiết kế"),
-    PICTURES("Kho ảnh")
+    PICTURES("Thư viện ảnh")
 }
 
 private enum class PictureFilter(val label: String) {
@@ -59,9 +61,10 @@ private sealed interface PictureDetailItem {
 fun ContentLibraryScreen(
     userId: String,
     openCanvas: (String?) -> Unit,
-    back: () -> Unit = {}
+    back: () -> Unit = {},
+    initialTab: LibraryTab = LibraryTab.GALLERY
 ) {
-    var tab by remember { mutableStateOf(LibraryTab.GALLERY) }
+    var tab by remember { mutableStateOf(initialTab) }
     val tabLabels = remember { LibraryTab.entries.map { it.label } }
 
     WindowFrame(
@@ -91,11 +94,25 @@ private fun GalleryTab(
     val scope = rememberCoroutineScope()
     var refreshKey by remember { mutableStateOf(0) }
     val draftsResult = remember(refreshKey) { runCatching { PixelDraftStore(context).drafts() } }
+    val drafts = draftsResult.getOrDefault(emptyList())
 
     var draftPendingAction by remember { mutableStateOf<PixelDraft?>(null) }
     var showExportFormatDialog by remember { mutableStateOf(false) }
     var isWorking by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
+
+    var draftPage by rememberSaveable { mutableIntStateOf(0) }
+    val totalDraftPages = ((drafts.size + DraftsPageSize - 1) / DraftsPageSize).coerceAtLeast(1)
+    LaunchedEffect(drafts.size) {
+        if (draftPage >= totalDraftPages) {
+            draftPage = (totalDraftPages - 1).coerceAtLeast(0)
+        }
+    }
+    val pagedDrafts = remember(drafts, draftPage) {
+        val fromIndex = (draftPage * DraftsPageSize).coerceAtMost(drafts.size)
+        val toIndex = (fromIndex + DraftsPageSize).coerceAtMost(drafts.size)
+        drafts.subList(fromIndex, toIndex)
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -110,24 +127,63 @@ private fun GalleryTab(
                 .height(56.dp)
         )
 
-        DeviceSection(title = "Bản nháp đã lưu") {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                when {
-                    draftsResult.isFailure -> {
-                        EmptyRow("Không đọc được bản nháp.")
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Bản nháp đã lưu",
+                color = Ink,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+            when {
+                draftsResult.isFailure -> {
+                    EmptyRow("Không đọc được bản nháp.")
+                }
+                drafts.isEmpty() -> {
+                    EmptyRow("Chưa có thiết kế nào. Vẽ DIY rồi chọn Lưu nháp để thêm vào đây.")
+                }
+                else -> {
+                    pagedDrafts.forEach { draft ->
+                        SavedDraftCard(
+                            draft = draft,
+                            onOpen = { openCanvas(draft.id) },
+                            onDelete = { draftPendingAction = draft }
+                        )
                     }
-                    draftsResult.getOrDefault(emptyList()).isEmpty() -> {
-                        EmptyRow("Chưa có thiết kế nào. Vẽ DIY rồi chọn Lưu nháp để thêm vào đây.")
-                    }
-                    else -> {
-                        draftsResult.getOrDefault(emptyList()).forEach { draft ->
-                            SavedDraftCard(
-                                draft = draft,
-                                onOpen = { openCanvas(draft.id) },
-                                onDelete = { draftPendingAction = draft }
+
+                    if (totalDraftPages > 1) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            DraftPagerButton(
+                                label = "< Trước",
+                                enabled = draftPage > 0,
+                                onClick = { draftPage = (draftPage - 1).coerceAtLeast(0) },
+                                modifier = Modifier.weight(1f).height(40.dp)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .flatSurface(color = GreenLight)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = "Trang ${draftPage + 1}/$totalDraftPages",
+                                    color = Ink,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                            DraftPagerButton(
+                                label = "Sau >",
+                                enabled = draftPage < totalDraftPages - 1,
+                                onClick = { draftPage = (draftPage + 1).coerceAtMost(totalDraftPages - 1) },
+                                modifier = Modifier.weight(1f).height(40.dp)
                             )
                         }
                     }
@@ -194,6 +250,36 @@ private fun GalleryTab(
 }
 
 @Composable
+private fun DraftPagerButton(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .alpha(if (enabled) 1f else 0.45f)
+            .hardSurface(
+                color = Cream,
+                offset = HardStyle.CardOffset,
+                borderWidth = 2.dp
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = Ink,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+@Composable
 private fun SavedDraftCard(
     draft: PixelDraft,
     onOpen: () -> Unit,
@@ -207,7 +293,7 @@ private fun SavedDraftCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .flatSurface(color = Cream, borderWidth = LibraryCardBorder)
+            .hardSurface(color = Cream, borderWidth = LibraryCardBorder, shadowColor = Ink)
             .clickable(onClick = onOpen)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -852,7 +938,7 @@ private fun LocalDraftCell(
 ) {
     Column(
         modifier
-            .flatSurface(color = Cream, borderWidth = LibraryCardBorder)
+            .hardSurface(color = Cream, borderWidth = LibraryCardBorder, shadowColor = Ink)
             .clickable(onClick = onClick)
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -873,7 +959,7 @@ private fun OwnedCharacterCell(
 ) {
     Column(
         modifier
-            .flatSurface(color = Cream, borderWidth = LibraryCardBorder)
+            .hardSurface(color = Cream, borderWidth = LibraryCardBorder, shadowColor = Ink)
             .clickable(onClick = onClick)
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)

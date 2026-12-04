@@ -303,7 +303,7 @@ private fun BoxScope.LoginHero() {
         modifier = Modifier.fillMaxSize()
     ) {
         Image(
-            painter = painterResource(id = R.drawable.bg_image2),
+            painter = painterResource(id = R.drawable.bg_image3),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
