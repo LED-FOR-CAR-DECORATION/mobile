@@ -3,7 +3,7 @@ package com.carled.app.presentation.screens.marquee
 data class MarqueeUiState(
     val text: String = "XIN NHUONG DUONG - CAM ON!",
     val speed: Int = 60,
-    val size: Int = 1,          // letter scale: 1 = 5x7px, 2 = 10x14px, up to 4 = 20x28px (freely typable in the editor)
+    val size: Int = 1,          // letter scale: 1 = 5x7px, 2 = 10x14px
     val rainbow: Boolean = false,
     val scrollMode: String = "scroll_left",  // "scroll_left" | "static" | "blink"
     val r: Int = 255,

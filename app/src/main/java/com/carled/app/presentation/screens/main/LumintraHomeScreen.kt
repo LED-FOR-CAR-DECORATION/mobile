@@ -276,7 +276,7 @@ fun MirageHomeScreen(
                             DeviceSection(title = "") {
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
-                                           verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -303,7 +303,10 @@ fun MirageHomeScreen(
                                                     offset = 2.dp,
                                                     borderWidth = 2.dp
                                                 )
-                                                .clickable(enabled = canCreateProfile) { openMarquee(null, false) },
+                                                .clickable(enabled = canCreateProfile) {
+                                                    marquee?.clearSelectedProfile()
+                                                    openMarquee(null, false)
+                                                },
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(

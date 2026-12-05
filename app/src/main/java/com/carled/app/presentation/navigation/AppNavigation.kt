@@ -353,13 +353,15 @@ fun AppNavigation(
                 LaunchedEffect(targetProfileId, profilesState.loaded, profilesState.entries) {
                     if (targetProfileId != null && profilesState.loaded && profilesState.entries.any { it.id == targetProfileId }) {
                         marquee.selectProfile(targetProfileId)
+                    } else if (targetProfileId == null) {
+                        marquee.clearSelectedProfile()
                     }
                 }
 
                 MirageMarqueeScreen(
                     vm = marquee,
                     back = goBack,
-                    initialChoosing = openModal
+                    initialChoosing = openModal && targetProfileId == null
                 )
             }
         }
