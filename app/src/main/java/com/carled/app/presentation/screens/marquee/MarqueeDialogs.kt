@@ -222,19 +222,79 @@ internal fun MarqueeColorWheelDialog(
 }
 
 @Composable
+internal fun UnsavedProfileChangesDialog(
+    isExistingProfile: Boolean,
+    canSave: Boolean,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onDiscard: () -> Unit,
+    onSave: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        WindowFrame(
+            title = "Unsaved change detected",
+            onClose = if (!busy) onDismiss else null,
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 440.dp)
+                .padding(14.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Cream)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = if (isExistingProfile) {
+                        "Unsaved change detected in this profile. Discard changes or save them to the existing profile?"
+                    } else {
+                        "Unsaved change detected. Discard changes or save as a new profile?"
+                    },
+                    color = Ink,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    HardButton(
+                        text = "Discard",
+                        onClick = onDiscard,
+                        enabled = !busy,
+                        filled = false,
+                        shadowOffset = 2.dp,
+                        modifier = Modifier.weight(1f).height(44.dp)
+                    )
+                    HardButton(
+                        text = if (isExistingProfile) "Lưu thay đổi profile" else "Lưu profile mới",
+                        onClick = onSave,
+                        enabled = !busy && canSave,
+                        filled = true,
+                        shadowOffset = 2.dp,
+                        modifier = Modifier.weight(1f).height(44.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun MarqueeProfileDialogs(
     profiles: TextProfilesState,
     editable: Boolean,
-    canUpdateNow: Boolean,
-    canCreateNow: Boolean,
     choosing: Boolean,
     saving: Boolean,
     updating: Boolean,
     dialogNameInput: String,
     deleting: TextProfile?,
     upgrade: Boolean,
-    onUpdateProfile: () -> Unit,
-    onCreateProfile: () -> Unit,
     onDialogNameChange: (String) -> Unit,
     onDismissChoosing: () -> Unit,
     onSelectProfile: (TextProfile) -> Unit,
@@ -273,81 +333,6 @@ internal fun MarqueeProfileDialogs(
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(40.dp)
-                                .alpha(if (canUpdateNow) 1f else 0.5f)
-                                .flatSurface(color = Color.White, borderWidth = 1.5.dp)
-                                .clickable(enabled = canUpdateNow) {
-                                    onDismissChoosing()
-                                    onUpdateProfile()
-                                }
-                                .padding(horizontal = 8.dp)
-                                .testTag("updateProfileButton"),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_save),
-                                contentDescription = "Cập nhật profile",
-                                tint = Color.Unspecified,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = "Lưu cập nhật",
-                                color = Ink,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(40.dp)
-                                .alpha(if (canCreateNow) 1f else 0.5f)
-                                .hardSurface(
-                                    color = GreenLight,
-                                    offset = 2.dp,
-                                    borderWidth = 1.5.dp
-                                )
-                                .clickable(enabled = canCreateNow) {
-                                    onCreateProfile()
-                                }
-                                .padding(horizontal = 8.dp)
-                                .testTag("createProfileButton"),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_edit),
-                                contentDescription = "Thêm mẫu chữ",
-                                tint = Color.Unspecified,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = "Thêm mẫu chữ hiện tại",
-                                color = Ink,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
                     Text(
                         "Chọn để nạp cấu hình, sau đó nhấn Hiển thị trên LED để phát.",
                         color = MirageMuted,
@@ -514,6 +499,65 @@ internal fun MarqueeProfileDialogs(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    if (saving) {
+        Dialog(
+            onDismissRequest = { if (!profiles.busy) onDismissSaving() },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            WindowFrame(
+                title = if (updating) "Đổi tên profile" else "Lưu profile mới",
+                onClose = { if (!profiles.busy) onDismissSaving() },
+                modifier = Modifier
+                    .fillMaxWidth(0.9f)
+                    .widthIn(max = 420.dp)
+                    .padding(16.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Cream)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_edit),
+                            contentDescription = null,
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (updating) "Đặt tên mới cho profile đang dùng." else "Đặt tên cho profile mới, lưu nội dung, màu, cỡ chữ, hiệu ứng và tốc độ hiện tại.",
+                            color = MirageMuted,
+                            fontSize = 12.sp
+                        )
+                    }
+                    HardTextField(
+                        value = dialogNameInput,
+                        onValueChange = onDialogNameChange,
+                        label = "Tên profile",
+                        enabled = !profiles.busy,
+                        modifier = Modifier.fillMaxWidth().testTag("profileNameDialogField")
+                    )
+                    profiles.error?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    }
+                    if (profiles.busy) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                    HardButton(
+                        text = "Lưu",
+                        onClick = onConfirmSave,
+                        enabled = dialogNameInput.isNotBlank() && !profiles.busy,
+                        shadowOffset = 3.dp,
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("confirmSaveProfileButton")
+                    )
                 }
             }
         }

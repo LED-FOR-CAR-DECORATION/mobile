@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Send
@@ -17,9 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -140,9 +137,10 @@ internal fun MarqueeBottomBar(
     sizeLabel: String,
     hasProfiles: Boolean,
     profileSettingsEnabled: Boolean,
-    profileNameInput: String,
-    fallbackProfileName: String,
-    onProfileNameChange: (String) -> Unit,
+    isEditingProfile: Boolean,
+    hasProfileChanges: Boolean,
+    canSaveProfile: Boolean,
+    onSaveProfile: () -> Unit,
     onOpenColor: () -> Unit,
     onSelectMode: (String) -> Unit,
     onSpeedChange: (Int) -> Unit,
@@ -167,11 +165,6 @@ internal fun MarqueeBottomBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BurgerMenuButton(
-                onClick = onOpenMenu,
-                modifier = Modifier.testTag("marqueeBottomMenu")
-            )
-
             Box(
                 modifier = Modifier
                     .size(38.dp)
@@ -299,6 +292,11 @@ internal fun MarqueeBottomBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            BurgerMenuButton(
+                onClick = onOpenMenu,
+                modifier = Modifier.testTag("marqueeBottomMenu")
+            )
+
             Box(
                 modifier = Modifier
                     .clickable(enabled = enabled, onClick = onOpenSize)
@@ -319,6 +317,8 @@ internal fun MarqueeBottomBar(
             }
 
             if (hasProfiles) {
+                val saveActive = canSaveProfile && (!isEditingProfile || hasProfileChanges)
+
                 Box(
                     modifier = Modifier
                         .height(30.dp)
@@ -338,45 +338,34 @@ internal fun MarqueeBottomBar(
                         softWrap = false
                     )
                 }
-            }
 
-            BasicTextField(
-                value = profileNameInput,
-                onValueChange = onProfileNameChange,
-                enabled = hasProfiles && enabled,
-                singleLine = true,
-                textStyle = TextStyle(
-                    color = Ink,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
-                ),
-                cursorBrush = SolidColor(Ink),
-                decorationBox = { inner ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, Ink.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
-                            .background(Color.White.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        if (profileNameInput.isEmpty()) {
-                            Text(
-                                text = fallbackProfileName.ifBlank { "Profile Name" },
-                                color = MirageMuted,
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        inner()
-                    }
-                },
-                modifier = Modifier.weight(1f).testTag("profileNameField")
-            )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(30.dp)
+                        .alpha(if (saveActive) 1f else 0.45f)
+                        .hardSurface(
+                            color = if (saveActive) GreenLight else Color(0xFFD6D8D4),
+                            offset = 2.dp,
+                            borderWidth = 1.5.dp,
+                            shadowColor = if (saveActive) GreenDark else MirageInk
+                        )
+                        .clickable(enabled = saveActive, onClick = onSaveProfile)
+                        .padding(horizontal = 8.dp)
+                        .testTag("saveProfileButton"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isEditingProfile) "Lưu thay đổi profile" else "Lưu profile mới",
+                        color = if (saveActive) Ink else MirageMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }

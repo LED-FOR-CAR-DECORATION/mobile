@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -11,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.SolidColor
@@ -26,10 +28,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.carled.app.domain.model.MarqueeLayout
-import com.carled.app.presentation.screens.upload.PixelDocument
 import com.carled.app.domain.model.TextProfilePlan
 import com.carled.app.presentation.components.HardButton
 import com.carled.app.presentation.components.hardSurface
+import com.carled.app.presentation.screens.upload.PixelDocument
 import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.ErrorRed
 import com.carled.app.presentation.theme.GreenLight
@@ -67,7 +69,7 @@ internal fun MarqueePreviewSection(
             text = if (staticMode) {
                 if (!layout.fits) "Không đủ chỗ ở cỡ 5×7. Rút ngắn còn tối đa 40 ký tự hoặc chọn Cuộn trái."
                 else "Tự vừa màn hình · ${layout.glyphLabel} · ${layout.lines.size} dòng · căn giữa${if (scrollMode == "blink") " · Nhấp nháy" else ""}"
-            } else "Xem trước phần đầu · ${if (size == 2) "10×14" else "${size * 5}×${size * 7}"} · Chữ dài sẽ cuộn trên LED.",
+            } else "Xem trước phần đầu · ${if (size == 2) "10×14" else "5×7"} · Chữ dài sẽ cuộn trên LED.",
             color = if (staticMode && !layout.fits) ErrorRed else Cream.copy(alpha = 0.75f),
             fontSize = 12.sp
         )
@@ -82,16 +84,86 @@ internal fun MarqueePreviewSection(
 }
 
 @Composable
-internal fun MarqueeInputSection(
-    text: String,
+internal fun MarqueeLetterSizeDropdown(
     size: Int,
     enabled: Boolean,
-    onTextChange: (String) -> Unit,
     onSizeChange: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var sizeInput by remember(size) { mutableStateOf(size.toString()) }
+    val activeSize = size.coerceIn(1, 2)
+    var expanded by remember { mutableStateOf(false) }
 
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(Color(0xFF050706))
+            .border(1.5.dp, Color(0xFF3A4134))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "Cỡ chữ:",
+            color = Cream,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Box(modifier = Modifier.weight(1f)) {
+            val label = if (activeSize == 2) "2 (10×14)" else "1 (5×7)"
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(36.dp)
+                    .alpha(if (enabled) 1f else 0.5f)
+                    .background(Color(0xFF141812))
+                    .border(1.5.dp, if (expanded) GreenLight else Color(0xFF4A5446))
+                    .clickable(enabled = enabled) { expanded = true }
+                    .padding(horizontal = 12.dp)
+                    .testTag("letterSizeDropdown"),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Text(
+                    text = label,
+                    color = Cream,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                modifier = Modifier.background(Color(0xFF141812))
+            ) {
+                listOf(1 to "1 (5×7)", 2 to "2 (10×14)").forEach { (optionValue, optionLabel) ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = optionLabel,
+                                color = if (activeSize == optionValue) GreenLight else Cream,
+                                fontSize = 13.sp,
+                                fontWeight = if (activeSize == optionValue) FontWeight.ExtraBold else FontWeight.Normal,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        },
+                        onClick = {
+                            onSizeChange(optionValue)
+                            expanded = false
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun MarqueeInputSection(
+    text: String,
+    enabled: Boolean,
+    onTextChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -128,44 +200,6 @@ internal fun MarqueeInputSection(
                     .fillMaxWidth()
                     .heightIn(min = 140.dp)
                     .testTag("marqueeTextInput")
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = "Cỡ chữ (${MarqueeLayout.SCALE_RANGE.first}..${MarqueeLayout.SCALE_RANGE.last}):",
-                color = Cream,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
-            )
-            OutlinedTextField(
-                value = sizeInput,
-                onValueChange = { raw ->
-                    if (raw.length <= 2 && raw.all(Char::isDigit)) {
-                        sizeInput = raw
-                        raw.toIntOrNull()?.let(onSizeChange)
-                    }
-                },
-                enabled = enabled,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Cream,
-                    unfocusedTextColor = Cream,
-                    focusedBorderColor = GreenLight,
-                    unfocusedBorderColor = Color(0xFF4A5446)
-                ),
-                modifier = Modifier.width(72.dp).testTag("letterSizeInput")
-            )
-            Text(
-                text = "${size * 5}×${size * 7}",
-                color = GreenLight,
-                fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace
             )
         }
 

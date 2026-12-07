@@ -65,7 +65,7 @@ class MarqueeViewModel(
             id = id,
             name = name.trim(),
             text = MarqueeLayout.clean(defaults.text),
-            size = defaults.size,
+            size = defaults.size.coerceIn(1, 2),
             speed = defaults.speed,
             mode = defaults.scrollMode,
             r = defaults.r,
@@ -117,6 +117,10 @@ class MarqueeViewModel(
         _profiles.update { it.copy(error = null) }
     }
 
+    fun clearSelectedProfile() {
+        _profiles.update { it.copy(selectedId = null, error = null) }
+    }
+
     fun reloadProfiles() {
         val store = profileStore ?: return
         if (_profiles.value.busy) return
@@ -143,7 +147,7 @@ class MarqueeViewModel(
         _uiState.update {
             it.copy(
                 text = p.text,
-                size = p.size,
+                size = p.size.coerceIn(1, 2),
                 speed = p.speed,
                 scrollMode = p.mode,
                 r = p.r,
@@ -167,7 +171,7 @@ class MarqueeViewModel(
             id,
             name.trim(),
             MarqueeLayout.clean(s.text),
-            s.size,
+            s.size.coerceIn(1, 2),
             s.speed,
             s.scrollMode,
             s.r,
@@ -230,7 +234,7 @@ class MarqueeViewModel(
 
     fun updateSize(size: Int) {
         _uiState.update {
-            it.copy(size = size.coerceIn(MarqueeLayout.SCALE_RANGE.first, MarqueeLayout.SCALE_RANGE.last))
+            it.copy(size = size.coerceIn(1, 2))
         }
     }
 
@@ -284,6 +288,7 @@ class MarqueeViewModel(
 
     fun sendMarquee(targetWidth: Int = 64, targetHeight: Int = 32) {
         val state = _uiState.value
+        val activeSize = state.size.coerceIn(1, 2)
         if (state.text.isBlank()) {
             _uiState.update { it.copy(feedbackMessage = "Vui lòng nhập nội dung chữ") }
             return
@@ -298,7 +303,7 @@ class MarqueeViewModel(
             return
         }
         val cleanText = MarqueeLayout.clean(state.text)
-        val layout = MarqueeLayout.fit(cleanText, state.size)
+        val layout = MarqueeLayout.fit(cleanText, activeSize)
         if (state.scrollMode != "scroll_left" && !layout.fits) {
             _uiState.update {
                 it.copy(
@@ -345,7 +350,7 @@ class MarqueeViewModel(
                             g = state.g,
                             b = state.b,
                             speed = state.speed,
-                            size = state.size,
+                            size = activeSize,
                             rainbow = state.rainbow,
                             scrollMode = state.scrollMode
                         )

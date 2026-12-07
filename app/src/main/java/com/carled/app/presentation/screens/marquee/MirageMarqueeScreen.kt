@@ -30,6 +30,42 @@ import com.carled.app.presentation.theme.Ink
 import kotlinx.coroutines.delay
 import kotlin.math.max
 
+private data class ProfileComparableSettings(
+    val text: String,
+    val size: Int,
+    val speed: Int,
+    val mode: String,
+    val r: Int,
+    val g: Int,
+    val b: Int,
+    val rainbow: Boolean,
+    val blinkSpeed: Int
+)
+
+private fun MarqueeUiState.toComparableSettings() = ProfileComparableSettings(
+    text = text,
+    size = size.coerceIn(1, 2),
+    speed = speed,
+    mode = scrollMode,
+    r = r,
+    g = g,
+    b = b,
+    rainbow = rainbow,
+    blinkSpeed = blinkSpeed
+)
+
+private fun TextProfile.toComparableSettings() = ProfileComparableSettings(
+    text = text,
+    size = size.coerceIn(1, 2),
+    speed = speed,
+    mode = mode,
+    r = r,
+    g = g,
+    b = b,
+    rainbow = rainbow,
+    blinkSpeed = blinkSpeed
+)
+
 @Composable
 fun MirageMarqueeScreen(
     vm: MarqueeViewModel,
@@ -50,9 +86,10 @@ fun MirageMarqueeScreen(
         }
     }
     var selectedCanvas by remember { mutableStateOf(canvasOptions.first()) }
+    val effectiveSize = state.size.coerceIn(1, 2)
 
-    val layout = remember(state.text, state.size, selectedCanvas.width, selectedCanvas.height) {
-        MarqueeLayout.fit(state.text, state.size, selectedCanvas.width, selectedCanvas.height)
+    val layout = remember(state.text, effectiveSize, selectedCanvas.width, selectedCanvas.height) {
+        MarqueeLayout.fit(state.text, effectiveSize, selectedCanvas.width, selectedCanvas.height)
     }
     val static = state.scrollMode != "scroll_left"
     val valid = state.text.isNotBlank() && state.text.all { it.code in 32..126 }
@@ -69,13 +106,21 @@ fun MirageMarqueeScreen(
     var updating by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<TextProfile?>(null) }
     var upgrade by remember { mutableStateOf(false) }
+    var pendingSwitchProfile by remember { mutableStateOf<TextProfile?>(null) }
+    var saveAfterUnsavedPrompt by remember { mutableStateOf(false) }
 
     val profileSettingsEnabled = enabled
     val editable = !profiles.busy && !state.isSending
     val selected = profiles.entries.firstOrNull { it.id == profiles.selectedId }
     val contentValid = valid && (!static || layout.fits)
 
-    var profileNameInput by remember(selected?.id) { mutableStateOf(selected?.name ?: "") }
+    val baselineSettings = remember(selected?.id, selected) {
+        selected?.toComparableSettings() ?: MarqueeUiState().toComparableSettings()
+    }
+    val hasProfileChanges = remember(state, baselineSettings) {
+        state.toComparableSettings() != baselineSettings
+    }
+
     var dialogNameInput by remember { mutableStateOf("") }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -134,7 +179,7 @@ fun MirageMarqueeScreen(
 
     val previewDoc = remember(
         state.text,
-        state.size,
+        effectiveSize,
         state.scrollMode,
         activeColorInt,
         scrollOffset,
@@ -146,7 +191,7 @@ fun MirageMarqueeScreen(
         when (state.scrollMode) {
             "scroll_left" -> MarqueeLayout.scrollingPreview(
                 text = state.text,
-                size = state.size,
+                size = effectiveSize,
                 color = activeColorInt,
                 offsetColumns = scrollOffset,
                 width = selectedCanvas.width,
@@ -162,36 +207,45 @@ fun MirageMarqueeScreen(
         (selectedCanvas.width.toFloat() / max(1, selectedCanvas.height).toFloat()).coerceIn(0.5f, 4f)
     }
 
-    val targetName = profileNameInput.trim().ifEmpty { selected?.name.orEmpty() }
-    val canUpdateNow = editable && contentValid && selected != null && targetName.isNotBlank()
-    val canCreateNow = editable && profiles.entries.size < profiles.plan.limit
+    val isEditingProfile = selected != null
+    val canSaveProfile = editable && contentValid &&
+            (if (isEditingProfile) true else profiles.entries.size < profiles.plan.limit)
 
-    val triggerUpdateProfile: () -> Unit = {
-        if (selected != null && targetName.isNotBlank()) {
-            vm.saveProfile(targetName, update = true) {
-                profileNameInput = targetName
+    val completeProfileSwitch: (TextProfile) -> Unit = { target ->
+        pendingSwitchProfile = null
+        choosing = false
+        vm.selectProfile(target.id)
+    }
+
+    val requestProfileSwitch: (TextProfile) -> Unit = { target ->
+        if (target.id != profiles.selectedId) {
+            if (hasProfileChanges) {
+                pendingSwitchProfile = target
+            } else {
+                completeProfileSwitch(target)
+            }
+        }
+    }
+
+    val triggerSaveProfile: () -> Unit = {
+        if (selected != null) {
+            if (hasProfileChanges) {
+                vm.saveProfile(selected.name, update = true) {}
             }
         } else {
-            updating = true
-            dialogNameInput = selected?.name.orEmpty()
+            updating = false
+            dialogNameInput = ""
             vm.clearProfileError()
             saving = true
         }
     }
 
-    val triggerCreateProfile: () -> Unit = {
-        vm.clearProfileError()
-        val defaults = MarqueeUiState()
-        val genericName = "Default Profile ${profiles.entries.size + 1}"
-        vm.updateText(defaults.text)
-        vm.updateSize(defaults.size)
-        vm.updateSpeed(defaults.speed)
-        vm.updateBlinkSpeed(defaults.blinkSpeed)
-        vm.updateScrollMode(defaults.scrollMode)
-        vm.updateColor(defaults.r, defaults.g, defaults.b)
-        if (state.rainbow != defaults.rainbow) vm.toggleRainbow()
-        vm.saveProfile(genericName, update = false) {
-            profileNameInput = genericName
+    val triggerRenameProfile: () -> Unit = {
+        if (selected != null) {
+            updating = true
+            dialogNameInput = selected.name
+            vm.clearProfileError()
+            saving = true
         }
     }
 
@@ -215,9 +269,10 @@ fun MirageMarqueeScreen(
                 sizeLabel = "${selectedCanvas.width}×${selectedCanvas.height}",
                 hasProfiles = vm.hasProfiles,
                 profileSettingsEnabled = profileSettingsEnabled,
-                profileNameInput = profileNameInput,
-                fallbackProfileName = selected?.name.orEmpty(),
-                onProfileNameChange = { profileNameInput = it.take(40) },
+                isEditingProfile = isEditingProfile,
+                hasProfileChanges = hasProfileChanges,
+                canSaveProfile = canSaveProfile,
+                onSaveProfile = triggerSaveProfile,
                 onOpenColor = { showColorDialog = true },
                 onSelectMode = vm::updateScrollMode,
                 onSpeedChange = vm::updateSpeed,
@@ -240,16 +295,20 @@ fun MirageMarqueeScreen(
             WindowFrame(
                 title = selected?.name?.ifBlank { null } ?: "Chạy mẫu chữ",
                 onClose = { if (enabled) back() },
+                initialName = selected?.name.orEmpty(),
+                onSaveTitle = if (editable && selected != null) { newName ->
+                    vm.saveProfile(newName, update = true) {}
+                } else null,
                 modifier = Modifier.fillMaxSize()
-            ) {
+            ){
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = bodyHeight)
                         .background(Color(0xFF23261F))
                         .verticalScroll(rememberScrollState())
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .padding(horizontal = 4.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     MarqueePreviewSection(
                         previewDoc = previewDoc,
@@ -257,15 +316,18 @@ fun MirageMarqueeScreen(
                         layout = layout,
                         staticMode = static,
                         scrollMode = state.scrollMode,
-                        size = layout.scale,
+                        size = effectiveSize,
                         connected = connected
+                    )
+                    MarqueeLetterSizeDropdown(
+                        size = effectiveSize,
+                        enabled = enabled,
+                        onSizeChange = vm::updateSize
                     )
                     MarqueeInputSection(
                         text = state.text,
-                        size = state.size,
                         enabled = enabled,
-                        onTextChange = vm::updateText,
-                        onSizeChange = vm::updateSize
+                        onTextChange = vm::updateText
                     )
                     if (state.isSending) {
                         LinearProgressIndicator(
@@ -325,39 +387,60 @@ fun MirageMarqueeScreen(
         )
     }
 
+    pendingSwitchProfile?.let { target ->
+        UnsavedProfileChangesDialog(
+            isExistingProfile = isEditingProfile,
+            canSave = canSaveProfile,
+            busy = profiles.busy,
+            onDismiss = { pendingSwitchProfile = null },
+            onDiscard = { completeProfileSwitch(target) },
+            onSave = {
+                if (selected != null) {
+                    vm.saveProfile(selected.name, update = true) {
+                        completeProfileSwitch(target)
+                    }
+                } else {
+                    saveAfterUnsavedPrompt = true
+                    updating = false
+                    dialogNameInput = ""
+                    vm.clearProfileError()
+                    saving = true
+                }
+            }
+        )
+    }
+
     MarqueeProfileDialogs(
         profiles = profiles,
         editable = editable,
-        canUpdateNow = canUpdateNow,
-        canCreateNow = canCreateNow,
         choosing = choosing,
         saving = saving,
         updating = updating,
         dialogNameInput = dialogNameInput,
         deleting = deleting,
         upgrade = upgrade,
-        onUpdateProfile = triggerUpdateProfile,
-        onCreateProfile = triggerCreateProfile,
         onDialogNameChange = { dialogNameInput = it.take(40) },
         onDismissChoosing = { choosing = false },
-        onSelectProfile = { profile ->
-            vm.selectProfile(profile.id)
-            profileNameInput = profile.name
-            choosing = false
-        },
+        onSelectProfile = requestProfileSwitch,
         onRequestDelete = { deleting = it },
-        onDismissSaving = { saving = false },
+        onDismissSaving = {
+            saving = false
+            saveAfterUnsavedPrompt = false
+        },
         onConfirmSave = {
             val cleanName = dialogNameInput.trim()
+            val pendingTarget = if (saveAfterUnsavedPrompt) pendingSwitchProfile else null
             vm.saveProfile(cleanName, updating) {
-                profileNameInput = cleanName
                 saving = false
+                saveAfterUnsavedPrompt = false
+                if (pendingTarget != null) {
+                    completeProfileSwitch(pendingTarget)
+                }
             }
         },
         onDismissDelete = { deleting = null },
         onConfirmDelete = { profile ->
             vm.deleteProfile(profile.id) {
-                if (selected?.id == profile.id) profileNameInput = ""
                 deleting = null
             }
         },
