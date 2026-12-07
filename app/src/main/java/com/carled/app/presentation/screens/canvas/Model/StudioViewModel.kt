@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.carled.app.data.ble.BleProtocolHelper
 import com.carled.app.data.ble.TouchPoint
+import com.carled.app.domain.model.LedMode
 import com.carled.app.domain.model.TelemetryEvent
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.usecase.ble.BleUseCases
@@ -54,6 +55,7 @@ data class SelectionRect(val x0: Int, val y0: Int, val x1: Int, val y1: Int) {
 data class StudioState(
     val document: PixelDocument? = null,
     val name: String = "Thiết kế của tôi",
+    val isExistingDraft: Boolean = false,
     val tool: PixelTool = PixelTool.PEN,
     val color: Int = 0xff89c89b.toInt(),
     val brushSize: Int = 1,
@@ -111,6 +113,7 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
             _state.value = StudioState(
                 document = saved,
                 name = draft?.name ?: "Thiết kế của tôi",
+                isExistingDraft = draft != null,
                 palettes = store.palettes()
             )
         }.onFailure { feedback("Không thể đọc bản nháp hoặc bảng màu đã lưu.") }
@@ -142,15 +145,13 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
                             val document = state.document ?: return@withLock false
                             val totalPixels = document.width * document.height
                             val useFrames = document.width == 64 && document.height == 32 &&
-                                ble.sendLiveFrame.isSupported()
+                                    ble.sendLiveFrame.isSupported()
                             legacyPacing = !useFrames
                             if (useFrames) {
                                 val target = livePixels(document)
                                 val sent = wire
                                 val changedCount = if (sent == null || sent.size != totalPixels) Int.MAX_VALUE
                                 else target.indices.count { target[it] != sent[it] }
-                                // Big changes (first sync, fill, clear, undo, import) go out as one
-                                // frame the LED shows at once; small stroke diffs stay on 0x1A batches.
                                 if (changedCount > LIVE_FRAME_THRESHOLD) {
                                     _state.update { it.copy(syncing = true) }
                                     ble.sendLiveFrame(BleProtocolHelper.encodeRgb565Le(target))
@@ -191,7 +192,6 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
                             true
                         }
                         if (!more) break
-                        // ACKs already pace frame-capable LEDs; keep the old pause for older firmware.
                         if (legacyPacing) delay(40)
                     }
                 } catch (e: CancellationException) {
@@ -676,31 +676,58 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
         }
     }
 
-    fun save(onSaved: () -> Unit = {}) {
+    fun save(customName: String? = null, onSaved: () -> Unit = {}) {
         val s = _state.value; if (s.sending) return
         val d = s.document ?: return
+        val targetName = (customName ?: s.name).trim().ifBlank { "Thiết kế của tôi" }.take(80)
         viewModelScope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
                     store.save(
                         PixelDraft(
                             id,
-                            s.name.ifBlank { "Thiết kế của tôi" },
+                            targetName,
                             d
                         )
                     )
                 }
             }
                 .onSuccess {
-                    saved = d; savedName = s.name; _state.update {
+                    saved = d; savedName = targetName; _state.update {
                     it.copy(
-                        dirty = isEffectivelyDirty(it.document, it.name),
-                        feedback = "Đã lưu bản nháp trên điện thoại"
+                        name = targetName,
+                        isExistingDraft = true,
+                        dirty = isEffectivelyDirty(it.document, targetName),
+                        feedback = "Đã lưu bản nháp $targetName trên điện thoại"
                     )
                 }
                     onSaved()
                 }
                 .onFailure { feedback("Không thể lưu bản nháp: ${it.message}") }
+        }
+    }
+
+    fun stopProjection() {
+        if (_state.value.sending) return
+        if (!_state.value.connected) {
+            feedback("Kết nối thiết bị trước khi dừng hiển thị."); return
+        }
+        _state.update { it.copy(sending = true, feedback = null) }
+        viewModelScope.launch {
+            try {
+                writes.withLock {
+                    generation++
+                    wire = null
+                    ble.sendModeCommand(LedMode.STATIC_COLOR, 50)
+                }
+                feedback("Đã dừng hiển thị (chuyển về Màu tĩnh).")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                feedback("Không dừng được hiển thị: ${e.message}")
+            } finally {
+                _state.update { it.copy(sending = false) }
+            }
         }
     }
 

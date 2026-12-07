@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -49,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.carled.app.presentation.components.HardButton
+import com.carled.app.presentation.components.HardTextField
 import com.carled.app.presentation.components.MirageInk
 import com.carled.app.presentation.components.MirageMuted
 import com.carled.app.presentation.components.MirageSage
@@ -94,6 +94,9 @@ fun StudioScreen(
     var panel by remember { mutableStateOf<String?>(null) }
     var showMenu by remember { mutableStateOf(false) }
     var leave by remember { mutableStateOf(false) }
+    var showNameDialog by remember { mutableStateOf(false) }
+    var draftNameInput by remember { mutableStateOf("") }
+    var saveAndExitAfterName by remember { mutableStateOf(false) }
     var image by remember { mutableStateOf<Bitmap?>(null) }
     var imageBusy by remember { mutableStateOf(false) }
     var imageError by remember { mutableStateOf<String?>(null) }
@@ -138,6 +141,19 @@ fun StudioScreen(
         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
+    fun requestSave(exitWhenDone: Boolean = false) {
+        if (state.sending || doc == null) return
+        if (state.isExistingDraft) {
+            viewModel.save {
+                if (exitWhenDone) onBack()
+            }
+        } else {
+            draftNameInput = state.name.takeIf { it.isNotBlank() && it != "Thiết kế của tôi" }.orEmpty()
+            saveAndExitAfterName = exitWhenDone
+            showNameDialog = true
+        }
+    }
+
     fun back() {
         val hasActualWork = doc?.hasDrawnContent() == true
         if (state.sending) viewModel.feedback("Đang gửi nội dung. Chờ thiết bị phản hồi trước khi rời màn hình.")
@@ -153,32 +169,15 @@ fun StudioScreen(
     Scaffold(
         containerColor = Cream,
         bottomBar = {
-            if (doc != null) Column {
+            if (doc != null) {
                 CanvasBottomBar(
                     state = state,
                     vm = viewModel,
                     onImport = { if (!state.sending && !imageBusy) selectImage() },
-                    onBack = ::back
+                    onOpenMenu = { showMenu = true },
+                    onSaveDraft = { requestSave(exitWhenDone = false) },
+                    onExportToGallery = { showExportDialog = true }
                 )
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(Cream)
-                        .border(width = 1.dp, color = MirageInk.copy(alpha = .15f))
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "${doc.width} × ${doc.height}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MirageInk,
-                        modifier = Modifier
-                            .border(1.dp, MirageInk, RoundedCornerShape(4.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                    BasicTextFieldFilename(state.name, viewModel::name)
-                }
             }
         }
     ) { padding ->
@@ -188,11 +187,14 @@ fun StudioScreen(
                 .fillMaxSize()
                 .background(Ink)
         ) {
-            LiveEditorTitleBar(syncing = state.syncing, onClose = ::back)
+            LiveEditorTitleBar(
+                title = state.name.ifBlank { "Live editor" },
+                syncing = state.syncing,
+                onClose = ::back
+            )
             Row(Modifier.fillMaxSize()) {
                 CanvasSidebar(
                     state = state, vm = viewModel,
-                    onMenu = { showMenu = true },
                     onOptions = { panel = "options" },
                     onColor = { panel = "colors" },
                     onText = { panel = "text" }
@@ -268,6 +270,66 @@ fun StudioScreen(
         onCreate = { w, h -> viewModel.create(w, h) }
     )
 
+    if (showNameDialog) {
+        Dialog(
+            onDismissRequest = {
+                showNameDialog = false
+                saveAndExitAfterName = false
+            },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            WindowFrame(
+                title = "Lưu thiết kế mới",
+                onClose = {
+                    showNameDialog = false
+                    saveAndExitAfterName = false
+                },
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .widthIn(max = 420.dp)
+                    .padding(14.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Cream)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Đặt tên cho thiết kế để lưu vào danh sách bản nháp.",
+                        color = MirageMuted,
+                        fontSize = 12.sp
+                    )
+                    HardTextField(
+                        value = draftNameInput,
+                        onValueChange = { draftNameInput = it.take(40) },
+                        label = "Tên thiết kế",
+                        enabled = !state.sending,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    HardButton(
+                        text = "Lưu",
+                        onClick = {
+                            val cleanName = draftNameInput.trim()
+                            val shouldExit = saveAndExitAfterName
+                            showNameDialog = false
+                            saveAndExitAfterName = false
+                            viewModel.save(customName = cleanName) {
+                                if (shouldExit) onBack()
+                            }
+                        },
+                        enabled = draftNameInput.isNotBlank() && !state.sending,
+                        shadowOffset = 3.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                    )
+                }
+            }
+        }
+    }
+
     if (leave) {
         Dialog(
             onDismissRequest = { leave = false },
@@ -286,7 +348,7 @@ fun StudioScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Text(
-                        text = "Thay đổi chưa lưu sẽ bị mất. Chọn Lưu vào Gallery để giữ bản vẽ trên điện thoại. LIVE không tự lưu.",
+                        text = "Thay đổi chưa lưu sẽ bị mất. Chọn Lưu để giữ bản vẽ trên điện thoại. LIVE không tự lưu.",
                         color = Ink,
                         fontSize = 14.sp,
                         lineHeight = 20.sp
@@ -295,7 +357,7 @@ fun StudioScreen(
                         text = "Lưu & Thoát",
                         onClick = {
                             leave = false
-                            viewModel.save { onBack() }
+                            requestSave(exitWhenDone = true)
                         },
                         filled = true,
                         shadowOffset = 3.dp,
@@ -337,8 +399,7 @@ fun StudioScreen(
     if (showMenu) NavMenuSheet(
         state = state,
         onSendToLed = viewModel::send,
-        onSaveDraft = viewModel::save,
-        onExportToGallery = { showExportDialog = true },
+        onStopProjection = viewModel::stopProjection,
         close = { showMenu = false }
     )
 
@@ -384,7 +445,7 @@ private fun mirrorLabel(m: MirrorMode) = when (m) {
 }
 
 @Composable
-private fun LiveEditorTitleBar(syncing: Boolean, onClose: () -> Unit) {
+private fun LiveEditorTitleBar(title: String, syncing: Boolean, onClose: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -402,10 +463,13 @@ private fun LiveEditorTitleBar(syncing: Boolean, onClose: () -> Unit) {
                 .border(1.5.dp, Ink, CircleShape)
         )
         Text(
-            "Live editor",
+            text = title,
             color = Ink,
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .padding(start = 8.dp)
                 .weight(1f)
@@ -429,37 +493,6 @@ private fun LiveEditorTitleBar(syncing: Boolean, onClose: () -> Unit) {
         ) {
             Text("X", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
-    }
-}
-
-@Composable
-private fun BasicTextFieldFilename(value: String, onChange: (String) -> Unit) {
-    var editing by remember { mutableStateOf(false) }
-    if (editing) {
-        OutlinedTextField(
-            value = value, onValueChange = onChange, singleLine = true,
-            modifier = Modifier
-                .widthIn(max = 180.dp)
-                .testTag("filenameField"),
-            textStyle = MaterialTheme.typography.labelLarge,
-            trailingIcon = {
-                IconButton(onClick = { editing = false }) {
-                    Icon(
-                        Icons.Default.Check,
-                        "Xong"
-                    )
-                }
-            }
-        )
-    } else {
-        Text(
-            value.ifBlank { "Filename" },
-            style = MaterialTheme.typography.labelLarge,
-            color = MirageInk,
-            modifier = Modifier
-                .clickable { editing = true }
-                .testTag("filenameLabel")
-        )
     }
 }
 

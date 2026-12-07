@@ -1,9 +1,27 @@
 package com.carled.app.presentation.screens.main
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,52 +60,37 @@ private val LibraryCardBorder = 3.dp
 private const val PageSize = 8
 private const val DraftsPageSize = 3
 
-enum class LibraryTab(val label: String) {
-    GALLERY("Tự thiết kế"),
-    PICTURES("Thư viện ảnh")
-}
-
 private enum class PictureFilter(val label: String) {
+    CREATE_DESIGN("Tự thiết kế"),
     OWNED_CHARACTERS("Kho ảnh web"),
-    LOCAL_DRAFTS("Ảnh tự thiết kế đã lưu")
+    DEVICE_GALLERY("Kho ảnh của bạn")
 }
 
 private sealed interface PictureDetailItem {
     data class OwnedCharacter(val character: CustomerOwnedCharacterResponse) : PictureDetailItem
     data class LocalDraft(val draft: PixelDraft) : PictureDetailItem
+    data class DeviceImage(val photo: DevicePhoto) : PictureDetailItem
 }
 
 @Composable
 fun ContentLibraryScreen(
     userId: String,
     openCanvas: (String?) -> Unit,
-    back: () -> Unit = {},
-    initialTab: LibraryTab = LibraryTab.GALLERY
+    back: () -> Unit = {}
 ) {
-    var tab by remember { mutableStateOf(initialTab) }
-    val tabLabels = remember { LibraryTab.entries.map { it.label } }
-
     WindowFrame(
         title = "Thư viện nội dung",
         onClose = back,
         modifier = Modifier.fillMaxSize()
     ) {
-        HardTabRow(
-            tabs = tabLabels,
-            selectedIndex = tab.ordinal,
-            onSelectTab = { index -> tab = LibraryTab.entries[index] }
-        )
-
-        when (tab) {
-            LibraryTab.GALLERY -> GalleryTab(openCanvas = openCanvas)
-            LibraryTab.PICTURES -> PictureGridContent(userId = userId)
-        }
+        PictureGridContent(userId = userId, openCanvas = openCanvas)
     }
 }
 
 @Composable
-private fun GalleryTab(
+private fun CreateDesignContent(
     openCanvas: (String?) -> Unit,
+    onProject: (PixelDraft) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -149,7 +152,8 @@ private fun GalleryTab(
                         SavedDraftCard(
                             draft = draft,
                             onOpen = { openCanvas(draft.id) },
-                            onDelete = { draftPendingAction = draft }
+                            onDelete = { draftPendingAction = draft },
+                            onProject = { onProject(draft) }
                         )
                     }
 
@@ -284,6 +288,7 @@ private fun SavedDraftCard(
     draft: PixelDraft,
     onOpen: () -> Unit,
     onDelete: () -> Unit,
+    onProject: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val safeHeight = draft.document.height.coerceAtLeast(1).toFloat()
@@ -343,6 +348,21 @@ private fun SavedDraftCard(
                     painter = painterResource(R.drawable.ic_edit),
                     contentDescription = "Sửa bản nháp",
                     tint = Color.Unspecified,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .flatSurface(color = GreenLight, borderWidth = HardStyle.Border)
+                    .clickable(onClick = onProject),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Default.Cast,
+                    contentDescription = "Chiếu lên LED",
+                    tint = Ink,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -486,10 +506,11 @@ private fun PaginationControls(
 @Composable
 private fun PictureGridContent(
     userId: String,
+    openCanvas: (String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val viewModel: ContentLibraryViewModel = viewModel(key = "contentLibrary:$userId")
+    val context = LocalContext.current
     var filter by remember { mutableStateOf(PictureFilter.OWNED_CHARACTERS) }
     var page by remember { mutableIntStateOf(0) }
     var selectedItem by remember { mutableStateOf<PictureDetailItem?>(null) }
@@ -502,7 +523,9 @@ private fun PictureGridContent(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -513,12 +536,17 @@ private fun PictureGridContent(
                     onClick = { filter = option }
                 )
             }
-            if (filter == PictureFilter.OWNED_CHARACTERS) {
-                Spacer(Modifier.weight(1f))
-                val refreshing = ownedCharactersState is Resource.Loading
-                Box(
+        }
+
+        if (filter == PictureFilter.OWNED_CHARACTERS) {
+            val refreshing = ownedCharactersState is Resource.Loading
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
                     Modifier
-                        .size(40.dp)
                         .flatSurface(color = Cream, borderWidth = LibraryCardBorder)
                         .clickable(
                             enabled = !refreshing,
@@ -528,24 +556,46 @@ private fun PictureGridContent(
                                 page = 0
                                 viewModel.loadOwnedCharacters()
                             }
-                        ),
-                    contentAlignment = Alignment.Center
+                        )
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (refreshing) {
-                        CircularProgressIndicator(Modifier.size(18.dp), color = Ink, strokeWidth = 2.dp)
+                        CircularProgressIndicator(Modifier.size(16.dp), color = Ink, strokeWidth = 2.dp)
                     } else {
                         Icon(
                             Icons.Default.Refresh,
                             contentDescription = "Tải lại danh sách Character",
                             tint = Ink,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
+                    Text(
+                        text = "Tải lại",
+                        color = Ink,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
                 }
             }
         }
 
         when (filter) {
+            PictureFilter.CREATE_DESIGN -> {
+                CreateDesignContent(
+                    openCanvas = openCanvas,
+                    onProject = { draft -> selectedItem = PictureDetailItem.LocalDraft(draft) }
+                )
+            }
+
+            PictureFilter.DEVICE_GALLERY -> {
+                DeviceGalleryContent(
+                    viewModel = viewModel,
+                    onPhotoClick = { photo -> selectedItem = PictureDetailItem.DeviceImage(photo) }
+                )
+            }
+
             PictureFilter.OWNED_CHARACTERS -> {
                 when (val s = ownedCharactersState) {
                     is Resource.Loading -> Box(
@@ -616,54 +666,6 @@ private fun PictureGridContent(
                 }
             }
 
-            PictureFilter.LOCAL_DRAFTS -> {
-                val drafts = remember {
-                    runCatching { PixelDraftStore(context).drafts() }.getOrDefault(emptyList())
-                }
-                if (drafts.isEmpty()) {
-                    EmptyRow("Chưa có bản vẽ nào được lưu. Vẽ DIY ở tab Tự thiết kế rồi lưu nháp.")
-                } else {
-                    val totalPages = ceil(drafts.size.toFloat() / PageSize).toInt().coerceAtLeast(1)
-                    val safePage = page.coerceIn(0, totalPages - 1)
-                    val pageItems = remember(drafts, safePage) {
-                        drafts.drop(safePage * PageSize).take(PageSize)
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        pageItems.chunked(2).forEach { rowItems ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                rowItems.forEach { draft ->
-                                    LocalDraftCell(
-                                        draft = draft,
-                                        onClick = {
-                                            selectedItem = PictureDetailItem.LocalDraft(draft)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                if (rowItems.size == 1) {
-                                    Spacer(Modifier.weight(1f))
-                                }
-                            }
-                        }
-
-                        PaginationControls(
-                            currentPage = safePage,
-                            totalPages = totalPages,
-                            onPrevious = { page = (safePage - 1).coerceAtLeast(0) },
-                            onNext = { page = (safePage + 1).coerceAtMost(totalPages - 1) }
-                        )
-                    }
-                }
-            }
         }
     }
 
@@ -673,6 +675,7 @@ private fun PictureGridContent(
             when (item) {
                 is PictureDetailItem.OwnedCharacter -> viewModel.prepareCharacter(item.character)
                 is PictureDetailItem.LocalDraft -> viewModel.prepareDraft(item.draft)
+                is PictureDetailItem.DeviceImage -> viewModel.prepareDevicePhoto(context, item.photo)
             }
         }
         PictureDetailModal(
@@ -689,6 +692,7 @@ private fun PictureGridContent(
                 when (item) {
                     is PictureDetailItem.OwnedCharacter -> viewModel.quickProjectCharacter(item.character)
                     is PictureDetailItem.LocalDraft -> viewModel.quickProjectDraft(item.draft)
+                    is PictureDetailItem.DeviceImage -> viewModel.quickProjectDevicePhoto(context, item.photo)
                 }
             }
         )
@@ -749,6 +753,7 @@ private fun PictureDetailModal(
             title = when (item) {
                 is PictureDetailItem.OwnedCharacter -> item.character.characterName
                 is PictureDetailItem.LocalDraft -> item.draft.name
+                is PictureDetailItem.DeviceImage -> item.photo.name
             },
             modifier = Modifier.fillMaxWidth().fillMaxHeight(0.9f),
             onClose = if (!busy) onDismiss else null,
@@ -803,6 +808,15 @@ private fun PictureDetailModal(
                     val d = item.draft
                     Text(
                         text = "Resolution: ${d.document.width}×${d.document.height} · Số khung hình: ${editorState.frameCount.coerceAtLeast(1)} · Delay: ${editorState.frameDelayMs} ms",
+                        color = Ink,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                is PictureDetailItem.DeviceImage -> {
+                    val p = item.photo
+                    Text(
+                        text = "Ảnh gốc: ${p.width}×${p.height} · Số khung hình: ${editorState.frameCount.coerceAtLeast(1)}",
                         color = Ink,
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.bodyMedium
@@ -931,27 +945,6 @@ private fun TruncatableTitle(
 }
 
 @Composable
-private fun LocalDraftCell(
-    draft: PixelDraft,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier
-            .hardSurface(color = Cream, borderWidth = LibraryCardBorder, shadowColor = Ink)
-            .clickable(onClick = onClick)
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        PixelPreview(
-            draft.document,
-            Modifier.fillMaxWidth().aspectRatio(1f)
-        )
-        TruncatableTitle(title = draft.name)
-    }
-}
-
-@Composable
 private fun OwnedCharacterCell(
     character: CustomerOwnedCharacterResponse,
     modifier: Modifier = Modifier,
@@ -968,4 +961,261 @@ private fun OwnedCharacterCell(
         TruncatableTitle(title = character.characterName)
         Text("${character.frameCount} khung hình", color = MirageMuted, style = MaterialTheme.typography.labelSmall)
     }
+}
+
+private fun galleryPermissions(): Array<String> = when {
+    Build.VERSION.SDK_INT >= 34 -> arrayOf(
+        Manifest.permission.READ_MEDIA_IMAGES,
+        Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+    )
+    Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+    else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+}
+
+// On Android 14+ the user may grant only "selected photos", which still lets MediaStore return those photos.
+private fun hasGalleryAccess(context: Context): Boolean =
+    galleryPermissions().any {
+        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+    }
+
+@Composable
+private fun DeviceGalleryContent(
+    viewModel: ContentLibraryViewModel,
+    onPhotoClick: (DevicePhoto) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val state by viewModel.galleryState.collectAsState()
+    var hasAccess by remember { mutableStateOf(hasGalleryAccess(context)) }
+    var permissionDenied by remember { mutableStateOf(false) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        hasAccess = hasGalleryAccess(context)
+        permissionDenied = !hasAccess
+    }
+
+    // Ask for permission automatically the first time the tab is opened; the buttons below remain as a fallback.
+    LaunchedEffect(hasAccess) {
+        if (hasAccess) {
+            viewModel.loadDeviceGallery(context, 0)
+        } else if (!viewModel.galleryPermissionAutoRequested) {
+            viewModel.galleryPermissionAutoRequested = true
+            permissionLauncher.launch(galleryPermissions())
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (!hasAccess) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .flatSurface(color = Cream, borderWidth = LibraryCardBorder)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Cho phép ứng dụng đọc ảnh trong điện thoại để chọn ảnh chiếu lên LED.",
+                    color = Ink,
+                    fontSize = 14.sp
+                )
+                HardButton(
+                    text = "Cấp quyền truy cập ảnh",
+                    onClick = { permissionLauncher.launch(galleryPermissions()) },
+                    shadowOffset = HardStyle.CardOffset,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                )
+                if (permissionDenied) {
+                    HardButton(
+                        text = "Mở cài đặt ứng dụng",
+                        onClick = {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", context.packageName, null)
+                                )
+                            )
+                        },
+                        filled = false,
+                        shadowOffset = HardStyle.CardOffset,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                    )
+                }
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (state.totalCount > 0) "${state.totalCount} ảnh trong điện thoại" else "",
+                    color = MirageMuted,
+                    fontSize = 12.sp
+                )
+                Row(
+                    Modifier
+                        .flatSurface(color = Cream, borderWidth = LibraryCardBorder)
+                        .clickable(
+                            enabled = !state.isLoading,
+                            role = Role.Button,
+                            onClickLabel = "Tải lại kho ảnh",
+                            onClick = { viewModel.loadDeviceGallery(context, state.page) }
+                        )
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (state.isLoading) {
+                        CircularProgressIndicator(Modifier.size(16.dp), color = Ink, strokeWidth = 2.dp)
+                    } else {
+                        Icon(
+                            Icons.Default.Refresh,
+                            contentDescription = "Tải lại kho ảnh",
+                            tint = Ink,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Text("Tải lại", color = Ink, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
+
+            when {
+                state.error != null -> Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .flatSurface(color = Cream, borderWidth = LibraryCardBorder)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
+                    MirageButton(
+                        "Thử lại",
+                        { viewModel.loadDeviceGallery(context, state.page) },
+                        Modifier.fillMaxWidth()
+                    )
+                }
+
+                state.isLoading && state.photos.isEmpty() -> Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(180.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = Ink)
+                }
+
+                state.photos.isEmpty() -> EmptyRow("Không tìm thấy ảnh nào trong thư viện điện thoại.")
+
+                else -> Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    state.photos.chunked(2).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            rowItems.forEach { photo ->
+                                DevicePhotoCell(
+                                    photo = photo,
+                                    onClick = { onPhotoClick(photo) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (rowItems.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+
+                    PaginationControls(
+                        currentPage = state.page,
+                        totalPages = state.totalPages,
+                        onPrevious = {
+                            if (!state.isLoading) viewModel.loadDeviceGallery(context, state.page - 1)
+                        },
+                        onNext = {
+                            if (!state.isLoading) viewModel.loadDeviceGallery(context, state.page + 1)
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DevicePhotoCell(
+    photo: DevicePhoto,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier
+            .hardSurface(color = Cream, borderWidth = LibraryCardBorder, shadowColor = Ink)
+            .clickable(onClick = onClick)
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        DevicePhotoThumbnail(
+            photo = photo,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+        )
+        TruncatableTitle(title = photo.name)
+        Text(
+            text = if (photo.isGif) "GIF · ${photo.width}×${photo.height}" else "${photo.width}×${photo.height}",
+            color = MirageMuted,
+            style = MaterialTheme.typography.labelSmall
+        )
+    }
+}
+
+@Composable
+private fun DevicePhotoThumbnail(photo: DevicePhoto, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, photo.uri) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { decodeThumbnail(context, photo.uri) }.getOrNull()
+        }
+    }
+    Box(
+        modifier = modifier.flatSurface(color = Cream, borderWidth = HardStyle.Border),
+        contentAlignment = Alignment.Center
+    ) {
+        val image = bitmap
+        if (image != null) {
+            Image(
+                bitmap = image,
+                contentDescription = photo.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            CircularProgressIndicator(Modifier.size(20.dp), color = Ink, strokeWidth = 2.dp)
+        }
+    }
+}
+
+private fun decodeThumbnail(context: Context, uri: Uri, targetPx: Int = 320): ImageBitmap? {
+    val resolver = context.contentResolver
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    resolver.openInputStream(uri).use { BitmapFactory.decodeStream(it, null, bounds) }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= targetPx) sample *= 2
+    return resolver.openInputStream(uri).use { input ->
+        BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply { inSampleSize = sample })
+    }?.asImageBitmap()
 }

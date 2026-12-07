@@ -1,7 +1,13 @@
 package com.carled.app.presentation.screens.main
 
+import android.content.ContentResolver
+import android.content.ContentUris
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Bundle
+import android.provider.MediaStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.carled.app.core.common.Resource
@@ -38,6 +44,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 
 sealed class QuickProjectionStatus {
@@ -66,6 +73,33 @@ data class LibraryProjectionEditorState(
     val status: QuickProjectionStatus = QuickProjectionStatus.Idle
 )
 
+internal const val DEVICE_GALLERY_PAGE_SIZE = 8
+private const val MAX_GIF_BYTES = 8 * 1024 * 1024
+
+data class DevicePhoto(
+    val id: Long,
+    val uri: Uri,
+    val name: String,
+    val mimeType: String,
+    val width: Int,
+    val height: Int
+) {
+    val isGif: Boolean get() = mimeType.equals("image/gif", ignoreCase = true)
+}
+
+data class DeviceGalleryState(
+    val isLoading: Boolean = false,
+    val page: Int = 0,
+    val totalCount: Int = 0,
+    val photos: List<DevicePhoto> = emptyList(),
+    val error: String? = null
+) {
+    val totalPages: Int
+        get() = ((totalCount + DEVICE_GALLERY_PAGE_SIZE - 1) / DEVICE_GALLERY_PAGE_SIZE).coerceAtLeast(1)
+}
+
+private class GalleryQueryResult(val page: Int, val total: Int, val photos: List<DevicePhoto>)
+
 internal class ContentLibraryViewModel(
     private val repository: CharacterRepository = ServiceLocator.characterRepository,
     private val ble: BleUseCases = ServiceLocator.bleUseCases,
@@ -80,6 +114,13 @@ internal class ContentLibraryViewModel(
 
     val quickProjection: StateFlow<QuickProjectionStatus>
         get() = MutableStateFlow(_editorState.value.status).asStateFlow()
+
+    private val _galleryState = MutableStateFlow(DeviceGalleryState())
+    val galleryState: StateFlow<DeviceGalleryState> = _galleryState.asStateFlow()
+    private var galleryJob: Job? = null
+
+    /** True once the photo permission dialog has been shown automatically in this session. */
+    var galleryPermissionAutoRequested: Boolean = false
 
     private var sourceFrames: List<GifFrameDecoder.DecodedFrame> = emptyList()
     private var preparedDocuments: List<PixelDocument> = emptyList()
@@ -160,6 +201,194 @@ internal class ContentLibraryViewModel(
                 }
             }
         }
+    }
+
+    // ---------------------------------------------------------------------------------
+    // "Kho ảnh của bạn" — photos from the phone's own library (MediaStore), paginated
+    // ---------------------------------------------------------------------------------
+
+    fun loadDeviceGallery(context: Context, page: Int = 0) {
+        val appContext = context.applicationContext
+        galleryJob?.cancel()
+        _galleryState.update { it.copy(isLoading = true, error = null) }
+        galleryJob = viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { queryDevicePhotos(appContext, page) }
+                _galleryState.value = DeviceGalleryState(
+                    isLoading = false,
+                    page = result.page,
+                    totalCount = result.total,
+                    photos = result.photos
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SecurityException) {
+                _galleryState.update {
+                    it.copy(isLoading = false, error = "Ứng dụng chưa có quyền đọc ảnh trong điện thoại.")
+                }
+            } catch (e: Exception) {
+                _galleryState.update {
+                    it.copy(isLoading = false, error = "Không đọc được thư viện ảnh: ${e.message ?: "lỗi không xác định"}")
+                }
+            }
+        }
+    }
+
+    private fun queryDevicePhotos(context: Context, requestedPage: Int): GalleryQueryResult {
+        val resolver = context.contentResolver
+        val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val sortArgs = Bundle().apply {
+            putStringArray(ContentResolver.QUERY_ARG_SORT_COLUMNS, arrayOf(MediaStore.Images.Media.DATE_ADDED))
+            putInt(ContentResolver.QUERY_ARG_SORT_DIRECTION, ContentResolver.QUERY_SORT_DIRECTION_DESCENDING)
+        }
+
+        val total = resolver.query(collection, arrayOf(MediaStore.Images.Media._ID), sortArgs, null)
+            ?.use { it.count } ?: 0
+        if (total == 0) return GalleryQueryResult(0, 0, emptyList())
+
+        val totalPages = ((total + DEVICE_GALLERY_PAGE_SIZE - 1) / DEVICE_GALLERY_PAGE_SIZE).coerceAtLeast(1)
+        val page = requestedPage.coerceIn(0, totalPages - 1)
+
+        val pageArgs = Bundle(sortArgs).apply {
+            putInt(ContentResolver.QUERY_ARG_LIMIT, DEVICE_GALLERY_PAGE_SIZE)
+            putInt(ContentResolver.QUERY_ARG_OFFSET, page * DEVICE_GALLERY_PAGE_SIZE)
+        }
+        val projection = arrayOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.DISPLAY_NAME,
+            MediaStore.Images.Media.MIME_TYPE,
+            MediaStore.Images.Media.WIDTH,
+            MediaStore.Images.Media.HEIGHT
+        )
+
+        val photos = mutableListOf<DevicePhoto>()
+        resolver.query(collection, projection, pageArgs, null)?.use { cursor ->
+            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+            val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+            val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE)
+            val widthCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.WIDTH)
+            val heightCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.HEIGHT)
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idCol)
+                photos += DevicePhoto(
+                    id = id,
+                    uri = ContentUris.withAppendedId(collection, id),
+                    name = cursor.getString(nameCol) ?: "Ảnh $id",
+                    mimeType = cursor.getString(mimeCol) ?: "image/*",
+                    width = cursor.getInt(widthCol),
+                    height = cursor.getInt(heightCol)
+                )
+            }
+        }
+        return GalleryQueryResult(page, total, photos)
+    }
+
+    fun prepareDevicePhoto(context: Context, photo: DevicePhoto) {
+        prepareJob?.cancel(); rasterizeJob?.cancel(); animationJob?.cancel()
+        sourceFrames = emptyList(); preparedDocuments = emptyList()
+        activeWidth = 64; activeHeight = 32
+        activeDelayMs = 200
+        val appContext = context.applicationContext
+
+        _editorState.update {
+            it.copy(
+                isPreparing = true,
+                fitMode = FitMode.CONTAIN,
+                brightnessPercent = 100,
+                contrastPercent = 100,
+                frameCount = 0,
+                frameDelayMs = activeDelayMs,
+                previewDocument = null,
+                previewBitmap = null,
+                status = QuickProjectionStatus.Decoding
+            )
+        }
+
+        prepareJob = viewModelScope.launch {
+            try {
+                val decoded = withContext(Dispatchers.IO) { decodeDeviceImage(appContext, photo, activeDelayMs) }
+                ensureActive()
+                sourceFrames = decoded
+                _editorState.update {
+                    it.copy(
+                        isPreparing = false,
+                        frameCount = decoded.size,
+                        frameDelayMs = activeDelayMs,
+                        status = QuickProjectionStatus.Idle
+                    )
+                }
+                rasterizeCurrentFrames()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _editorState.update {
+                    it.copy(
+                        isPreparing = false,
+                        status = QuickProjectionStatus.Error(e.message ?: "Không đọc được ảnh từ điện thoại.")
+                    )
+                }
+            }
+        }
+    }
+
+    fun quickProjectDevicePhoto(context: Context, photo: DevicePhoto) {
+        startQuickProjection {
+            if (preparedDocuments.isEmpty()) {
+                prepareDevicePhoto(context, photo)
+                prepareJob?.join()
+                rasterizeJob?.join()
+            }
+            val docs = preparedDocuments.takeIf { it.isNotEmpty() } ?: error("Chưa có khung hình sẵn sàng để chiếu.")
+            val combined = withContext(Dispatchers.Default) {
+                docs.map { it.rgb565() }.reduce { acc, f -> acc + f }
+            }
+            sendToLed(
+                rgb565Data = combined,
+                width = docs.first().width,
+                height = docs.first().height,
+                frameCount = docs.size,
+                frameDelayMs = activeDelayMs
+            )
+        }
+    }
+
+    private fun decodeDeviceImage(
+        context: Context,
+        photo: DevicePhoto,
+        delayMs: Int
+    ): List<GifFrameDecoder.DecodedFrame> {
+        val resolver = context.contentResolver
+
+        if (photo.isGif) {
+            val bytes = resolver.openInputStream(photo.uri).use { input ->
+                val source = requireNotNull(input) { "Không mở được ảnh." }
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = source.read(buffer)
+                    if (count < 0) break
+                    require(output.size() + count <= MAX_GIF_BYTES) { "GIF tối đa 8 MB" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            val frames = runCatching { GifFrameDecoder.decodeFrames(bytes, delayMs) }.getOrNull()
+            if (!frames.isNullOrEmpty()) return frames
+        }
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(photo.uri).use { BitmapFactory.decodeStream(it, null, bounds) }
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Định dạng ảnh chưa được hỗ trợ." }
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1024) sample *= 2
+        val bitmap = resolver.openInputStream(photo.uri).use { input ->
+            requireNotNull(
+                BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply { inSampleSize = sample })
+            ) { "Không đọc được định dạng ảnh." }
+        }
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        return listOf(GifFrameDecoder.DecodedFrame(pixels, bitmap.width, bitmap.height))
     }
 
     fun prepareDraft(draft: PixelDraft) {

@@ -42,7 +42,7 @@ import com.carled.app.presentation.theme.Ink
 private enum class CommissionTab(val label: String) {
     CREATE("Form dịch vụ"),
     PROGRESS("Lịch sử"),
-    INBOX("Inbox")
+    INBOX("Hộp thư")
 }
 
 private const val CommissionPageSize = 5
@@ -230,7 +230,7 @@ private fun CommissionInboxTab(
     val commissionsState by model.commissions.collectAsState()
     var statusFilter by rememberSaveable { mutableStateOf<String?>(null) }
     CommissionPanel(
-        "Quản lý inbox",
+        "Quản lý hộp thư",
         onRefresh = { model.loadCommissions() },
         refreshEnabled = commissionsState !is Resource.Loading
     ) {

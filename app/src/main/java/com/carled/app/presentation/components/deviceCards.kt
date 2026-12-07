@@ -31,53 +31,67 @@ fun DeviceSection(
     onNavigate: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    // With a blank title and no header actions, the header row would render nothing but
+    // still reserve its padding + text line height as blank space. Skip it entirely then,
+    // and give the content column the same edge inset so the card still looks balanced.
+    val showHeader = title.isNotBlank() || onAdd != null || onNavigate != null
+
     Column(
         Modifier
             .fillMaxWidth()
             .hardSurface(color = Green, borderWidth = ThickBorder)
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    title,
-                    color = Ink,
-                    fontSize = SectionTitleSize,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                if (onNavigate != null) {
-                    Spacer(Modifier.width(6.dp))
+        if (showHeader) {
+            Row(
+                Modifier.fillMaxWidth().padding(12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (title.isNotBlank()) {
+                        Text(
+                            title,
+                            color = Ink,
+                            fontSize = SectionTitleSize,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    if (onNavigate != null) {
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            Modifier
+                                .flatSurface(color = Cream, borderWidth = ThickBorder)
+                                .clickable(onClick = onNavigate)
+                                .padding(10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = null,
+                                tint = Ink,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+                if (onAdd != null) {
                     Box(
                         Modifier
                             .flatSurface(color = Cream, borderWidth = ThickBorder)
-                            .clickable(onClick = onNavigate)
-                            .padding(10.dp),
+                            .clickable(onClick = onAdd)
+                            .padding(12.dp),
                         contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = null,
-                            tint = Ink,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    ) { PlusGlyph(color = Ink) }
                 }
-            }
-            if (onAdd != null) {
-                Box(
-                    Modifier
-                        .flatSurface(color = Cream, borderWidth = ThickBorder)
-                        .clickable(onClick = onAdd)
-                        .padding(12.dp),
-                    contentAlignment = Alignment.Center
-                ) { PlusGlyph(color = Ink) }
             }
         }
         Column(
-            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+            Modifier.fillMaxWidth().padding(
+                start = 12.dp,
+                end = 12.dp,
+                top = if (showHeader) 0.dp else 12.dp,
+                bottom = 12.dp
+            ),
             content = content
         )
     }

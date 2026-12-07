@@ -55,6 +55,7 @@ import com.carled.app.domain.model.User
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.model.device.isValidDeviceName
 import com.carled.app.presentation.components.ChevronGlyph
+import com.carled.app.presentation.components.ConnectedPanelCard
 import com.carled.app.presentation.components.DeviceSection
 import com.carled.app.presentation.components.EmptyRow
 import com.carled.app.presentation.components.HardNavBar
@@ -127,6 +128,7 @@ fun MirageHomeScreen(
     var renaming by remember { mutableStateOf(false) }
     var renameError by remember { mutableStateOf<String?>(null) }
     val connectionState by control.connectionState.collectAsState()
+    val ledState by control.ledState.collectAsState()
     val feedbackMessage by control.feedbackMessage.collectAsState()
     val device = connectionState as? ConnectionState.Connected
     val alias = device?.deviceName ?: "CarLED-Ambient"
@@ -190,7 +192,7 @@ fun MirageHomeScreen(
             HOME_TAB_HOME -> {
                 Box(Modifier.padding(padding).fillMaxSize()) {
                     WindowFrame(
-                        title = "Home",
+                        title = "Trang chủ",
                         onClose = null,
                         modifier = Modifier.fillMaxSize()
                     ) {
@@ -198,6 +200,23 @@ fun MirageHomeScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
+                            DeviceSection(title = "Thiết bị đã kết nối", onNavigate = { setTab(HOME_TAB_CONTROL) }) {
+                                if (device == null) {
+                                    EmptyRow(
+                                        if (connectionState is ConnectionState.Connecting) "Đang kết nối…"
+                                        else "Chưa có thiết bị kết nối."
+                                    )
+                                } else {
+                                    ConnectedPanelCard(
+                                        name = device.deviceName,
+                                        powerOn = ledState.isPowerOn,
+                                        mode = ledState.currentMode.displayName,
+                                        address = device.deviceAddress,
+                                        onOpenControl = openControl
+                                    )
+                                }
+                            }
+
                             DeviceSection(title = "Phím tắt các chức năng:") {
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
@@ -342,7 +361,7 @@ fun MirageHomeScreen(
                                                         )
                                                     }
                                                     Spacer(Modifier.width(12.dp))
-                                                    Column(Modifier.weight(1f)) {
+                                                    Column(Modifier.weight(1f).align(Alignment.Top)) {
                                                         Text(profile.name, color = Ink, fontSize = 14.sp)
                                                         Text(profile.text, color = MirageMuted, fontSize = 12.sp, maxLines = 1)
                                                     }
@@ -430,8 +449,7 @@ fun MirageHomeScreen(
                     ContentLibraryScreen(
                         user?.id ?: "",
                         openCanvas,
-                        back = { setTab(HOME_TAB_HOME) },
-                        initialTab = LibraryTab.PICTURES
+                        back = { setTab(HOME_TAB_HOME) }
                     )
                 }
             }
@@ -465,10 +483,7 @@ fun MirageHomeScreen(
                         else -> {
                             MirageProfileScreen(
                                 user = user,
-                                control = control,
                                 back = { setTab(HOME_TAB_HOME) },
-                                onOpenControlTab = { setTab(HOME_TAB_CONTROL) },
-                                onOpenPanelControl = { openControl() },
                                 onOpenLibraryTab = { setTab(HOME_TAB_LIBRARY) },
                                 onOpenAccountSecurity = {
                                     if (changePasswordViewModel != null) showChangePassword = true

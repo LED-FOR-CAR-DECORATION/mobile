@@ -55,7 +55,7 @@ private val ConsumeAllDragConnection = object : NestedScrollConnection {
 fun PhotoProjectionScreen(
     vm: UploadViewModel,
     back: () -> Unit,
-    scan: () -> Unit,
+    onConnectDevice: () -> Unit,
     character: CustomerOwnedCharacterResponse? = null
 ) {
     val state by vm.uiState.collectAsState()
@@ -136,7 +136,7 @@ fun PhotoProjectionScreen(
                 if (!isConnected) {
                     HardButton(
                         text = "Kết nối LED",
-                        onClick = scan,
+                        onClick = onConnectDevice,
                         enabled = !state.isUploading,
                         filled = false,
                         shadowOffset = HardStyle.CardOffset,
