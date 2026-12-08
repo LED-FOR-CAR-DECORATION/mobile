@@ -36,12 +36,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -61,9 +63,12 @@ import com.carled.app.presentation.components.MirageMuted
 import com.carled.app.presentation.components.flatSurface
 import com.carled.app.presentation.components.hardSurface
 import com.carled.app.presentation.theme.Cream
+import com.carled.app.presentation.theme.GreenLight
 import com.carled.app.presentation.theme.Ink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+private const val GALLERY_PAGE_SIZE = 8
 
 private object GalleryThumbnailCache {
     private val maxKb = ((Runtime.getRuntime().maxMemory() / 1024L) / 8L)
@@ -100,6 +105,7 @@ internal fun DeviceGalleryContent(
 ) {
     val context = LocalContext.current
     val state by viewModel.galleryState.collectAsState()
+    var currentPage by remember { mutableIntStateOf(0) }
     var hasAccess by remember { mutableStateOf(hasGalleryAccess(context)) }
     var permissionDenied by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -109,12 +115,19 @@ internal fun DeviceGalleryContent(
         permissionDenied = !hasAccess
     }
 
-    LaunchedEffect(hasAccess) {
+    LaunchedEffect(hasAccess, currentPage) {
         if (hasAccess) {
-            viewModel.loadDeviceGallery(0)
+            viewModel.loadDeviceGallery(currentPage)
         } else if (!viewModel.galleryPermissionAutoRequested) {
             viewModel.galleryPermissionAutoRequested = true
             permissionLauncher.launch(galleryPermissions())
+        }
+    }
+
+    val totalPages = ((state.totalCount + GALLERY_PAGE_SIZE - 1) / GALLERY_PAGE_SIZE).coerceAtLeast(1)
+    LaunchedEffect(state.totalCount) {
+        if (currentPage >= totalPages) {
+            currentPage = (totalPages - 1).coerceAtLeast(0)
         }
     }
 
@@ -169,7 +182,7 @@ internal fun DeviceGalleryContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (state.totalCount > 0) "${state.totalCount} ảnh trong điện thoại" else "",
+                    text = if (state.totalCount > 0) "${state.totalCount} ảnh · Trang ${currentPage + 1}/$totalPages" else "",
                     color = MirageMuted,
                     fontSize = 12.sp
                 )
@@ -182,7 +195,7 @@ internal fun DeviceGalleryContent(
                             onClickLabel = "Tải lại kho ảnh",
                             onClick = {
                                 GalleryThumbnailCache.cache.evictAll()
-                                viewModel.loadDeviceGallery(0)
+                                viewModel.loadDeviceGallery(currentPage)
                             }
                         )
                         .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -214,7 +227,7 @@ internal fun DeviceGalleryContent(
                     Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
                     MirageButton(
                         "Thử lại",
-                        { viewModel.loadDeviceGallery(0) },
+                        { viewModel.loadDeviceGallery(currentPage) },
                         Modifier.fillMaxWidth()
                     )
                 }
@@ -231,7 +244,8 @@ internal fun DeviceGalleryContent(
                 state.photos.isEmpty() -> EmptyRow("Không tìm thấy ảnh nào trong thư viện điện thoại.")
 
                 else -> {
-                    val rows = remember(state.photos) { state.photos.chunked(2) }
+                    val pagePhotos = remember(state.photos) { state.photos.take(GALLERY_PAGE_SIZE) }
+                    val rows = remember(pagePhotos) { pagePhotos.chunked(2) }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -258,10 +272,76 @@ internal fun DeviceGalleryContent(
                                 }
                             }
                         }
+
+                        if (totalPages > 1) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                GalleryPagerButton(
+                                    label = "< Trước",
+                                    enabled = !state.isLoading && currentPage > 0,
+                                    onClick = { currentPage = (currentPage - 1).coerceAtLeast(0) },
+                                    modifier = Modifier.weight(1f).height(40.dp)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .flatSurface(color = GreenLight)
+                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = "Trang ${currentPage + 1}/$totalPages",
+                                        color = Ink,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                                GalleryPagerButton(
+                                    label = "Sau >",
+                                    enabled = !state.isLoading && currentPage < totalPages - 1,
+                                    onClick = { currentPage = (currentPage + 1).coerceAtMost(totalPages - 1) },
+                                    modifier = Modifier.weight(1f).height(40.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun GalleryPagerButton(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .alpha(if (enabled) 1f else 0.45f)
+            .hardSurface(
+                color = Cream,
+                offset = HardStyle.CardOffset,
+                borderWidth = 2.dp
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = Ink,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

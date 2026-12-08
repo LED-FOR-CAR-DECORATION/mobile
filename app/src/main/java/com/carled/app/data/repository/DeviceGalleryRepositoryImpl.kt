@@ -16,6 +16,8 @@ class DeviceGalleryRepositoryImpl(
 
     override suspend fun queryPhotos(requestedPage: Int, pageSize: Int): DeviceGalleryRepository.Page =
         withContext(Dispatchers.IO) {
+            val safePageSize = pageSize.coerceAtLeast(1)
+            val safePage = requestedPage.coerceAtLeast(0)
             val appContext = context.applicationContext
             val resolver = appContext.contentResolver
             val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
@@ -38,7 +40,7 @@ class DeviceGalleryRepositoryImpl(
                 MediaStore.Images.Media.HEIGHT
             )
 
-            val photos = mutableListOf<DevicePhoto>()
+            val allIdsAndMeta = mutableListOf<DevicePhoto>()
             resolver.query(collection, projection, sortArgs, null)?.use { cursor ->
                 val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
                 val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
@@ -47,7 +49,7 @@ class DeviceGalleryRepositoryImpl(
                 val heightCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.HEIGHT)
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
-                    photos += DevicePhoto(
+                    allIdsAndMeta += DevicePhoto(
                         id = id,
                         uri = ContentUris.withAppendedId(collection, id),
                         name = cursor.getString(nameCol) ?: "Ảnh $id",
@@ -57,6 +59,17 @@ class DeviceGalleryRepositoryImpl(
                     )
                 }
             }
-            DeviceGalleryRepository.Page(page = 0, total = photos.size, photos = photos)
+
+            val total = allIdsAndMeta.size
+            val maxPage = ((total + safePageSize - 1) / safePageSize - 1).coerceAtLeast(0)
+            val activePage = safePage.coerceAtMost(maxPage)
+            val fromIndex = (activePage * safePageSize).coerceAtMost(total)
+            val toIndex = (fromIndex + safePageSize).coerceAtMost(total)
+
+            DeviceGalleryRepository.Page(
+                page = activePage,
+                total = total,
+                photos = allIdsAndMeta.subList(fromIndex, toIndex)
+            )
         }
 }
