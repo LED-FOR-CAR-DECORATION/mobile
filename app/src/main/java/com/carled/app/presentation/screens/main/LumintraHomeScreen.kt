@@ -49,8 +49,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.carled.app.R
 import com.carled.app.core.di.ServiceLocator
+import com.carled.app.data.repository.DeviceGalleryRepositoryImpl
 import com.carled.app.domain.model.User
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.model.device.isValidDeviceName
@@ -69,6 +73,8 @@ import com.carled.app.presentation.screens.commission.CommissionScreen
 import com.carled.app.presentation.screens.control.ControlViewModel
 import com.carled.app.presentation.screens.control.MirageControlScreen
 import com.carled.app.presentation.screens.control.OwnedDevicesViewModel
+import com.carled.app.presentation.screens.library.ContentLibraryScreen as LibraryContentLibraryScreen
+import com.carled.app.presentation.screens.library.ContentLibraryViewModel as LibraryContentLibraryViewModel
 import com.carled.app.presentation.screens.marquee.MarqueeViewModel
 import com.carled.app.presentation.screens.marquee.TextProfilesState
 import com.carled.app.presentation.screens.profile.ChangePasswordViewModel
@@ -98,7 +104,7 @@ fun MirageHomeScreen(
     control: ControlViewModel, scanner: ScanViewModel, ownedDevices: OwnedDevicesViewModel, user: User?,
     marquee: MarqueeViewModel?,
     openScan: () -> Unit, openControl: () -> Unit, openCanvas: (String?) -> Unit,
-    openMarquee: (String?, Boolean) -> Unit, openUpload: () -> Unit, logout: () -> Unit,
+    openMarquee: (String?, Boolean) -> Unit, logout: () -> Unit,
     openVehicleSlots: () -> Unit = {},
     openEffect: () -> Unit = {},
     openEditProfile: () -> Unit = {},
@@ -107,7 +113,7 @@ fun MirageHomeScreen(
     initialTab: Int = HOME_TAB_HOME,
     selectedTab: Int? = null,
     onTabSelected: ((Int) -> Unit)? = null
-) {
+){
     var localTab by rememberSaveable { mutableIntStateOf(initialTab) }
     val tab = selectedTab ?: localTab
     val setTab: (Int) -> Unit = { newTab ->
@@ -222,19 +228,6 @@ fun MirageHomeScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Row(
-                                        Modifier.fillMaxWidth().flatSurface(color = Cream)
-                                            .clickable(onClick = openUpload).padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                                            Image(painterResource(R.drawable.ic_image_upload), contentDescription = null, modifier = Modifier.size(48.dp))
-                                        }
-                                        Spacer(Modifier.width(12.dp))
-                                        Text("Tải lên/Chiếu ảnh từ kho ảnh cá nhân.", color = Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                                        ChevronGlyph()
-                                    }
-
                                     Row(
                                         Modifier.fillMaxWidth().flatSurface(color = Cream)
                                             .clickable {
@@ -445,10 +438,25 @@ fun MirageHomeScreen(
                 }
             }
             HOME_TAB_LIBRARY -> {
+                val appContext = LocalContext.current.applicationContext
+                val libraryKey = user?.id ?: ""
+                val libraryViewModel: LibraryContentLibraryViewModel = viewModel(
+                    key = "contentLibrary:$libraryKey",
+                    factory = remember(appContext) {
+                        object : ViewModelProvider.Factory {
+                            @Suppress("UNCHECKED_CAST")
+                            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                                return LibraryContentLibraryViewModel(
+                                    galleryRepository = DeviceGalleryRepositoryImpl(appContext)
+                                ) as T
+                            }
+                        }
+                    }
+                )
                 Box(Modifier.padding(padding).fillMaxSize()) {
-                    ContentLibraryScreen(
-                        user?.id ?: "",
-                        openCanvas,
+                    LibraryContentLibraryScreen(
+                        viewModel = libraryViewModel,
+                        openCanvas = openCanvas,
                         back = { setTab(HOME_TAB_HOME) }
                     )
                 }

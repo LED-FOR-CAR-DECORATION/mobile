@@ -623,7 +623,7 @@ private fun AhamoveDispatchDialog(
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = serviceMenuExpanded) },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = !isDispatching),
                             textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
                             singleLine = true
                         )
@@ -642,7 +642,7 @@ private fun AhamoveDispatchDialog(
                             }
                         }
                     }
-                }
+                    }
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Khối lượng kiện hàng (kg)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Ink)

@@ -18,10 +18,9 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.*
 import androidx.navigation.navArgument
 import com.carled.app.core.common.JwtUtils
-import com.carled.app.core.common.Resource
 import com.carled.app.core.di.ServiceLocator
 import com.carled.app.data.local.TextProfileStore
-import com.carled.app.domain.model.CustomerOwnedCharacterResponse
+import com.carled.app.data.repository.DeviceGalleryRepositoryImpl
 import com.carled.app.domain.model.User
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.voice.VoiceNavigationTarget
@@ -32,6 +31,8 @@ import com.carled.app.presentation.screens.canvas.Screen.StudioScreen
 import com.carled.app.presentation.screens.claim.ClaimDeviceScreen
 import com.carled.app.presentation.screens.claim.ClaimDeviceViewModel
 import com.carled.app.presentation.screens.control.*
+import com.carled.app.presentation.screens.library.ContentLibraryScreen
+import com.carled.app.presentation.screens.library.ContentLibraryViewModel
 import com.carled.app.presentation.screens.main.HOME_TAB_COMMISSION
 import com.carled.app.presentation.screens.main.HOME_TAB_CONTROL
 import com.carled.app.presentation.screens.main.HOME_TAB_HOME
@@ -44,7 +45,6 @@ import com.carled.app.presentation.screens.staff.StaffOrderFulfillmentScreen
 import com.carled.app.presentation.screens.staff.StaffOrderFulfillmentViewModel
 import com.carled.app.presentation.screens.staff.StaffOrdersScreen
 import com.carled.app.presentation.screens.staff.StaffOrdersViewModel
-import com.carled.app.presentation.screens.upload.*
 import com.carled.app.presentation.screens.vehicle.VehicleSlotsScreen
 import com.carled.app.presentation.screens.vehicle.VehicleSlotsViewModel
 import kotlinx.coroutines.launch
@@ -180,12 +180,16 @@ fun AppNavigation(
                 }
             }
             is VoiceNavigationTarget.CharacterDetail -> {
-                navController.navigate(NavRoute.Character.create(target.characterId.toString())) {
+                homeTab = HOME_TAB_LIBRARY
+                navController.navigate(NavRoute.Main.route) {
+                    popUpTo(NavRoute.Main.route) { inclusive = false }
                     launchSingleTop = true
                 }
             }
             VoiceNavigationTarget.PhotoUpload -> {
-                navController.navigate(NavRoute.Photo.route) {
+                homeTab = HOME_TAB_LIBRARY
+                navController.navigate(NavRoute.Main.route) {
+                    popUpTo(NavRoute.Main.route) { inclusive = false }
                     launchSingleTop = true
                 }
             }
@@ -264,6 +268,24 @@ fun AppNavigation(
                 onOpenDeviceTab = goConnectDevice
             )
         }
+        composable(NavRoute.ContentLibrary.route) { entry ->
+            val vm: ContentLibraryViewModel = viewModel(
+                entry,
+                factory = factory {
+                    ContentLibraryViewModel(
+                        repository = ServiceLocator.characterRepository,
+                        galleryRepository = DeviceGalleryRepositoryImpl(context),
+                        ble = ServiceLocator.bleUseCases,
+                        httpClient = ServiceLocator.plainHttpClient
+                    )
+                }
+            )
+            ContentLibraryScreen(
+                viewModel = vm,
+                openCanvas = { draftId -> navController.navigate(NavRoute.Studio.create(draftId)) },
+                back = goBack
+            )
+        }
         composable(NavRoute.Commission.route) {
             HomeRoute(
                 navController = navController,
@@ -286,46 +308,6 @@ fun AppNavigation(
                 factory = factory { StudioViewModel(ServiceLocator.bleUseCases, context, id) }
             )
             StudioScreen(vm, goBack)
-        }
-        composable(NavRoute.Photo.route) { entry ->
-            val vm: UploadViewModel = viewModel(entry, factory = factory { UploadViewModel(ServiceLocator.bleUseCases) })
-            PhotoProjectionScreen(vm, goBack, goConnectDevice)
-        }
-        composable(NavRoute.Character.route) { entry ->
-            val account = user
-            if (account == null) {
-                RouteMessage("Đang tải tài khoản…")
-            } else {
-                val characterIdArg = entry.arguments?.getString("id")
-                var characterState by remember(characterIdArg) {
-                    mutableStateOf<Resource<CustomerOwnedCharacterResponse>>(Resource.Loading)
-                }
-                LaunchedEffect(characterIdArg) {
-                    val characterId = characterIdArg?.toLongOrNull()
-                    characterState = if (characterId == null) {
-                        Resource.Error("ID character không hợp lệ.")
-                    } else {
-                        when (val result = ServiceLocator.characterRepository.getOwnedCharacters()) {
-                            is Resource.Success -> result.data.firstOrNull { it.characterId == characterId }
-                                ?.let { Resource.Success(it) }
-                                ?: Resource.Error("Không tìm thấy Character trong Inventory.")
-                            is Resource.Error -> Resource.Error(result.message)
-                            Resource.Loading -> Resource.Loading
-                        }
-                    }
-                }
-                when (val s = characterState) {
-                    is Resource.Loading -> RouteMessage("Đang tải Character…")
-                    is Resource.Error -> RouteMessage(s.message)
-                    is Resource.Success -> {
-                        val vm: UploadViewModel = viewModel(
-                            entry,
-                            factory = factory { UploadViewModel(ServiceLocator.bleUseCases) }
-                        )
-                        PhotoProjectionScreen(vm, goBack, goConnectDevice, s.data)
-                    }
-                }
-            }
         }
         composable(
             route = NavRoute.Marquee.route,
@@ -493,7 +475,6 @@ private fun HomeRoute(
         openMarquee = { profileId, openModal ->
             navController.navigate(NavRoute.Marquee.create(profileId = profileId, openModal = openModal))
         },
-        openUpload = { navController.navigate(NavRoute.Photo.route) },
         openVehicleSlots = { navController.navigate(NavRoute.VehicleSlots.route) },
         logout = onLogout,
         openEffect = { navController.navigate(NavRoute.Effect.route) },
