@@ -63,6 +63,9 @@ class BleDeviceRepositoryImpl(
     // we just surfaced. Cleared on the next Disconnected we see.
     private var suppressNextDisconnected = false
 
+    private var activeEffectMode: LedMode? = null
+    private var lastColorCommandAtMs: Long = 0L
+
     init {
         repositoryScope.launch {
             bleManager.connectionState.collect { state ->
@@ -90,17 +93,42 @@ class BleDeviceRepositoryImpl(
                         suppressNextDisconnected = false
                         // Giữ nguyên thông báo lỗi vừa phát ra, không bị Disconnected ghi đè.
                     }
-                    else -> _connectionState.value = state
+                    else -> {
+                        if (state !is ConnectionState.Connected) {
+                            activeEffectMode = null
+                        }
+                        _connectionState.value = state
+                    }
                 }
             }
         }
         repositoryScope.launch {
             bleManager.telemetryStatus.collect { status ->
+                val reportedMode = LedMode.fromCode(status.mode)
+                val recentlySentColor = (System.currentTimeMillis() - lastColorCommandAtMs) < 1500L
+                val preservedEffect = activeEffectMode?.takeIf {
+                    it == LedMode.BREATHING || it == LedMode.CHASE_FLOW
+                }
+                val resolvedMode = if (
+                    recentlySentColor &&
+                    preservedEffect != null &&
+                    reportedMode == LedMode.STATIC_COLOR
+                ) {
+                    preservedEffect
+                } else {
+                    if (reportedMode == LedMode.STATIC_COLOR) {
+                        activeEffectMode = null
+                    } else if (reportedMode == LedMode.BREATHING || reportedMode == LedMode.CHASE_FLOW) {
+                        activeEffectMode = reportedMode
+                    }
+                    reportedMode
+                }
+
                 _ledState.update { current ->
                     current.copy(
                         isPowerOn = status.power,
                         brightness = status.brightness,
-                        currentMode = LedMode.fromCode(status.mode),
+                        currentMode = resolvedMode,
                         speed = status.speed,
                         currentColor = RgbColor(status.r, status.g, status.b),
                         freeHeap = status.freeHeap
@@ -128,17 +156,38 @@ class BleDeviceRepositoryImpl(
     }
 
     override suspend fun setMode(mode: LedMode, speed: Int) {
+        activeEffectMode = if (mode == LedMode.STATIC_COLOR) null else mode
         bleManager.sendCommand(BleProtocolHelper.buildModeFrame(mode.code), throttled = false)
         bleManager.sendCommand(BleProtocolHelper.buildSpeedFrame(speed), throttled = false)
         _ledState.update { it.copy(currentMode = mode, speed = speed) }
     }
 
     override suspend fun setColor(color: RgbColor, throttled: Boolean) {
+        lastColorCommandAtMs = System.currentTimeMillis()
+        val currentMode = _ledState.value.currentMode
+        val effectToPreserve = activeEffectMode?.takeIf {
+            it == LedMode.BREATHING || it == LedMode.CHASE_FLOW
+        } ?: currentMode.takeIf {
+            it == LedMode.BREATHING || it == LedMode.CHASE_FLOW
+        }
+
         bleManager.sendCommand(
             BleProtocolHelper.buildRgbColorFrame(color.red, color.green, color.blue),
             throttled = throttled
         )
-        _ledState.update { it.copy(currentColor = color) }
+
+        if (effectToPreserve != null) {
+            activeEffectMode = effectToPreserve
+            bleManager.sendCommand(BleProtocolHelper.buildModeFrame(effectToPreserve.code), throttled = false)
+            bleManager.sendCommand(BleProtocolHelper.buildSpeedFrame(_ledState.value.speed), throttled = false)
+        }
+
+        _ledState.update {
+            it.copy(
+                currentColor = color,
+                currentMode = effectToPreserve ?: currentMode
+            )
+        }
     }
 
     override suspend fun sendMarquee(
@@ -229,7 +278,7 @@ class BleDeviceRepositoryImpl(
 
     override fun supportsLiveFrame(): Boolean =
         telemetryStatus.value.liveFrame &&
-            BleProtocolHelper.liveFrameChunkSize(bleManager.negotiatedMtu) >= BleProtocolHelper.LIVE_FRAME_MIN_CHUNK
+                BleProtocolHelper.liveFrameChunkSize(bleManager.negotiatedMtu) >= BleProtocolHelper.LIVE_FRAME_MIN_CHUNK
 
     override suspend fun sendLiveFrame(rgb565: ByteArray) {
         liveFrameSender.send(rgb565)
