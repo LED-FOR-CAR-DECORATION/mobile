@@ -2,16 +2,17 @@ package com.carled.app.presentation.screens.marquee
 
 import android.graphics.Color as AndroidColor
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -20,15 +21,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.carled.app.domain.model.MarqueeLayout
 import com.carled.app.domain.model.TextProfile
 import com.carled.app.domain.model.ble.ConnectionState
-import com.carled.app.presentation.components.MirageBackground
-import com.carled.app.presentation.components.MirageMuted
 import com.carled.app.presentation.components.WindowFrame
 import com.carled.app.presentation.screens.upload.PixelDocument
+import com.carled.app.presentation.theme.Cream
+import com.carled.app.presentation.theme.Green
+import com.carled.app.presentation.theme.GreenLight
 import com.carled.app.presentation.theme.Ink
 import kotlinx.coroutines.delay
 import kotlin.math.max
-
-private const val NAME_MAX = 40
 
 private data class ProfileComparableSettings(
     val text: String,
@@ -43,7 +43,7 @@ private data class ProfileComparableSettings(
 )
 
 private fun MarqueeUiState.toComparableSettings() = ProfileComparableSettings(
-    text = MarqueeLayout.clean(text),
+    text = text,
     size = size.coerceIn(1, 2),
     speed = speed,
     mode = scrollMode,
@@ -55,7 +55,7 @@ private fun MarqueeUiState.toComparableSettings() = ProfileComparableSettings(
 )
 
 private fun TextProfile.toComparableSettings() = ProfileComparableSettings(
-    text = MarqueeLayout.clean(text),
+    text = text,
     size = size.coerceIn(1, 2),
     speed = speed,
     mode = mode,
@@ -66,16 +66,12 @@ private fun TextProfile.toComparableSettings() = ProfileComparableSettings(
     blinkSpeed = blinkSpeed
 )
 
-/**
- * Trình tạo / sửa mẫu chữ, trình bày như một form từng bước:
- * xem trước → 1. Tên → 2. Nội dung → 3. Kiểu hiển thị → 4. Cỡ chữ → 5. Màu → 6. Kích thước màn LED.
- * Hai nút cố định ở dưới: "Chiếu thử" (gửi lên LED, không lưu) và "Lưu mẫu chữ".
- */
 @Composable
 fun MirageMarqueeScreen(
     vm: MarqueeViewModel,
     back: () -> Unit,
-    isNewProfile: Boolean = false
+    onOpenDeviceInfo: () -> Unit = {},
+    initialChoosing: Boolean = false
 ) {
     val state by vm.uiState.collectAsState()
     val connection by vm.connection.collectAsState()
@@ -89,78 +85,57 @@ fun MirageMarqueeScreen(
             base
         }
     }
-    var selectedCanvas by remember {
-        mutableStateOf(canvasOptions.firstOrNull { it.width == 64 && it.height == 32 } ?: canvasOptions.first())
-    }
+    var selectedCanvas by remember { mutableStateOf(canvasOptions.first()) }
     val effectiveSize = state.size.coerceIn(1, 2)
 
     val layout = remember(state.text, effectiveSize, selectedCanvas.width, selectedCanvas.height) {
         MarqueeLayout.fit(state.text, effectiveSize, selectedCanvas.width, selectedCanvas.height)
     }
-    // Profile được kiểm tra trên khung mặc định 64×32 khi lưu (TextProfile.validate).
-    val saveLayoutFits = remember(state.text, effectiveSize) { MarqueeLayout.fit(state.text, effectiveSize).fits }
     val static = state.scrollMode != "scroll_left"
-    val textValid = state.text.isNotBlank() && state.text.all { it.code in 32..126 }
+    val valid = state.text.isNotBlank() && state.text.all { it.code in 32..126 }
     val connected = connection is ConnectionState.Connected
-    val enabled = !state.isSending && !profiles.busy
-    val canSend = connected && !state.isSending && textValid && (!static || layout.fits)
+    val canSend = connected && !state.isSending && valid && (!static || layout.fits)
+    val enabled = !state.isSending
 
-    val selected = profiles.entries.firstOrNull { it.id == profiles.selectedId }
-    val editing = !isNewProfile && selected != null
-
-    var name by rememberSaveable(selected?.id) { mutableStateOf(selected?.name.orEmpty()) }
+    var showMenuSheet by remember { mutableStateOf(false) }
+    var showSizeDialog by remember { mutableStateOf(false) }
     var showColorDialog by remember { mutableStateOf(false) }
-    var confirmLeave by remember { mutableStateOf(false) }
-    var savingNow by remember { mutableStateOf(false) }
-    LaunchedEffect(profiles.busy) { if (!profiles.busy) savingNow = false }
 
-    val baselineSettings = remember(selected) {
-        selected?.toComparableSettings() ?: MarqueeUiState(text = "").toComparableSettings()
+    var choosing by remember(initialChoosing) { mutableStateOf(initialChoosing) }
+    var saving by remember { mutableStateOf(false) }
+    var updating by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<TextProfile?>(null) }
+    var upgrade by remember { mutableStateOf(false) }
+    var pendingSwitchProfile by remember { mutableStateOf<TextProfile?>(null) }
+    var saveAfterUnsavedPrompt by remember { mutableStateOf(false) }
+
+    val profileSettingsEnabled = enabled
+    val editable = !profiles.busy && !state.isSending
+    val selected = profiles.entries.firstOrNull { it.id == profiles.selectedId }
+    val contentValid = valid && (!static || layout.fits)
+
+    val baselineSettings = remember(selected?.id, selected) {
+        selected?.toComparableSettings() ?: MarqueeUiState().toComparableSettings()
     }
-    val hasChanges = state.toComparableSettings() != baselineSettings ||
-        name.trim() != (selected?.name ?: "").trim()
+    val hasProfileChanges = remember(state, baselineSettings) {
+        state.toComparableSettings() != baselineSettings
+    }
 
-    // Lý do chưa lưu được — hiện ngay trên nút Lưu để người dùng biết cần làm gì.
-    val saveBlocker = profileSaveBlocker(
-        ProfileDraftCheck(
-            profilesLoaded = profiles.loaded,
-            name = name,
-            text = state.text,
-            staticMode = static,
-            fitsDefaultCanvas = saveLayoutFits,
-            editing = editing,
-            hasChanges = hasChanges,
-            savedCount = profiles.entries.size,
-            planLimit = profiles.plan.limit
-        )
-    )
-    val canSave = saveBlocker == null && enabled && textValid
+    var dialogNameInput by remember { mutableStateOf("") }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, vm) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) vm.refreshPlan()
+            if (event == Lifecycle.Event.ON_RESUME) {
+                vm.refreshPlan()
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val save: (() -> Unit) -> Unit = { after ->
-        vm.clearProfileError()
-        savingNow = true
-        vm.saveProfile(name.trim(), update = editing) { after() }
-    }
+    BackHandler(state.isSending) { }
 
-    val requestClose: () -> Unit = {
-        when {
-            state.isSending || profiles.busy -> Unit
-            hasChanges -> confirmLeave = true
-            else -> back()
-        }
-    }
-    BackHandler(onBack = requestClose)
-
-    // ---- Xem trước động trên ma trận LED ----
     var scrollOffset by remember { mutableIntStateOf(0) }
     var blinkLit by remember { mutableStateOf(true) }
     var rainbowHue by remember { mutableFloatStateOf(0f) }
@@ -174,6 +149,7 @@ fun MirageMarqueeScreen(
             }
         }
     }
+
     LaunchedEffect(state.scrollMode, state.blinkSpeed) {
         blinkLit = true
         if (state.scrollMode == "blink") {
@@ -184,6 +160,7 @@ fun MirageMarqueeScreen(
             }
         }
     }
+
     LaunchedEffect(state.rainbow) {
         if (state.rainbow) {
             while (true) {
@@ -194,13 +171,22 @@ fun MirageMarqueeScreen(
             rainbowHue = 0f
         }
     }
+
     val activeColorInt = remember(state.r, state.g, state.b, state.rainbow, rainbowHue) {
         if (state.rainbow) AndroidColor.HSVToColor(floatArrayOf(rainbowHue, 1f, 1f))
         else AndroidColor.rgb(state.r, state.g, state.b)
     }
+
     val previewDoc = remember(
-        state.text, effectiveSize, state.scrollMode, activeColorInt, scrollOffset, blinkLit,
-        layout, selectedCanvas.width, selectedCanvas.height
+        state.text,
+        effectiveSize,
+        state.scrollMode,
+        activeColorInt,
+        scrollOffset,
+        blinkLit,
+        layout,
+        selectedCanvas.width,
+        selectedCanvas.height
     ) {
         when (state.scrollMode) {
             "scroll_left" -> MarqueeLayout.scrollingPreview(
@@ -216,139 +202,177 @@ fun MirageMarqueeScreen(
             else -> layout.render(activeColorInt)
         }
     }
+
     val previewAspect = remember(selectedCanvas) {
         (selectedCanvas.width.toFloat() / max(1, selectedCanvas.height).toFloat()).coerceIn(0.5f, 4f)
     }
 
+    val isEditingProfile = selected != null
+    val canSaveProfile = editable && contentValid &&
+            (if (isEditingProfile) true else profiles.entries.size < profiles.plan.limit)
+
+    val completeProfileSwitch: (TextProfile) -> Unit = { target ->
+        pendingSwitchProfile = null
+        choosing = false
+        vm.selectProfile(target.id)
+    }
+
+    val requestProfileSwitch: (TextProfile) -> Unit = { target ->
+        if (target.id != profiles.selectedId) {
+            if (hasProfileChanges) {
+                pendingSwitchProfile = target
+            } else {
+                completeProfileSwitch(target)
+            }
+        }
+    }
+
+    val triggerSaveProfile: () -> Unit = {
+        if (selected != null) {
+            if (hasProfileChanges) {
+                vm.saveProfile(selected.name, update = true) {}
+            }
+        } else {
+            updating = false
+            dialogNameInput = ""
+            vm.clearProfileError()
+            saving = true
+        }
+    }
+
+    val triggerRenameProfile: () -> Unit = {
+        if (selected != null) {
+            updating = true
+            dialogNameInput = selected.name
+            vm.clearProfileError()
+            saving = true
+        }
+    }
+
+    val sendWithSelectedCanvas: () -> Unit = {
+        vm.sendMarquee(targetWidth = selectedCanvas.width, targetHeight = selectedCanvas.height)
+    }
+
     Scaffold(
-        containerColor = MirageBackground,
+        containerColor = Ink,
         bottomBar = {
-            EditorBottomBar(
-                blocker = saveBlocker,
-                error = profiles.error,
-                isNew = !editing,
+            MarqueeBottomBar(
+                r = state.r,
+                g = state.g,
+                b = state.b,
+                scrollMode = state.scrollMode,
+                speed = state.speed,
+                blinkSpeed = state.blinkSpeed,
                 isSending = state.isSending,
-                saving = savingNow && profiles.busy,
+                enabled = enabled,
                 canSend = canSend,
-                canSave = canSave,
-                onSend = { vm.sendMarquee(targetWidth = selectedCanvas.width, targetHeight = selectedCanvas.height) },
-                onSave = { save(back) }
+                sizeLabel = "${selectedCanvas.width}×${selectedCanvas.height}",
+                hasProfiles = vm.hasProfiles,
+                profileSettingsEnabled = profileSettingsEnabled,
+                isEditingProfile = isEditingProfile,
+                hasProfileChanges = hasProfileChanges,
+                canSaveProfile = canSaveProfile,
+                onSaveProfile = triggerSaveProfile,
+                onOpenColor = { showColorDialog = true },
+                onSelectMode = vm::updateScrollMode,
+                onSpeedChange = vm::updateSpeed,
+                onBlinkSpeedChange = vm::updateBlinkSpeed,
+                onSend = sendWithSelectedCanvas,
+                onOpenMenu = { showMenuSheet = true },
+                onOpenSize = { showSizeDialog = true },
+                onSwitchProfile = { vm.clearProfileError(); choosing = true }
             )
         }
     ) { padding ->
-        WindowFrame(
-            title = if (editing) "Sửa mẫu chữ" else "Tạo mẫu chữ mới",
-            onClose = requestClose,
-            fillContent = true,
-            modifier = Modifier.padding(padding).fillMaxSize()
+        BoxWithConstraints(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .background(Ink)
         ) {
-            MarqueePreviewSection(
-                previewDoc = previewDoc,
-                previewAspect = previewAspect,
-                layout = layout,
-                staticMode = static,
-                scrollMode = state.scrollMode,
-                size = effectiveSize,
-                connected = connected
-            )
-            state.feedbackMessage?.let { msg ->
-                Text(msg, color = Ink, fontSize = 13.sp, modifier = Modifier.testTag("marqueeFeedback"))
-            }
-            if (connected && state.lastEventText != null) {
-                TextButton(onClick = vm::stopMarquee, enabled = !state.isSending) {
-                    Text("Dừng chiếu chữ trên LED", fontWeight = FontWeight.Bold)
+            val bodyHeight = (maxHeight - 40.dp).coerceAtLeast(0.dp)
+
+            WindowFrame(
+                title = selected?.name?.ifBlank { null } ?: "Chạy mẫu chữ",
+                onClose = { if (enabled) back() },
+                initialName = selected?.name.orEmpty(),
+                onSaveTitle = if (editable && selected != null) { newName ->
+                    vm.saveProfile(newName, update = true) {}
+                } else null,
+                modifier = Modifier.fillMaxSize()
+            ){
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = bodyHeight)
+                        .background(Color(0xFF23261F))
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 4.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MarqueePreviewSection(
+                        previewDoc = previewDoc,
+                        previewAspect = previewAspect,
+                        layout = layout,
+                        staticMode = static,
+                        scrollMode = state.scrollMode,
+                        size = effectiveSize,
+                        connected = connected
+                    )
+                    MarqueeLetterSizeDropdown(
+                        size = effectiveSize,
+                        enabled = enabled,
+                        onSizeChange = vm::updateSize
+                    )
+                    MarqueeInputSection(
+                        text = state.text,
+                        enabled = enabled,
+                        onTextChange = vm::updateText
+                    )
+                    if (state.isSending) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = GreenLight,
+                            trackColor = Color(0xFF1A221B)
+                        )
+                    }
+                    state.feedbackMessage?.let { msg ->
+                        Text(
+                            text = msg,
+                            color = Cream,
+                            fontSize = 12.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFF121814))
+                                .border(1.dp, Green.copy(alpha = 0.6f))
+                                .padding(10.dp)
+                        )
+                    }
                 }
             }
-
-            EditorStep(
-                number = 1,
-                title = "Tên mẫu chữ",
-                hint = "Tên để bạn nhận ra mẫu trên màn hình chính, VD: Đi làm, Cảm ơn."
-            ) {
-                EditorTextField(
-                    value = name,
-                    onValueChange = { name = it.take(NAME_MAX); vm.clearProfileError() },
-                    placeholder = "VD: Nhường đường",
-                    enabled = enabled,
-                    isError = profiles.error != null,
-                    modifier = Modifier.testTag("profileNameField")
-                )
-            }
-
-            EditorStep(
-                number = 2,
-                title = "Nội dung hiển thị",
-                hint = "Chữ sẽ hiện trên LED. Dấu tiếng Việt được tự động bỏ (VD: \"Cảm ơn\" → \"Cam on\")."
-            ) {
-                EditorTextField(
-                    value = state.text,
-                    onValueChange = { vm.updateText(sanitizeLedText(it)) },
-                    placeholder = "VD: XIN NHUONG DUONG",
-                    enabled = enabled,
-                    singleLine = false,
-                    monospace = true,
-                    capitalization = KeyboardCapitalization.Characters,
-                    modifier = Modifier.testTag("marqueeTextInput")
-                )
-                Text("Gợi ý nhanh:", color = MirageMuted, fontSize = 12.sp)
-                QuickTextChips(enabled = enabled, onPick = vm::applyPreset)
-            }
-
-            EditorStep(number = 3, title = "Kiểu hiển thị") {
-                ModePicker(mode = state.scrollMode, enabled = enabled, onSelect = vm::updateScrollMode)
-                when (state.scrollMode) {
-                    "scroll_left" -> SpeedSlider(
-                        label = "Tốc độ chạy",
-                        value = state.speed,
-                        enabled = enabled,
-                        onChange = vm::updateSpeed,
-                        testTag = "scrollSpeedSlider"
-                    )
-                    "blink" -> SpeedSlider(
-                        label = "Tốc độ nháy",
-                        value = state.blinkSpeed,
-                        enabled = enabled,
-                        onChange = vm::updateBlinkSpeed,
-                        testTag = "blinkSpeedSlider"
-                    )
-                }
-            }
-
-            EditorStep(
-                number = 4,
-                title = "Cỡ chữ",
-                hint = if (static) "Với kiểu Đứng yên / Nhấp nháy, chữ tự thu nhỏ nếu không vừa màn hình." else null
-            ) {
-                SizePicker(size = effectiveSize, enabled = enabled, onSelect = vm::updateSize)
-            }
-
-            EditorStep(number = 5, title = "Màu chữ") {
-                ColorPicker(
-                    r = state.r,
-                    g = state.g,
-                    b = state.b,
-                    rainbow = state.rainbow,
-                    enabled = enabled,
-                    onPick = vm::updateColor,
-                    onToggleRainbow = vm::toggleRainbow,
-                    onOpenCustom = { showColorDialog = true }
-                )
-            }
-
-            EditorStep(
-                number = 6,
-                title = "Kích thước màn LED",
-                hint = "Chọn đúng kích thước màn của bạn để xem trước và chiếu thử chính xác. Không lưu vào mẫu."
-            ) {
-                LedSizeChips(
-                    options = canvasOptions,
-                    selected = selectedCanvas,
-                    enabled = enabled,
-                    onSelect = { selectedCanvas = it }
-                )
-            }
-            Spacer(Modifier.height(8.dp))
         }
+    }
+
+    if (showMenuSheet) {
+        MarqueeMenuSheet(
+            isSending = state.isSending,
+            canSend = canSend,
+            connected = connected,
+            enabled = enabled,
+            onOpenDeviceInfo = onOpenDeviceInfo,
+            onSend = sendWithSelectedCanvas,
+            onStop = vm::stopMarquee,
+            onDismiss = { showMenuSheet = false }
+        )
+    }
+
+    if (showSizeDialog) {
+        CanvasSizeDialog(
+            options = canvasOptions,
+            selectedCanvas = selectedCanvas,
+            onDismiss = { showSizeDialog = false },
+            onSelectCanvas = { opt -> selectedCanvas = opt; showSizeDialog = false }
+        )
     }
 
     if (showColorDialog) {
@@ -363,22 +387,63 @@ fun MirageMarqueeScreen(
         )
     }
 
-    if (confirmLeave) {
-        LeaveEditorDialog(
-            canSave = canSave,
+    pendingSwitchProfile?.let { target ->
+        UnsavedProfileChangesDialog(
+            isExistingProfile = isEditingProfile,
+            canSave = canSaveProfile,
             busy = profiles.busy,
-            onStay = { confirmLeave = false },
-            onDiscard = {
-                confirmLeave = false
-                selected?.let { vm.selectProfile(it.id) } // trả nội dung về bản đã lưu
-                back()
-            },
+            onDismiss = { pendingSwitchProfile = null },
+            onDiscard = { completeProfileSwitch(target) },
             onSave = {
-                save {
-                    confirmLeave = false
-                    back()
+                if (selected != null) {
+                    vm.saveProfile(selected.name, update = true) {
+                        completeProfileSwitch(target)
+                    }
+                } else {
+                    saveAfterUnsavedPrompt = true
+                    updating = false
+                    dialogNameInput = ""
+                    vm.clearProfileError()
+                    saving = true
                 }
             }
         )
     }
+
+    MarqueeProfileDialogs(
+        profiles = profiles,
+        editable = editable,
+        choosing = choosing,
+        saving = saving,
+        updating = updating,
+        dialogNameInput = dialogNameInput,
+        deleting = deleting,
+        upgrade = upgrade,
+        onDialogNameChange = { dialogNameInput = it.take(40) },
+        onDismissChoosing = { choosing = false },
+        onSelectProfile = requestProfileSwitch,
+        onRequestDelete = { deleting = it },
+        onDismissSaving = {
+            saving = false
+            saveAfterUnsavedPrompt = false
+        },
+        onConfirmSave = {
+            val cleanName = dialogNameInput.trim()
+            val pendingTarget = if (saveAfterUnsavedPrompt) pendingSwitchProfile else null
+            vm.saveProfile(cleanName, updating) {
+                saving = false
+                saveAfterUnsavedPrompt = false
+                if (pendingTarget != null) {
+                    completeProfileSwitch(pendingTarget)
+                }
+            }
+        },
+        onDismissDelete = { deleting = null },
+        onConfirmDelete = { profile ->
+            vm.deleteProfile(profile.id) {
+                deleting = null
+            }
+        },
+        onDismissUpgrade = { upgrade = false }
+    )
 }

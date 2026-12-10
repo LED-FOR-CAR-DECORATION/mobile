@@ -18,12 +18,14 @@ class PhotoRasterizerTest {
   assertEquals(0xff0000ff.toInt(),cover.pixels.last())
   assertTrue(PhotoRasterizer.process(intArrayOf(0x00ffffff),1,1).pixels.all { it == 0xff000000.toInt() })
  }
- @Test fun brightnessKeepsFirmwareDimensions() {
+ @Test fun brightnessAndDitherKeepFirmwareDimensions() {
   val normal = PhotoRasterizer.process(intArrayOf(0xff808080.toInt()),1,1)
   val dim = PhotoRasterizer.process(intArrayOf(0xff808080.toInt()),1,1,brightness=50)
   assertEquals(128, normal.pixels.first() and 255)
   assertEquals(64, dim.pixels.first() and 255)
-  assertEquals(4096,normal.rgb565().size)
+  val dither = PhotoRasterizer.process(intArrayOf(0xff808080.toInt()),1,1,dither=true)
+  assertEquals(4096,dither.rgb565().size)
+  assertTrue(dither.pixels.distinct().size > 1)
  }
  @Test fun pendingControlsKeepFinalValueForEachControl() {
   val queue=LatestControls<String,Int>()
