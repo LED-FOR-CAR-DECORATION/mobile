@@ -69,7 +69,7 @@ class StaffOrderRepositoryImpl(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Resource.Error(e.message ?: "Đã xảy ra lỗi khi tải danh sách đơn hàng.", e)
+            Resource.Error("Đã xảy ra lỗi khi tải danh sách đơn hàng.", e)
         }
     }
 
@@ -103,7 +103,7 @@ class StaffOrderRepositoryImpl(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Resource.Error(e.message ?: "Đã xảy ra lỗi khi tải thông tin giao hàng.", e)
+            Resource.Error("Đã xảy ra lỗi khi tải thông tin giao hàng.", e)
         }
     }
 
@@ -125,7 +125,7 @@ class StaffOrderRepositoryImpl(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Resource.Error(e.message ?: "Đã xảy ra lỗi khi tải chi tiết đơn hàng.", e)
+            Resource.Error("Đã xảy ra lỗi khi tải chi tiết đơn hàng.", e)
         }
     }
 
@@ -176,7 +176,7 @@ class StaffOrderRepositoryImpl(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Resource.Error(e.message ?: "Đã xảy ra lỗi khi gắn thiết bị LED.", e)
+            Resource.Error("Đã xảy ra lỗi khi gắn thiết bị LED.", e)
         }
     }
 
@@ -196,7 +196,7 @@ class StaffOrderRepositoryImpl(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Resource.Error(e.message ?: "Đã xảy ra lỗi khi gỡ thiết bị LED.", e)
+            Resource.Error("Đã xảy ra lỗi khi gỡ thiết bị LED.", e)
         }
     }
 
@@ -240,7 +240,7 @@ class StaffOrderRepositoryImpl(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Resource.Error(e.message ?: "Không thể bàn giao đơn hàng sang AhaMove.", e)
+            Resource.Error("Không thể bàn giao đơn hàng sang AhaMove.", e)
         }
     }
 
@@ -269,9 +269,17 @@ class StaffOrderRepositoryImpl(
             "DEVICE_NOT_FOUND", "LED_INSTANCE_NOT_FOUND" ->
                 "Không tìm thấy thiết bị LED với mã serial này trong kho."
             "DEVICE_NOT_IN_STOCK", "LED_INSTANCE_NOT_IN_STOCK", "INSTANCE_NOT_IN_STOCK" ->
-                "Thiết bị này không ở trạng thái Trong kho (IN_STOCK) nên không thể gắn."
-            "MODEL_MISMATCH", "LED_MODEL_MISMATCH" ->
+                "Thiết bị này không ở trạng thái trong kho nên không thể gắn."
+            "DEVICE_ALREADY_ASSIGNED" ->
+                "Thiết bị LED này đã được gắn cho một đơn hàng khác."
+            "MODEL_MISMATCH", "LED_MODEL_MISMATCH", "HARDWARE_MODEL_MISMATCH" ->
                 "Thiết bị quét được không đúng mẫu LED của sản phẩm trong đơn."
+            "INVALID_DEVICE_QR", "INVALID_QR_PAYLOAD", "QR_SIGNATURE_INVALID" ->
+                "Mã QR thiết bị LED không hợp lệ hoặc chữ ký không khớp."
+            "INVALID_ORDER_ITEM" ->
+                "Sản phẩm không hợp lệ hoặc không thuộc đơn hàng này."
+            "ORDER_NOT_FOUND" ->
+                "Không tìm thấy đơn hàng tương ứng."
             "ORDER_ITEM_ALREADY_FULFILLED" ->
                 "Dòng sản phẩm này đã gắn đủ số lượng thiết bị LED."
             "ORDER_FULFILLMENT_INCOMPLETE" ->
@@ -279,7 +287,7 @@ class StaffOrderRepositoryImpl(
             "PHYSICAL_HARDWARE_NOT_REQUIRED" ->
                 "Đơn hàng này không yêu cầu thiết bị LED vật lý."
             "VALIDATION_FAILED" ->
-                "Dữ liệu không hợp lệ. Vui lòng kiểm tra lại gói dịch vụ và khối lượng."
+                "Dữ liệu không hợp lệ. Vui lòng kiểm tra lại thông tin đã nhập."
             "CARRIER_BAD_REQUEST" ->
                 "Thông tin địa chỉ hoặc người nhận chưa đúng chuẩn AhaMove."
             "CARRIER_RESOURCE_NOT_FOUND" ->
@@ -312,14 +320,50 @@ class StaffOrderRepositoryImpl(
                 "Chưa cấu hình tích hợp AhaMove, vui lòng liên hệ kỹ thuật."
             "CARRIER_UNAVAILABLE" ->
                 "Dịch vụ giao vận AhaMove tạm thời không phản hồi. Vui lòng thử lại sau ít phút."
-            else -> when (response.code()) {
-                401 -> "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."
-                403 -> "Tài khoản không có quyền thao tác xử lý đơn hàng."
-                404 -> serverMsg ?: "Không tìm thấy đơn hàng hoặc thiết bị tương ứng."
-                409 -> serverMsg ?: "Xung đột dữ liệu: thiết bị hoặc đơn hàng không thể xử lý lúc này."
-                else -> serverMsg ?: "$fallback (HTTP ${response.code()})"
+            else -> translateServerMessageOrFallback(serverMsg, response.code(), fallback)
+        }
+    }
+
+    private fun translateServerMessageOrFallback(
+        serverMsg: String?,
+        httpCode: Int,
+        fallback: String
+    ): String {
+        val lower = serverMsg?.lowercase().orEmpty()
+        if (lower.isNotBlank()) {
+            when {
+                "not in in_stock" in lower || "not in stock" in lower || "no longer in in_stock" in lower ->
+                    return "Thiết bị này không ở trạng thái trong kho nên không thể gắn."
+                "does not match expected model" in lower || "model mismatch" in lower ->
+                    return "Thiết bị quét được không đúng mẫu LED của sản phẩm trong đơn."
+                "already assigned" in lower ->
+                    return "Thiết bị LED này đã được gắn cho một đơn hàng khác."
+                "already been fully fulfilled" in lower || "already fulfilled" in lower ->
+                    return "Dòng sản phẩm này đã gắn đủ số lượng thiết bị LED."
+                "led instance not found" in lower || "device not found" in lower ->
+                    return "Không tìm thấy thiết bị LED với mã serial này trong kho."
+                "order not found" in lower ->
+                    return "Không tìm thấy đơn hàng tương ứng."
+                "qr" in lower && ("invalid" in lower || "signature" in lower || "expired" in lower) ->
+                    return "Mã QR thiết bị LED không hợp lệ."
+                "ahamove" in lower && "distance" in lower ->
+                    return "Địa điểm giao hàng nằm ngoài khoảng cách phục vụ của AhaMove."
+                hasVietnameseDiacritics(serverMsg) ->
+                    return serverMsg!!
             }
         }
+        return when (httpCode) {
+            401 -> "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."
+            403 -> "Tài khoản không có quyền thao tác xử lý đơn hàng."
+            404 -> "Không tìm thấy đơn hàng hoặc thiết bị tương ứng."
+            409 -> "Thiết bị hoặc đơn hàng hiện không thể xử lý. Vui lòng kiểm tra lại."
+            else -> fallback
+        }
+    }
+
+    private fun hasVietnameseDiacritics(text: String?): Boolean {
+        if (text.isNullOrBlank()) return false
+        return text.any { ch -> ch.code > 127 }
     }
 
     companion object {

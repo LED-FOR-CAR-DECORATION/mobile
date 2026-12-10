@@ -87,6 +87,7 @@ class StaffOrderFulfillmentViewModel(
 
     private var scanLocked: Boolean = false
     private val linkedSerialsInSession = mutableSetOf<String>()
+    private var weightEditedByUser: Boolean = false
 
     init {
         refresh()
@@ -104,10 +105,13 @@ class StaffOrderFulfillmentViewModel(
             when (optionsRes) {
                 is Resource.Success -> {
                     val delivery = (deliveryRes as? Resource.Success)?.data ?: _uiState.value.delivery
-                    _uiState.update {
-                        it.copy(
+                    val requiredUnits = optionsRes.data.orderRequiredCount.coerceAtLeast(1L)
+                    val estimatedWeight = max(0.5, (requiredUnits * 0.8 * 10.0).roundToInt() / 10.0)
+                    _uiState.update { current ->
+                        current.copy(
                             options = optionsRes.data,
                             delivery = delivery,
+                            dispatchWeight = if (weightEditedByUser) current.dispatchWeight else estimatedWeight.toString(),
                             isLoading = false,
                             loadError = null
                         )
@@ -195,6 +199,7 @@ class StaffOrderFulfillmentViewModel(
     }
 
     fun updateDispatchWeight(weight: String) {
+        weightEditedByUser = true
         _uiState.update { it.copy(dispatchWeight = weight, dispatchError = null) }
     }
 
@@ -413,7 +418,7 @@ class StaffOrderFulfillmentViewModel(
                         it.copy(
                             options = refreshedOptions,
                             unlinkingInstanceId = null,
-                            bannerMessage = "Đã gỡ thiết bị $serialNumber và trả về kho (IN_STOCK).",
+                            bannerMessage = "Đã gỡ thiết bị $serialNumber và trả về trong kho.",
                             bannerIsError = false
                         )
                     }

@@ -16,15 +16,16 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -84,6 +85,7 @@ fun StaffOrderFulfillmentScreen(
     var manualEntryItem by remember { mutableStateOf<FulfillmentItemOptions?>(null) }
     var manualSerialInput by remember { mutableStateOf("") }
     var unlinkTarget by remember { mutableStateOf<FulfillmentDevice?>(null) }
+    var showServicePicker by remember { mutableStateOf(false) }
 
     val activeScanItem = state.activeScanItem
     BackHandler(enabled = activeScanItem != null) {
@@ -171,11 +173,7 @@ fun StaffOrderFulfillmentScreen(
                         ) {
                             item {
                                 OrderFulfillmentSummaryCard(
-                                    options = options,
-                                    canShowDispatch = state.canShowDispatchAction,
-                                    canDispatchNow = state.canDispatchNow,
-                                    isDispatching = state.isDispatching,
-                                    onOpenDispatch = vm::openDispatchDialog
+                                    options = options
                                 )
                             }
 
@@ -184,6 +182,26 @@ fun StaffOrderFulfillmentScreen(
                                     OrderDeliveryInfoCard(
                                         delivery = delivery,
                                         onOpenTracking = { url -> runCatching { uriHandler.openUri(url) } }
+                                    )
+                                }
+                            }
+
+                            if (state.canShowDispatchAction) {
+                                item {
+                                    AhamoveDispatchCard(
+                                        orderId = state.orderId,
+                                        isFullyFulfilled = options.isFullyFulfilled,
+                                        requiredCount = options.orderRequiredCount,
+                                        canDispatchNow = state.canDispatchNow,
+                                        serviceId = state.dispatchServiceId,
+                                        weight = state.dispatchWeight,
+                                        remarks = state.dispatchRemarks,
+                                        errorMessage = state.dispatchError,
+                                        isDispatching = state.isDispatching,
+                                        onOpenServicePicker = { showServicePicker = true },
+                                        onWeightChange = vm::updateDispatchWeight,
+                                        onRemarksChange = vm::updateDispatchRemarks,
+                                        onConfirm = vm::submitDispatchToAhamove
                                     )
                                 }
                             }
@@ -241,20 +259,14 @@ fun StaffOrderFulfillmentScreen(
         }
     }
 
-    if (state.isDispatchDialogOpen) {
-        AhamoveDispatchDialog(
-            orderId = state.orderId,
-            delivery = state.delivery,
-            serviceId = state.dispatchServiceId,
-            weight = state.dispatchWeight,
-            remarks = state.dispatchRemarks,
-            errorMessage = state.dispatchError,
-            isDispatching = state.isDispatching,
-            onServiceChange = vm::updateDispatchServiceId,
-            onWeightChange = vm::updateDispatchWeight,
-            onRemarksChange = vm::updateDispatchRemarks,
-            onConfirm = vm::submitDispatchToAhamove,
-            onDismiss = vm::closeDispatchDialog
+    if (showServicePicker) {
+        AhamoveServicePickerDialog(
+            selectedServiceId = state.dispatchServiceId,
+            onSelect = { id ->
+                vm.updateDispatchServiceId(id)
+                showServicePicker = false
+            },
+            onDismiss = { showServicePicker = false }
         )
     }
 
@@ -303,7 +315,7 @@ fun StaffOrderFulfillmentScreen(
             onDismissRequest = { unlinkTarget = null },
             title = { Text("Gỡ thiết bị LED khỏi đơn?", fontWeight = FontWeight.Bold, color = Ink) },
             text = {
-                Text("Thiết bị ${device.serialNumber} sẽ được gỡ khỏi đơn #ORD-${state.orderId} và trả về trạng thái Trong kho (IN_STOCK).")
+                Text("Thiết bị ${device.serialNumber} sẽ được gỡ khỏi đơn #ORD-${state.orderId} và trả về trạng thái trong kho.")
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -378,11 +390,7 @@ private fun DispatchSuccessBanner(
 
 @Composable
 private fun OrderFulfillmentSummaryCard(
-    options: OrderFulfillmentOptions,
-    canShowDispatch: Boolean,
-    canDispatchNow: Boolean,
-    isDispatching: Boolean,
-    onOpenDispatch: () -> Unit
+    options: OrderFulfillmentOptions
 ) {
     val progressFraction = if (options.orderRequiredCount > 0) {
         (options.orderLinkedCount.toFloat() / options.orderRequiredCount.toFloat()).coerceIn(0f, 1f)
@@ -448,37 +456,7 @@ private fun OrderFulfillmentSummaryCard(
             }
         }
 
-        if (canShowDispatch) {
-            Button(
-                onClick = onOpenDispatch,
-                enabled = canDispatchNow,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.5.dp, MirageInk),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MirageSage,
-                    contentColor = MirageInk,
-                    disabledContainerColor = Color(0xFFE5E7EB),
-                    disabledContentColor = MirageMuted
-                )
-            ) {
-                Icon(Icons.Default.LocalShipping, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = if (isDispatching) "Đang gửi đơn AhaMove..." else "Gửi hàng qua AhaMove",
-                    fontWeight = FontWeight.Black,
-                    fontSize = 14.sp
-                )
-            }
-
-            if (!options.isFullyFulfilled) {
-                Text(
-                    text = "Quét QR gắn đủ ${options.orderRequiredCount} thiết bị LED để mở khóa nút gửi hàng qua AhaMove.",
-                    fontSize = 12.sp,
-                    color = MirageMuted
-                )
-            }
-        } else if (!options.linkable) {
+        if (!options.linkable) {
             Text(
                 text = "Đơn hàng đã chuyển sang trạng thái ${staffOrderStatusLabel(options.status)}.",
                 fontSize = 12.sp,
@@ -550,156 +528,203 @@ private fun OrderDeliveryInfoCard(
     }
 }
 
-@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AhamoveDispatchDialog(
+private fun AhamoveDispatchCard(
     orderId: Long,
-    delivery: StaffOrderDeliveryInfo?,
+    isFullyFulfilled: Boolean,
+    requiredCount: Long,
+    canDispatchNow: Boolean,
     serviceId: String,
     weight: String,
     remarks: String,
     errorMessage: String?,
     isDispatching: Boolean,
-    onServiceChange: (String) -> Unit,
+    onOpenServicePicker: () -> Unit,
     onWeightChange: (String) -> Unit,
     onRemarksChange: (String) -> Unit,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit
+    onConfirm: () -> Unit
 ) {
-    var serviceMenuExpanded by remember { mutableStateOf(false) }
     val selectedService = AHAMOVE_SERVICES.firstOrNull { it.id == serviceId } ?: AHAMOVE_SERVICES.first()
 
+    MirageCard(color = Color.White) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(Icons.Default.LocalShipping, contentDescription = null, tint = Ink, modifier = Modifier.size(18.dp))
+            Text(
+                text = "Gửi hàng qua AhaMove",
+                fontWeight = FontWeight.Black,
+                fontSize = 15.sp,
+                color = Ink
+            )
+        }
+
+        Text(
+            text = "Chọn gói dịch vụ, khối lượng và ghi chú để tạo vận đơn cho #ORD-$orderId.",
+            fontSize = 12.sp,
+            color = MirageMuted
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Gói dịch vụ AhaMove *", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Ink)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Cream, RoundedCornerShape(8.dp))
+                    .border(1.5.dp, MirageInk, RoundedCornerShape(8.dp))
+                    .clickable(enabled = !isDispatching, onClick = onOpenServicePicker)
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = selectedService.name,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Ink,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = Icons.Default.ArrowDropDown,
+                    contentDescription = "Chọn gói dịch vụ",
+                    tint = Ink
+                )
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Khối lượng kiện hàng (kg)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Ink)
+            OutlinedTextField(
+                value = weight,
+                onValueChange = onWeightChange,
+                enabled = !isDispatching,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                placeholder = { Text("VD: 1.5", fontSize = 12.sp) },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Ghi chú cho tài xế", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Ink)
+            OutlinedTextField(
+                value = remarks,
+                onValueChange = onRemarksChange,
+                enabled = !isDispatching,
+                minLines = 2,
+                maxLines = 4,
+                placeholder = { Text("Ghi chú giao hàng dễ vỡ...", fontSize = 12.sp) },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        errorMessage?.let { err ->
+            Text(
+                text = err,
+                color = ErrorRed,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        Button(
+            onClick = onConfirm,
+            enabled = canDispatchNow,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(1.5.dp, MirageInk),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MirageSage,
+                contentColor = MirageInk,
+                disabledContainerColor = Color(0xFFE5E7EB),
+                disabledContentColor = MirageMuted
+            )
+        ) {
+            if (isDispatching) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MirageInk)
+                Spacer(Modifier.width(8.dp))
+                Text("Đang gửi đơn AhaMove...", fontWeight = FontWeight.Black, fontSize = 14.sp)
+            } else {
+                Icon(Icons.Default.LocalShipping, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Đóng gói & Gửi AhaMove", fontWeight = FontWeight.Black, fontSize = 14.sp)
+            }
+        }
+
+        if (!isFullyFulfilled) {
+            Text(
+                text = "Quét QR gắn đủ $requiredCount thiết bị LED để mở khóa nút gửi hàng qua AhaMove.",
+                fontSize = 12.sp,
+                color = MirageMuted
+            )
+        }
+    }
+}
+
+@Composable
+private fun AhamoveServicePickerDialog(
+    selectedServiceId: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Color.White,
         title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.LocalShipping, contentDescription = null, tint = Ink)
-                Text(
-                    text = "Gửi hàng qua AhaMove",
-                    fontWeight = FontWeight.Black,
-                    fontSize = 16.sp,
-                    color = Ink
-                )
-            }
+            Text(
+                text = "Chọn gói dịch vụ AhaMove",
+                fontWeight = FontWeight.Black,
+                fontSize = 16.sp,
+                color = Ink
+            )
         },
         text = {
-            Column(
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .heightIn(max = 380.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "Tạo vận đơn AhaMove và bàn giao kiện hàng cho đơn #ORD-$orderId.",
-                    fontSize = 12.sp,
-                    color = MirageMuted
-                )
-
-                delivery?.let { d ->
-                    Column(
+                items(AHAMOVE_SERVICES, key = { it.id }) { option ->
+                    val selected = option.id == selectedServiceId
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Cream, RoundedCornerShape(8.dp))
-                            .border(1.dp, MirageInk, RoundedCornerShape(8.dp))
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                            .background(if (selected) Color(0xFFDFF5E5) else Cream, RoundedCornerShape(8.dp))
+                            .border(
+                                width = if (selected) 2.dp else 1.dp,
+                                color = MirageInk,
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                            .clickable { onSelect(option.id) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("${d.recipientName} · ${d.recipientPhone}", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Ink)
-                        Text(d.fullAddress, fontSize = 11.sp, color = MirageMuted)
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Gói dịch vụ AhaMove *", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Ink)
-                    ExposedDropdownMenuBox(
-                        expanded = serviceMenuExpanded,
-                        onExpandedChange = { if (!isDispatching) serviceMenuExpanded = !serviceMenuExpanded }
-                    ) {
-                        OutlinedTextField(
-                            value = selectedService.name,
-                            onValueChange = {},
-                            readOnly = true,
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = serviceMenuExpanded) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = !isDispatching),
-                            textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                            singleLine = true
+                        Text(
+                            text = option.name,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = Ink,
+                            modifier = Modifier.weight(1f)
                         )
-                        ExposedDropdownMenu(
-                            expanded = serviceMenuExpanded,
-                            onDismissRequest = { serviceMenuExpanded = false }
-                        ) {
-                            AHAMOVE_SERVICES.forEach { option ->
-                                DropdownMenuItem(
-                                    text = { Text(option.name, fontSize = 12.sp) },
-                                    onClick = {
-                                        onServiceChange(option.id)
-                                        serviceMenuExpanded = false
-                                    }
-                                )
-                            }
+                        if (selected) {
+                            Spacer(Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Đã chọn",
+                                tint = Color(0xFF1B7A43),
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
-                    }
-
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Khối lượng kiện hàng (kg)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Ink)
-                    OutlinedTextField(
-                        value = weight,
-                        onValueChange = onWeightChange,
-                        enabled = !isDispatching,
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        placeholder = { Text("VD: 1.5", fontSize = 12.sp) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Ghi chú cho tài xế", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Ink)
-                    OutlinedTextField(
-                        value = remarks,
-                        onValueChange = onRemarksChange,
-                        enabled = !isDispatching,
-                        minLines = 2,
-                        maxLines = 4,
-                        placeholder = { Text("Ghi chú giao hàng dễ vỡ...", fontSize = 12.sp) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                errorMessage?.let { err ->
-                    Text(
-                        text = err,
-                        color = ErrorRed,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
                 }
             }
         },
         confirmButton = {
-            Button(
-                onClick = onConfirm,
-                enabled = !isDispatching,
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.5.dp, MirageInk),
-                colors = ButtonDefaults.buttonColors(containerColor = MirageSage, contentColor = MirageInk)
-            ) {
-                if (isDispatching) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MirageInk)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Đang gửi...", fontWeight = FontWeight.Bold)
-                } else {
-                    Text("Đóng gói & Gửi AhaMove", fontWeight = FontWeight.Bold)
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isDispatching) {
-                Text("Hủy", color = MirageMuted, fontWeight = FontWeight.Bold)
+            TextButton(onClick = onDismiss) {
+                Text("Đóng", color = Ink, fontWeight = FontWeight.Bold)
             }
         }
     )

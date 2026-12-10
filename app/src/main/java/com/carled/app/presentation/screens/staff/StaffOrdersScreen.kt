@@ -80,7 +80,7 @@ fun StaffOrdersScreen(
                             user?.email?.takeIf { it.isNotBlank() }
                         ).firstOrNull() ?: "Nhân viên kho"
                         Text(
-                            text = "$staffInfo · ${user?.role?.removePrefix("ROLE_").orEmpty().ifBlank { "STAFF" }}",
+                            text = "$staffInfo · ${staffRoleLabel(user?.role)}",
                             fontSize = 11.sp,
                             color = MirageMuted,
                             maxLines = 1,
@@ -334,12 +334,24 @@ private fun StaffOrderCard(
     }
 }
 
+internal fun staffRoleLabel(role: String?): String = when (role?.removePrefix("ROLE_")?.uppercase()?.trim()) {
+    "STAFF" -> "Nhân viên"
+    "MANAGER" -> "Quản lý"
+    "ADMIN" -> "Quản trị viên"
+    else -> "Nhân viên kho"
+}
+
 internal fun staffOrderStatusLabel(status: String): String = when (status.uppercase()) {
+    "PENDING" -> "Chờ thanh toán"
+    "PAID" -> "Đã thanh toán"
     "PROCESSING", "PARTIALLY_FULFILLED" -> "Cần xử lý"
     "SHIPPING" -> "Đang giao hàng"
     "DELIVERED" -> "Đã giao hàng"
     "COMPLETED" -> "Hoàn tất"
-    else -> status
+    "CANCELLED" -> "Đã hủy"
+    "FAILED" -> "Thất bại"
+    "REFUNDED" -> "Đã hoàn tiền"
+    else -> "Đang cập nhật"
 }
 
 internal fun formatVnd(amount: Double): String {
