@@ -121,17 +121,19 @@ fun MirageMarqueeScreen(
         name.trim() != (selected?.name ?: "").trim()
 
     // Lý do chưa lưu được — hiện ngay trên nút Lưu để người dùng biết cần làm gì.
-    val saveBlocker: String? = when {
-        !profiles.loaded -> "Đang tải danh sách mẫu chữ…"
-        name.isBlank() -> "Đặt tên cho mẫu chữ ở bước 1 để lưu."
-        state.text.isBlank() -> "Nhập nội dung hiển thị ở bước 2."
-        static && !saveLayoutFits ->
-            "Nội dung quá dài để đứng yên trên màn LED. Rút ngắn, chọn cỡ Nhỏ hoặc chọn kiểu Chữ chạy."
-        !editing && profiles.entries.size >= profiles.plan.limit ->
-            "Đã đủ ${profiles.plan.limit} mẫu chữ của gói hiện tại. Xoá bớt mẫu cũ ở màn hình chính để tạo mẫu mới."
-        editing && !hasChanges -> "Chưa có thay đổi nào để lưu."
-        else -> null
-    }
+    val saveBlocker = profileSaveBlocker(
+        ProfileDraftCheck(
+            profilesLoaded = profiles.loaded,
+            name = name,
+            text = state.text,
+            staticMode = static,
+            fitsDefaultCanvas = saveLayoutFits,
+            editing = editing,
+            hasChanges = hasChanges,
+            savedCount = profiles.entries.size,
+            planLimit = profiles.plan.limit
+        )
+    )
     val canSave = saveBlocker == null && enabled && textValid
 
     val lifecycleOwner = LocalLifecycleOwner.current

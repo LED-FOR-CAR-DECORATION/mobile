@@ -137,20 +137,19 @@ class MarqueeViewModel(
 
     /**
      * Chạm nhanh trên màn hình chính: nạp profile và chiếu ngay lên LED.
-     * Trả về false nếu không thể gửi (đang bận, chưa kết nối…), kèm lời nhắn trong feedbackMessage.
+     * Khi chưa kết nối LED thì không gửi, chỉ báo lý do qua feedbackMessage.
      */
-    fun playProfile(id: String): Boolean {
-        if (_uiState.value.isSending || _profiles.value.busy) return false
-        val profile = _profiles.value.entries.firstOrNull { it.id == id } ?: return false
+    fun playProfile(id: String) {
+        if (_uiState.value.isSending || _profiles.value.busy) return
+        val profile = _profiles.value.entries.firstOrNull { it.id == id } ?: return
         if (bleUseCases.getConnectionState().value !is ConnectionState.Connected) {
             _uiState.update {
                 it.copy(feedbackMessage = "Chưa kết nối LED. Kết nối thiết bị rồi chạm lại vào \"${profile.name}\".")
             }
-            return false
+            return
         }
         selectProfile(id)
         sendMarquee(profileId = id)
-        return true
     }
 
     fun reloadProfiles() {
