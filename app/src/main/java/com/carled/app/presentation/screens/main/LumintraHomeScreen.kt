@@ -75,6 +75,9 @@ import com.carled.app.presentation.screens.control.MirageControlScreen
 import com.carled.app.presentation.screens.control.OwnedDevicesViewModel
 import com.carled.app.presentation.screens.library.ContentLibraryScreen as LibraryContentLibraryScreen
 import com.carled.app.presentation.screens.library.ContentLibraryViewModel as LibraryContentLibraryViewModel
+import com.carled.app.presentation.screens.library.QuickImageSheet
+import androidx.compose.material.icons.filled.Slideshow
+import androidx.compose.ui.platform.testTag
 import com.carled.app.presentation.screens.marquee.MarqueeViewModel
 import com.carled.app.presentation.screens.marquee.TextProfilesState
 import com.carled.app.presentation.screens.profile.ChangePasswordViewModel
@@ -128,6 +131,7 @@ fun MirageHomeScreen(
     var showEditProfile by remember { mutableStateOf(false) }
     BackHandler(enabled = showEditProfile) { showEditProfile = false }
     var confirmDisconnect by remember { mutableStateOf(false) }
+    var showQuickImages by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
     var help by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -229,6 +233,24 @@ fun MirageHomeScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
+                                    Row(
+                                        Modifier.fillMaxWidth().flatSurface(color = Cream)
+                                            .clickable { showQuickImages = true }
+                                            .testTag("quickImageShortcut").padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.Slideshow,
+                                                contentDescription = null,
+                                                tint = Ink,
+                                                modifier = Modifier.size(30.dp)
+                                            )
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Text("Trình chiếu ảnh: Chọn ảnh DIY / Gallery, chiếu ngay lên LED.", color = Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                        ChevronGlyph()
+                                    }
                                     Row(
                                         Modifier.fillMaxWidth().flatSurface(color = Cream)
                                             .clickable {
@@ -439,21 +461,7 @@ fun MirageHomeScreen(
                 }
             }
             HOME_TAB_LIBRARY -> {
-                val appContext = LocalContext.current.applicationContext
-                val libraryKey = user?.id ?: ""
-                val libraryViewModel: LibraryContentLibraryViewModel = viewModel(
-                    key = "contentLibrary:$libraryKey",
-                    factory = remember(appContext) {
-                        object : ViewModelProvider.Factory {
-                            @Suppress("UNCHECKED_CAST")
-                            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                                return LibraryContentLibraryViewModel(
-                                    galleryRepository = DeviceGalleryRepositoryImpl(appContext)
-                                ) as T
-                            }
-                        }
-                    }
-                )
+                val libraryViewModel = rememberLibraryViewModel(user)
                 Box(Modifier.padding(padding).fillMaxSize()) {
                     LibraryContentLibraryScreen(
                         viewModel = libraryViewModel,
@@ -516,6 +524,14 @@ fun MirageHomeScreen(
             }
         }
     }
+    if (showQuickImages) {
+        QuickImageSheet(
+            viewModel = rememberLibraryViewModel(user),
+            connected = device != null,
+            onConnect = { showQuickImages = false; openScan() },
+            onDismiss = { showQuickImages = false }
+        )
+    }
     if (confirmDisconnect) AlertDialog(onDismissRequest = { confirmDisconnect = false }, title = { Text("Ngắt kết nối LED?") },
         confirmButton = { TextButton(onClick = { scanner.disconnectDevice(); confirmDisconnect = false }) { Text("Ngắt kết nối") } }, dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text("Hủy") } })
     if (rename) AlertDialog(onDismissRequest = { if (!renaming) rename = false }, title = { Text("Tên Bluetooth của LED") }, text = {
@@ -565,4 +581,22 @@ private fun PagerButton(
             overflow = TextOverflow.Ellipsis
         )
     }
+}
+/** Dùng chung một ViewModel thư viện cho tab Thư viện và bảng "Trình chiếu ảnh". */
+@Composable
+private fun rememberLibraryViewModel(user: User?): LibraryContentLibraryViewModel {
+    val appContext = LocalContext.current.applicationContext
+    return viewModel(
+        key = "contentLibrary:${user?.id ?: ""}",
+        factory = remember(appContext) {
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    return LibraryContentLibraryViewModel(
+                        galleryRepository = DeviceGalleryRepositoryImpl(appContext)
+                    ) as T
+                }
+            }
+        }
+    )
 }

@@ -62,8 +62,6 @@ internal data class LibraryProjectionEditorState(
     val isPreparing: Boolean = false,
     val fitMode: FitMode = FitMode.CONTAIN,
     val panelSize: PanelSize = PanelSize.S64x32,
-    val brightnessPercent: Int = 100,
-    val contrastPercent: Int = 100,
     val panOffsetX: Float = 0.5f,
     val panOffsetY: Float = 0.5f,
     val canPan: Boolean = false,
