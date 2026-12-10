@@ -5,8 +5,8 @@ package com.carled.app.data.remote.dto
  * "Customer active subscription plan entitlement details" — returned by both
  * GET /api/customer/subscriptions/active and GET /api/customer/subscriptions/active/all.
  *
- * [maxMobileProfiles] is the field the marquee text-profile limit should be
- * driven from (see TextProfile.kt's ServerTextProfilePlanProvider).
+ * [maxMobileProfiles] drives the marquee text-profile slot limit (see TextProfile.kt)
+ * and [maxDiyDesigns] drives the DIY pixel-art draft slot limit (see DiyDesignPlan.kt).
  */
 data class CustomerActiveSubscriptionResponse(
     val subscriptionId: Long,
@@ -20,7 +20,9 @@ data class CustomerActiveSubscriptionResponse(
     val maxCommissionRevisions: Int = 0,
     val remainingCommissionRevisions: Int = 0,
     /** Mobile app benefit: max saved text-profile slots this entitlement grants. */
-    val maxMobileProfiles: Int = 0,
+    val maxMobileProfiles: Int = 3,
+    /** Mobile app benefit: max saved DIY pixel-art designs this entitlement grants. */
+    val maxDiyDesigns: Int = 3,
     val activatedAt: String? = null,
     val expiresAt: String? = null
 )

@@ -6,7 +6,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.carled.app.data.ble.BleProtocolHelper
 import com.carled.app.data.ble.TouchPoint
+import com.carled.app.domain.model.DiyDesignPlan
 import com.carled.app.domain.model.LedMode
+import com.carled.app.domain.model.PendingDiyDesignPlans
+import com.carled.app.domain.model.ServerDiyDesignPlanProvider
 import com.carled.app.domain.model.TelemetryEvent
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.usecase.ble.BleUseCases
@@ -76,15 +79,22 @@ data class StudioState(
     val selection: SelectionRect? = null,
     val hasClipboard: Boolean = false,
     val opacity: Int = 100,
-    val movedSelection: Boolean = false
+    val movedSelection: Boolean = false,
+    val diyPlan: DiyDesignPlan = DiyDesignPlan.BASIC,
+    val savedDraftCount: Int = 0
 )
 
 /** Changed pixels above which LIVE sends one full frame instead of 12-pixel batches (about 8 batches). */
 private const val LIVE_FRAME_THRESHOLD = 96
 
-class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: String? = null) :
+class StudioViewModel(
+    private val ble: BleUseCases,
+    context: Context,
+    draftId: String? = null,
+    private val diyPlanProvider: ServerDiyDesignPlanProvider? = null
+) :
     ViewModel() {
-    private val store = PixelDraftStore(context)
+    private val store = PixelDraftStore(context, diyPlanProvider ?: PendingDiyDesignPlans)
     private val _state = MutableStateFlow(StudioState())
     val state = _state.asStateFlow()
     private val id = draftId ?: UUID.randomUUID().toString()
@@ -107,16 +117,31 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
 
     init {
         runCatching {
-            val draft = draftId?.let { value -> store.drafts().firstOrNull { it.id == value } }
+            val allDrafts = store.drafts()
+            val draft = draftId?.let { value -> allDrafts.firstOrNull { it.id == value } }
             saved = draft?.document
             savedName = draft?.name ?: "Thiết kế của tôi"
             _state.value = StudioState(
                 document = saved,
                 name = draft?.name ?: "Thiết kế của tôi",
-                isExistingDraft = draft != null,
-                palettes = store.palettes()
+                palettes = store.palettes(),
+                diyPlan = store.plan(),
+                savedDraftCount = allDrafts.size,
+                isExistingDraft = draft != null
             )
         }.onFailure { feedback("Không thể đọc bản nháp hoặc bảng màu đã lưu.") }
+        diyPlanProvider?.let { provider ->
+            viewModelScope.launch {
+                try {
+                    provider.refresh()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("StudioVM", "DIY plan refresh failed; keeping last known plan", e)
+                }
+                _state.update { it.copy(diyPlan = provider.currentPlan()) }
+            }
+        }
         viewModelScope.launch {
             ble.getConnectionState().distinctUntilChanged { old, new -> old == new }
                 .collect { connection ->
@@ -690,20 +715,25 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
                             d
                         )
                     )
+                    store.drafts().size to store.plan()
                 }
             }
-                .onSuccess {
+                .onSuccess { (count, plan) ->
                     saved = d; savedName = targetName; _state.update {
                     it.copy(
                         name = targetName,
-                        isExistingDraft = true,
                         dirty = isEffectivelyDirty(it.document, targetName),
-                        feedback = "Đã lưu bản nháp $targetName trên điện thoại"
+                        savedDraftCount = count,
+                        isExistingDraft = true,
+                        diyPlan = plan,
+                        feedback = "Đã lưu bản nháp $targetName ($count/${plan.limit})"
                     )
                 }
                     onSaved()
                 }
-                .onFailure { feedback("Không thể lưu bản nháp: ${it.message}") }
+                .onFailure { err ->
+                    feedback(err.message ?: "Không thể lưu bản nháp.")
+                }
         }
     }
 

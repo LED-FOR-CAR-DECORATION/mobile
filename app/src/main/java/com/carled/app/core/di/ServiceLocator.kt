@@ -18,6 +18,7 @@ import com.carled.app.data.repository.CommissionRepositoryImpl
 import com.carled.app.data.repository.MediaRepositoryImpl
 import com.carled.app.data.repository.StaffOrderRepositoryImpl
 import com.carled.app.data.repository.SubscriptionRepositoryImpl
+import com.carled.app.domain.model.ServerDiyDesignPlanProvider
 import com.carled.app.domain.model.ServerTextProfilePlanProvider
 import com.carled.app.domain.repository.AuthRepository
 import com.carled.app.domain.repository.BleDeviceRepository
@@ -255,6 +256,10 @@ object ServiceLocator {
         ServerTextProfilePlanProvider(subscriptionRepository)
     }
 
+    val diyDesignPlanProvider: ServerDiyDesignPlanProvider by lazy {
+        ServerDiyDesignPlanProvider(subscriptionRepository)
+    }
+
     val voiceLedCommandExecutor: com.carled.app.domain.voice.VoiceLedCommandExecutor by lazy {
         com.carled.app.domain.voice.VoiceLedCommandExecutor(
             context = requireContext(),
@@ -305,7 +310,10 @@ object ServiceLocator {
     val loginUseCase: LoginUseCase by lazy { LoginUseCase(authRepository) }
     val registerUseCase: RegisterUseCase by lazy { RegisterUseCase(authRepository) }
     val logoutUseCase: LogoutUseCase by lazy {
-        LogoutUseCase(authRepository, onLoggedOut = { textProfilePlanProvider.reset() })
+        LogoutUseCase(authRepository, onLoggedOut = {
+            textProfilePlanProvider.reset()
+            diyDesignPlanProvider.reset()
+        })
     }
     val verifyEmailUseCase: VerifyEmailUseCase by lazy { VerifyEmailUseCase(authRepository) }
     val resendVerificationUseCase: ResendVerificationUseCase by lazy { ResendVerificationUseCase(authRepository) }

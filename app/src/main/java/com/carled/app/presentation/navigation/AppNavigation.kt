@@ -313,7 +313,14 @@ fun AppNavigation(
             val id = entry.arguments?.getString("draft")?.takeIf { it.isNotBlank() }
             val vm: StudioViewModel = viewModel(
                 entry,
-                factory = factory { StudioViewModel(ServiceLocator.bleUseCases, context, id) }
+                factory = factory {
+                    StudioViewModel(
+                        ble = ServiceLocator.bleUseCases,
+                        context = context,
+                        draftId = id,
+                        diyPlanProvider = ServiceLocator.diyDesignPlanProvider
+                    )
+                }
             )
             StudioScreen(vm, goBack)
         }
