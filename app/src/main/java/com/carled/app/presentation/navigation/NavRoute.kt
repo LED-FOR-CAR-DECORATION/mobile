@@ -6,7 +6,6 @@ sealed class NavRoute(val route: String) {
     object Login : NavRoute("login")
     object Main : NavRoute("main")
     object Library : NavRoute("library")
-    object ContentLibrary : NavRoute("content-library")
     object Scan : NavRoute("scan")
     object Control : NavRoute("control")
     object Effect : NavRoute("effect")

@@ -15,15 +15,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenu
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
@@ -44,13 +37,13 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.carled.app.presentation.components.DeviceSection
 import com.carled.app.presentation.components.HardButton
+import com.carled.app.presentation.components.HardSlider
 import com.carled.app.presentation.components.HardStyle
 import com.carled.app.presentation.components.MirageBackground
 import com.carled.app.presentation.components.MirageInk
@@ -59,7 +52,6 @@ import com.carled.app.presentation.components.PixelPreview
 import com.carled.app.presentation.components.WindowFrame
 import com.carled.app.presentation.components.flatSurface
 import com.carled.app.presentation.screens.upload.FitMode
-import com.carled.app.presentation.screens.upload.PanelSize
 import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.Green
 import com.carled.app.presentation.theme.Ink
@@ -82,12 +74,10 @@ internal fun ProjectionEditorScreen(
     onClose: () -> Unit,
     requireLed: (() -> Unit) -> Unit = { it() }
 ) {
-    val context = LocalContext.current
     LaunchedEffect(item) {
         when (item) {
             is PictureDetailItem.OwnedCharacter -> viewModel.prepareCharacter(item.character)
             is PictureDetailItem.LocalDraft -> viewModel.prepareDraft(item.draft)
-            is PictureDetailItem.DeviceImage -> viewModel.prepareDevicePhoto(context, item.photo)
         }
     }
 
@@ -105,16 +95,7 @@ internal fun ProjectionEditorScreen(
             modifier = Modifier.fillMaxSize(),
             onClose = if (!busy) onClose else null
         ) {
-            // 1. Screen sizes
-            DeviceSection(title = "Kích thước màn hình LED") {
-                PanelSizeDropdown(
-                    selected = state.panelSize,
-                    enabled = !busy,
-                    onSelect = viewModel::setPanelSize
-                )
-            }
-
-            // 2. Preview
+            // 1. Preview (panel size is auto-detected from the connected LED)
             DeviceSection(title = "Xem trước LED · ${state.panelSize.label}") {
                 PreviewArea(
                     state = state,
@@ -123,12 +104,21 @@ internal fun ProjectionEditorScreen(
                 )
             }
 
-            // 3. Displays (cover, stretch, etc.)
+            // 2. Displays (cover, stretch, etc.)
             DeviceSection(title = "Khung hình") {
                 FitModeList(
                     selected = state.fitMode,
                     enabled = !busy,
                     onSelect = viewModel::setFitMode
+                )
+            }
+
+            // 3. Độ tương phản ảnh
+            DeviceSection(title = "Độ tương phản ảnh") {
+                ContrastSlider(
+                    percent = state.contrastPercent,
+                    enabled = !busy && state.previewDocument != null,
+                    onChange = viewModel::setContrast
                 )
             }
 
@@ -179,61 +169,8 @@ private fun ItemSummary(item: PictureDetailItem, state: LibraryProjectionEditorS
             (if (item.character.isCommission) "Tranh đặt vẽ #${item.character.commissionId}" else "ID: #${item.character.characterId}") + " · Số khung hình: ${state.frameCount.coerceAtLeast(1)} · Delay: ${state.frameDelayMs} ms"
         is PictureDetailItem.LocalDraft ->
             "Resolution gốc: ${item.draft.document.width}×${item.draft.document.height} · Số khung hình: ${state.frameCount.coerceAtLeast(1)} · Delay: ${state.frameDelayMs} ms"
-        is PictureDetailItem.DeviceImage -> {
-            val sizeLabel = if (item.photo.width > 0 && item.photo.height > 0) {
-                "${item.photo.width}×${item.photo.height}"
-            } else {
-                "Không rõ kích thước"
-            }
-            "Ảnh gốc: $sizeLabel · Số khung hình: ${state.frameCount.coerceAtLeast(1)}"
-        }
     }
     Text(text = text, color = MirageMuted, style = MaterialTheme.typography.bodySmall)
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PanelSizeDropdown(
-    selected: PanelSize,
-    enabled: Boolean,
-    onSelect: (PanelSize) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var expanded by remember { mutableStateOf(false) }
-    LaunchedEffect(enabled) {
-        if (!enabled) expanded = false
-    }
-    ExposedDropdownMenuBox(
-        expanded = expanded && enabled,
-        onExpandedChange = { if (enabled) expanded = it },
-        modifier = modifier.fillMaxWidth()
-    ) {
-        OutlinedTextField(
-            value = selected.label,
-            onValueChange = {},
-            readOnly = true,
-            enabled = enabled,
-            label = { Text("Kích thước") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = enabled)
-                .fillMaxWidth()
-        )
-        ExposedDropdownMenu(
-            expanded = expanded && enabled,
-            onDismissRequest = { expanded = false }
-        ) {
-            PanelSize.entries.forEach { size ->
-                DropdownMenuItem(
-                    text = { Text(size.label) },
-                    onClick = {
-                        onSelect(size)
-                        expanded = false
-                    }
-                )
-            }
-        }
-    }
 }
 
 @Composable
@@ -267,6 +204,23 @@ private fun FitModeList(selected: FitMode, enabled: Boolean, onSelect: (FitMode)
                 Text(mode.displayName, color = Ink)
             }
         }
+    }
+}
+
+@Composable
+private fun ContrastSlider(percent: Int, enabled: Boolean, onChange: (Int) -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .flatSurface(color = Cream)
+            .padding(horizontal = 8.dp, vertical = 8.dp)
+    ) {
+        HardSlider(
+            value = percent.toFloat(),
+            onValueChange = { onChange(it.toInt()) },
+            valueRange = 40f..220f,
+            enabled = enabled
+        )
     }
 }
 

@@ -10,20 +10,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.*
 import androidx.navigation.navArgument
 import com.carled.app.core.common.JwtUtils
+import com.carled.app.core.common.Resource
 import com.carled.app.core.di.ServiceLocator
 import com.carled.app.data.local.TextProfileStore
-import com.carled.app.data.repository.DeviceGalleryRepositoryImpl
+import com.carled.app.domain.model.CustomerOwnedCharacterResponse
 import com.carled.app.domain.model.User
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.voice.VoiceNavigationTarget
@@ -34,23 +32,19 @@ import com.carled.app.presentation.screens.canvas.Screen.StudioScreen
 import com.carled.app.presentation.screens.claim.ClaimDeviceScreen
 import com.carled.app.presentation.screens.claim.ClaimDeviceViewModel
 import com.carled.app.presentation.screens.control.*
-import com.carled.app.presentation.screens.library.ContentLibraryScreen
-import com.carled.app.presentation.screens.library.ContentLibraryViewModel
 import com.carled.app.presentation.screens.main.HOME_TAB_COMMISSION
 import com.carled.app.presentation.screens.main.HOME_TAB_CONTROL
 import com.carled.app.presentation.screens.main.HOME_TAB_HOME
 import com.carled.app.presentation.screens.main.HOME_TAB_LIBRARY
 import com.carled.app.presentation.screens.main.MirageEffectScreen
 import com.carled.app.presentation.screens.main.MirageHomeScreen
-import com.carled.app.presentation.screens.main.PixelDraftStore
-import com.carled.app.presentation.screens.subscription.SubscriptionQuotaTrimScreen
-import com.carled.app.presentation.screens.subscription.SubscriptionQuotaViewModel
 import com.carled.app.presentation.screens.marquee.*
 import com.carled.app.presentation.screens.scan.ScanViewModel
 import com.carled.app.presentation.screens.staff.StaffOrderFulfillmentScreen
 import com.carled.app.presentation.screens.staff.StaffOrderFulfillmentViewModel
 import com.carled.app.presentation.screens.staff.StaffOrdersScreen
 import com.carled.app.presentation.screens.staff.StaffOrdersViewModel
+import com.carled.app.presentation.screens.upload.*
 import com.carled.app.presentation.screens.vehicle.VehicleSlotsScreen
 import com.carled.app.presentation.screens.vehicle.VehicleSlotsViewModel
 import kotlinx.coroutines.launch
@@ -109,52 +103,9 @@ fun AppNavigation(
         )
     } else null
 
-    val quotaViewModel: SubscriptionQuotaViewModel? = if (accountId != null && !isStaffUser) {
-        viewModel(
-            key = "subscriptionQuota:$accountId",
-            factory = factory {
-                SubscriptionQuotaViewModel(
-                    subscriptionRepository = ServiceLocator.subscriptionRepository,
-                    textProfilePlanProvider = ServiceLocator.textProfilePlanProvider,
-                    diyDesignPlanProvider = ServiceLocator.diyDesignPlanProvider,
-                    textProfileRepository = TextProfileStore(context, accountId, ServiceLocator.textProfilePlanProvider),
-                    diyDraftRepository = PixelDraftStore(context, ServiceLocator.diyDesignPlanProvider)
-                )
-            }
-        )
-    } else null
-
-    val quotaState = quotaViewModel?.uiState?.collectAsState()?.value
-    var quotaRevision by remember { mutableIntStateOf(0) }
-
     var homeTab by rememberSaveable { mutableIntStateOf(HOME_TAB_HOME) }
 
     LaunchedEffect(marquee) { marquee?.refreshPlan() }
-
-    LaunchedEffect(quotaViewModel) {
-        quotaViewModel?.checkQuota(
-            onVerified = {
-                marquee?.syncPlanFromProvider()
-                quotaRevision++
-            }
-        )
-    }
-
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, quotaViewModel) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                quotaViewModel?.checkQuota(
-                    onVerified = {
-                        marquee?.syncPlanFromProvider()
-                        quotaRevision++
-                    }
-                )
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
 
     var backNavigationInFlight by remember { mutableStateOf(false) }
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
@@ -194,10 +145,9 @@ fun AppNavigation(
         }
     }
 
-    LaunchedEffect(pendingVoiceTarget, user?.id, marquee, quotaState?.requiresTrim) {
+    LaunchedEffect(pendingVoiceTarget, user?.id, marquee) {
         val target = pendingVoiceTarget ?: return@LaunchedEffect
         if (user == null) return@LaunchedEffect
-        if (quotaState?.requiresTrim == true) return@LaunchedEffect
 
         when (target) {
             VoiceNavigationTarget.Home -> {
@@ -230,16 +180,12 @@ fun AppNavigation(
                 }
             }
             is VoiceNavigationTarget.CharacterDetail -> {
-                homeTab = HOME_TAB_LIBRARY
-                navController.navigate(NavRoute.Main.route) {
-                    popUpTo(NavRoute.Main.route) { inclusive = false }
+                navController.navigate(NavRoute.Character.create(target.characterId.toString())) {
                     launchSingleTop = true
                 }
             }
             VoiceNavigationTarget.PhotoUpload -> {
-                homeTab = HOME_TAB_LIBRARY
-                navController.navigate(NavRoute.Main.route) {
-                    popUpTo(NavRoute.Main.route) { inclusive = false }
+                navController.navigate(NavRoute.Photo.route) {
                     launchSingleTop = true
                 }
             }
@@ -252,8 +198,7 @@ fun AppNavigation(
         onVoiceTargetConsumed()
     }
 
-    Box(Modifier.fillMaxSize()) {
-        NavHost(navController, startDestination = start) {
+    NavHost(navController, startDestination = start) {
         composable(NavRoute.Login.route) { entry ->
             val vm: LoginViewModel = viewModel(
                 entry,
@@ -302,8 +247,7 @@ fun AppNavigation(
                 tab = homeTab,
                 onTabChange = { homeTab = it },
                 onLogout = logout,
-                onOpenDeviceTab = goConnectDevice,
-                draftsRefreshKey = quotaRevision
+                onOpenDeviceTab = goConnectDevice
             )
         }
         composable(NavRoute.Library.route) {
@@ -317,27 +261,7 @@ fun AppNavigation(
                 tab = HOME_TAB_LIBRARY,
                 onTabChange = { homeTab = it },
                 onLogout = logout,
-                onOpenDeviceTab = goConnectDevice,
-                draftsRefreshKey = quotaRevision
-            )
-        }
-        composable(NavRoute.ContentLibrary.route) { entry ->
-            val vm: ContentLibraryViewModel = viewModel(
-                entry,
-                factory = factory {
-                    ContentLibraryViewModel(
-                        repository = ServiceLocator.characterRepository,
-                        galleryRepository = DeviceGalleryRepositoryImpl(context),
-                        ble = ServiceLocator.bleUseCases,
-                        httpClient = ServiceLocator.plainHttpClient
-                    )
-                }
-            )
-            ContentLibraryScreen(
-                viewModel = vm,
-                openCanvas = { draftId -> navController.navigate(NavRoute.Studio.create(draftId)) },
-                back = goBack,
-                draftsRefreshKey = quotaRevision
+                onOpenDeviceTab = goConnectDevice
             )
         }
         composable(NavRoute.Commission.route) {
@@ -351,8 +275,7 @@ fun AppNavigation(
                 tab = HOME_TAB_COMMISSION,
                 onTabChange = { homeTab = it },
                 onLogout = logout,
-                onOpenDeviceTab = goConnectDevice,
-                draftsRefreshKey = quotaRevision
+                onOpenDeviceTab = goConnectDevice
             )
         }
         composable(NavRoute.Effect.route) { MirageEffectScreen(control, goBack, goConnectDevice) }
@@ -360,16 +283,49 @@ fun AppNavigation(
             val id = entry.arguments?.getString("draft")?.takeIf { it.isNotBlank() }
             val vm: StudioViewModel = viewModel(
                 entry,
-                factory = factory {
-                    StudioViewModel(
-                        ble = ServiceLocator.bleUseCases,
-                        context = context,
-                        draftId = id,
-                        diyPlanProvider = ServiceLocator.diyDesignPlanProvider
-                    )
-                }
+                factory = factory { StudioViewModel(ServiceLocator.bleUseCases, context, id) }
             )
             StudioScreen(vm, goBack)
+        }
+        composable(NavRoute.Photo.route) { entry ->
+            val vm: UploadViewModel = viewModel(entry, factory = factory { UploadViewModel(ServiceLocator.bleUseCases) })
+            PhotoProjectionScreen(vm, goBack, goConnectDevice)
+        }
+        composable(NavRoute.Character.route) { entry ->
+            val account = user
+            if (account == null) {
+                RouteMessage("Đang tải tài khoản…")
+            } else {
+                val characterIdArg = entry.arguments?.getString("id")
+                var characterState by remember(characterIdArg) {
+                    mutableStateOf<Resource<CustomerOwnedCharacterResponse>>(Resource.Loading)
+                }
+                LaunchedEffect(characterIdArg) {
+                    val characterId = characterIdArg?.toLongOrNull()
+                    characterState = if (characterId == null) {
+                        Resource.Error("ID character không hợp lệ.")
+                    } else {
+                        when (val result = ServiceLocator.characterRepository.getOwnedCharacters()) {
+                            is Resource.Success -> result.data.firstOrNull { it.characterId == characterId }
+                                ?.let { Resource.Success(it) }
+                                ?: Resource.Error("Không tìm thấy Character trong Inventory.")
+                            is Resource.Error -> Resource.Error(result.message)
+                            Resource.Loading -> Resource.Loading
+                        }
+                    }
+                }
+                when (val s = characterState) {
+                    is Resource.Loading -> RouteMessage("Đang tải Character…")
+                    is Resource.Error -> RouteMessage(s.message)
+                    is Resource.Success -> {
+                        val vm: UploadViewModel = viewModel(
+                            entry,
+                            factory = factory { UploadViewModel(ServiceLocator.bleUseCases) }
+                        )
+                        PhotoProjectionScreen(vm, goBack, goConnectDevice, s.data)
+                    }
+                }
+            }
         }
         composable(
             route = NavRoute.Marquee.route,
@@ -501,34 +457,6 @@ fun AppNavigation(
             }
         }
     }
-
-        if (user != null && !isStaffUser && quotaState != null && quotaState.requiresTrim) {
-            SubscriptionQuotaTrimScreen(
-                state = quotaState,
-                onToggleTextProfile = { id -> quotaViewModel?.toggleTextProfile(id) },
-                onToggleDiyDraft = { id -> quotaViewModel?.toggleDiyDraft(id) },
-                onConfirmDelete = {
-                    quotaViewModel?.confirmTrim {
-                        marquee?.reloadProfiles()
-                        marquee?.syncPlanFromProvider()
-                        quotaRevision++
-                    }
-                },
-                onRecheckPlan = {
-                    quotaViewModel?.checkQuota(
-                        onVerified = {
-                            marquee?.syncPlanFromProvider()
-                            quotaRevision++
-                        }
-                    )
-                },
-                onLogout = {
-                    scanner.disconnectDevice()
-                    logout()
-                }
-            )
-        }
-    }
 }
 
 @Composable
@@ -542,8 +470,7 @@ private fun HomeRoute(
     tab: Int,
     onTabChange: (Int) -> Unit,
     onLogout: () -> Unit,
-    onOpenDeviceTab: () -> Unit,
-    draftsRefreshKey: Int = 0
+    onOpenDeviceTab: () -> Unit
 ) {
     val controlState by control.uiState.collectAsState()
     val connected = controlState.connectionState is ConnectionState.Connected
@@ -566,14 +493,14 @@ private fun HomeRoute(
         openMarquee = { profileId, openModal ->
             navController.navigate(NavRoute.Marquee.create(profileId = profileId, openModal = openModal))
         },
+        openUpload = { navController.navigate(NavRoute.Photo.route) },
         openVehicleSlots = { navController.navigate(NavRoute.VehicleSlots.route) },
         logout = onLogout,
         openEffect = { navController.navigate(NavRoute.Effect.route) },
         openClaimDevice = { navController.navigate(NavRoute.ClaimDevice.route) },
         openDeviceInfo = { id -> navController.navigate(NavRoute.DeviceInfo.create(id)) },
         selectedTab = tab,
-        onTabSelected = onTabChange,
-        draftsRefreshKey = draftsRefreshKey
+        onTabSelected = onTabChange
     )
 }
 

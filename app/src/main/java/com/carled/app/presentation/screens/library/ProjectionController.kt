@@ -1,10 +1,8 @@
 package com.carled.app.presentation.screens.library
 
-import android.content.Context
 import android.graphics.BitmapFactory
 import com.carled.app.data.media.GifFrameDecoder
 import com.carled.app.domain.model.CustomerOwnedCharacterResponse
-import com.carled.app.domain.model.DevicePhoto
 import com.carled.app.domain.model.TelemetryEvent
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.usecase.ble.BleUseCases
@@ -30,6 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -40,8 +39,6 @@ import okhttp3.Request
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlin.math.abs
-
-private const val MAX_GIF_BYTES = 8 * 1024 * 1024
 
 internal class ProjectionController(
     private val scope: CoroutineScope,
@@ -62,6 +59,33 @@ internal class ProjectionController(
     private var panThrottleJob: Job? = null
     private var lastPanProcessAtMs = 0L
 
+    init {
+        // Auto-detect the connected LED's panel resolution from its telemetry
+        // (panel_w/panel_h) instead of letting the user pick it manually. No
+        // distinctUntilChanged here: applyDetectedPanelSize() already no-ops when
+        // unchanged, and we still want every tick re-checked against current state
+        // (e.g. right after reset() put the state back to the default size).
+        scope.launch {
+            ble.getTelemetryStatus()
+                .map { status -> panelSizeFor(status.panelWidth, status.panelHeight) }
+                .collect { detected -> applyDetectedPanelSize(detected) }
+        }
+    }
+
+    private fun applyDetectedPanelSize(size: PanelSize) {
+        if (_state.value.panelSize == size) return
+        _state.update {
+            it.copy(
+                panelSize = size,
+                panOffsetX = 0.5f,
+                panOffsetY = 0.5f,
+                canPan = computeCanPan(it.fitMode, size),
+                status = if (it.status is QuickProjectionStatus.Success) QuickProjectionStatus.Idle else it.status
+            )
+        }
+        rasterizeCurrentFrames()
+    }
+
     fun reset() {
         prepareJob?.cancel()
         rasterizeJob?.cancel()
@@ -70,7 +94,8 @@ internal class ProjectionController(
         panThrottleJob?.cancel()
         sourceFrames = emptyList()
         preparedDocuments = emptyList()
-        _state.value = LibraryProjectionEditorState()
+        val status = ble.getTelemetryStatus().value
+        _state.value = LibraryProjectionEditorState(panelSize = panelSizeFor(status.panelWidth, status.panelHeight))
     }
 
     fun prepareCharacter(character: CustomerOwnedCharacterResponse) {
@@ -101,6 +126,7 @@ internal class ProjectionController(
                 ensureActive()
                 activeDelayMs = if (scrollDocs.size > 1) 80 else 200
                 val frames = scrollDocs.map { doc ->
+                    ensureActive()
                     GifFrameDecoder.DecodedFrame(doc.pixels.toIntArray(), doc.width, doc.height)
                 }
                 finishPreparing(frames)
@@ -108,22 +134,6 @@ internal class ProjectionController(
                 throw e
             } catch (e: Exception) {
                 failPreparing(e.message ?: "Không đọc được bản nháp.")
-            }
-        }
-    }
-
-    fun prepareDevicePhoto(context: Context, photo: DevicePhoto) {
-        beginPreparing(frameDelayMs = 200, status = QuickProjectionStatus.Decoding)
-        val appContext = context.applicationContext
-        prepareJob = scope.launch {
-            try {
-                val decoded = withContext(Dispatchers.IO) { decodeDeviceImage(appContext, photo, activeDelayMs) }
-                ensureActive()
-                finishPreparing(decoded)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                failPreparing(e.message ?: "Không đọc được ảnh từ điện thoại.")
             }
         }
     }
@@ -190,14 +200,11 @@ internal class ProjectionController(
         rasterizeCurrentFrames()
     }
 
-    fun setPanelSize(size: PanelSize) {
+    fun setContrast(percent: Int) {
         if (_state.value.status.isBusy) return
         _state.update {
             it.copy(
-                panelSize = size,
-                panOffsetX = 0.5f,
-                panOffsetY = 0.5f,
-                canPan = computeCanPan(it.fitMode, size),
+                contrastPercent = percent.coerceIn(40, 220),
                 status = if (it.status is QuickProjectionStatus.Success) QuickProjectionStatus.Idle else it.status
             )
         }
@@ -315,6 +322,7 @@ internal class ProjectionController(
         sourceWidth = frame.width,
         sourceHeight = frame.height,
         fit = fit,
+        contrast = options.contrastPercent,
         targetWidth = options.panelSize.width,
         targetHeight = options.panelSize.height,
         horizontalBias = options.panOffsetX,
@@ -322,24 +330,13 @@ internal class ProjectionController(
     )
 
     /**
-     * Chiếu nhanh (từ màn hình chính): chọn kích thước màn của LED đang kết nối, giữ nguyên tỉ lệ
-     * ảnh ("Vừa khung") và gửi luôn, không qua màn chỉnh. Ảnh được LED lưu lại nên ở trên màn
-     * cho tới khi chọn nội dung khác.
+     * Chiếu nhanh (từ màn hình chính): dùng kích thước màn của LED đang kết nối (tự nhận diện
+     * qua telemetry), giữ nguyên tỉ lệ ảnh ("Vừa khung") và gửi luôn, không qua màn chỉnh. Ảnh
+     * được LED lưu lại nên ở trên màn cho tới khi chọn nội dung khác.
      */
-    fun quickProjectDraft(draft: PixelDraft, panelSize: PanelSize) {
-        usePanelSize(panelSize)
+    fun quickProjectDraft(draft: PixelDraft) {
         prepareDraft(draft)
         startProjection()
-    }
-
-    fun quickProjectDevicePhoto(context: Context, photo: DevicePhoto, panelSize: PanelSize) {
-        usePanelSize(panelSize)
-        prepareDevicePhoto(context, photo)
-        startProjection()
-    }
-
-    private fun usePanelSize(size: PanelSize) {
-        _state.update { it.copy(panelSize = size, panOffsetX = 0.5f, panOffsetY = 0.5f) }
     }
 
     fun project() {
@@ -365,7 +362,6 @@ internal class ProjectionController(
                     try {
                         prepareJob?.join()
                         rasterizeJob?.join()
-                        // Ảnh không đọc được: giữ nguyên lỗi thật thay vì "chưa có khung hình".
                         if (_state.value.status is QuickProjectionStatus.Error) return@coroutineScope
                         val docs = preparedDocuments.takeIf { it.isNotEmpty() }
                             ?: error("Chưa có khung hình sẵn sàng để chiếu.")
@@ -442,44 +438,6 @@ internal class ProjectionController(
         val pixels = IntArray(bmp.width * bmp.height)
         bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
         return listOf(GifFrameDecoder.DecodedFrame(pixels, bmp.width, bmp.height))
-    }
-
-    private fun decodeDeviceImage(
-        context: Context,
-        photo: DevicePhoto,
-        delayMs: Int
-    ): List<GifFrameDecoder.DecodedFrame> {
-        val resolver = context.contentResolver
-        if (photo.isGif) {
-            val bytes = resolver.openInputStream(photo.uri).use { input ->
-                val source = requireNotNull(input) { "Không mở được ảnh." }
-                val output = ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
-                while (true) {
-                    val count = source.read(buffer)
-                    if (count < 0) break
-                    require(output.size() + count <= MAX_GIF_BYTES) { "GIF tối đa 8 MB" }
-                    output.write(buffer, 0, count)
-                }
-                output.toByteArray()
-            }
-            val frames = runCatching { GifFrameDecoder.decodeFrames(bytes, delayMs) }.getOrNull()
-            if (!frames.isNullOrEmpty()) return frames
-        }
-
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(photo.uri).use { BitmapFactory.decodeStream(it, null, bounds) }
-        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Định dạng ảnh chưa được hỗ trợ." }
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1024) sample *= 2
-        val bitmap = resolver.openInputStream(photo.uri).use { input ->
-            requireNotNull(
-                BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply { inSampleSize = sample })
-            ) { "Không đọc được định dạng ảnh." }
-        }
-        val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        return listOf(GifFrameDecoder.DecodedFrame(pixels, bitmap.width, bitmap.height))
     }
 
     private suspend fun downloadBytes(url: String): ByteArray = withTimeout(20_000) {

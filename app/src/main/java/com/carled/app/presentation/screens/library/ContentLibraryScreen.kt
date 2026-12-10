@@ -91,13 +91,6 @@ private fun LibraryTabs(
                 )
             }
 
-            PictureFilter.DEVICE_GALLERY -> {
-                DeviceGalleryContent(
-                    viewModel = viewModel,
-                    onPhotoClick = { photo -> onSelect(PictureDetailItem.DeviceImage(photo)) }
-                )
-            }
-
             PictureFilter.OWNED_CHARACTERS -> {
                 OwnedCharactersHeader(
                     refreshing = ownedCharactersState is Resource.Loading,
