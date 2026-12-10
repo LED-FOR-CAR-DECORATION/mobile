@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -36,8 +35,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
@@ -45,8 +42,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
@@ -63,12 +58,10 @@ import com.carled.app.presentation.components.ConnectedPanelCard
 import com.carled.app.presentation.components.DeviceSection
 import com.carled.app.presentation.components.EmptyRow
 import com.carled.app.presentation.components.HardNavBar
-import com.carled.app.presentation.components.HardStyle
 import com.carled.app.presentation.components.MirageBackground
 import com.carled.app.presentation.components.MirageMuted
 import com.carled.app.presentation.components.WindowFrame
 import com.carled.app.presentation.components.flatSurface
-import com.carled.app.presentation.components.hardSurface
 import com.carled.app.presentation.screens.commission.CommissionScreen
 import com.carled.app.presentation.screens.control.ControlViewModel
 import com.carled.app.presentation.screens.control.MirageControlScreen
@@ -76,7 +69,6 @@ import com.carled.app.presentation.screens.control.OwnedDevicesViewModel
 import com.carled.app.presentation.screens.library.ContentLibraryScreen as LibraryContentLibraryScreen
 import com.carled.app.presentation.screens.library.ContentLibraryViewModel as LibraryContentLibraryViewModel
 import com.carled.app.presentation.screens.marquee.MarqueeViewModel
-import com.carled.app.presentation.screens.marquee.TextProfilesState
 import com.carled.app.presentation.screens.profile.ChangePasswordViewModel
 import com.carled.app.presentation.screens.profile.EditProfileViewModel
 import com.carled.app.presentation.screens.profile.MirageChangePasswordScreen
@@ -84,11 +76,8 @@ import com.carled.app.presentation.screens.profile.MirageEditProfileScreen
 import com.carled.app.presentation.screens.profile.MirageProfileScreen
 import com.carled.app.presentation.screens.scan.ScanViewModel
 import com.carled.app.presentation.theme.Cream
-import com.carled.app.presentation.theme.GreenLight
 import com.carled.app.presentation.theme.Ink
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 const val HOME_TAB_HOME = 0
@@ -96,8 +85,6 @@ const val HOME_TAB_LIBRARY = 1
 const val HOME_TAB_CONTROL = 2
 const val HOME_TAB_COMMISSION = 3
 const val HOME_TAB_ACCOUNT = 4
-
-private const val PROFILE_PAGE_SIZE = 3
 
 @Composable
 fun MirageHomeScreen(
@@ -163,27 +150,6 @@ fun MirageHomeScreen(
         user?.let { editProfileViewModel?.syncFromUpstream(it) }
     }
 
-    val profilesFlow = remember(marquee) { marquee?.profiles ?: MutableStateFlow(TextProfilesState()).asStateFlow() }
-    val profilesState by profilesFlow.collectAsState()
-
-    val allowedProfiles = remember(profilesState.entries, profilesState.plan.limit) {
-        profilesState.entries.take(profilesState.plan.limit.coerceAtLeast(0))
-    }
-    val canCreateProfile = marquee != null && allowedProfiles.size < profilesState.plan.limit
-
-    var profilePage by rememberSaveable { mutableIntStateOf(0) }
-    val totalPages = ((allowedProfiles.size + PROFILE_PAGE_SIZE - 1) / PROFILE_PAGE_SIZE).coerceAtLeast(1)
-    LaunchedEffect(allowedProfiles.size) {
-        if (profilePage >= totalPages) {
-            profilePage = (totalPages - 1).coerceAtLeast(0)
-        }
-    }
-    val pagedProfiles = remember(allowedProfiles, profilePage) {
-        val fromIndex = (profilePage * PROFILE_PAGE_SIZE).coerceAtMost(allowedProfiles.size)
-        val toIndex = (fromIndex + PROFILE_PAGE_SIZE).coerceAtMost(allowedProfiles.size)
-        allowedProfiles.subList(fromIndex, toIndex)
-    }
-
     Scaffold(
         bottomBar = {
             HardNavBar(
@@ -222,6 +188,20 @@ fun MirageHomeScreen(
                                     )
                                 }
                             }
+
+                            HomeTextProfilesSection(
+                                marquee = marquee,
+                                connected = device != null,
+                                onCreate = {
+                                    marquee?.startNewProfile()
+                                    openMarquee(null, false)
+                                },
+                                onEdit = { profile ->
+                                    marquee?.selectProfile(profile.id)
+                                    openMarquee(profile.id, false)
+                                },
+                                onConnect = { setTab(HOME_TAB_CONTROL) }
+                            )
 
                             DeviceSection(title = "Phím tắt các chức năng:") {
                                 Column(
@@ -285,152 +265,6 @@ fun MirageHomeScreen(
                                 }
                             }
 
-                            DeviceSection(title = "") {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "Mẫu chữ cá nhân (${allowedProfiles.size}/${profilesState.plan.limit})",
-                                            color = Ink,
-                                            fontSize = 23.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Box(
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .alpha(if (canCreateProfile) 1f else 0.45f)
-                                                .hardSurface(
-                                                    color = if (canCreateProfile) Cream else MirageMuted.copy(alpha = 0.25f),
-                                                    offset = 2.dp,
-                                                    borderWidth = 2.dp
-                                                )
-                                                .clickable(enabled = canCreateProfile) {
-                                                    marquee?.clearSelectedProfile()
-                                                    openMarquee(null, false)
-                                                },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = "+",
-                                                color = if (canCreateProfile) Ink else MirageMuted,
-                                                fontSize = 18.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                        }
-                                    }
-
-                                    when {
-                                        marquee == null -> EmptyRow("Đăng nhập để xem mẫu chữ đã lưu.")
-                                        allowedProfiles.isEmpty() -> EmptyRow("Chưa có bản lưu nào. Nhấn + để tạo profile mới.")
-                                        else -> {
-                                            pagedProfiles.forEach { profile ->
-                                                Row(
-                                                    Modifier.fillMaxWidth().flatSurface(color = Cream)
-                                                        .clickable {
-                                                            marquee.selectProfile(profile.id)
-                                                            marquee.sendMarquee()
-                                                        }
-                                                        .padding(12.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                                                        Image(
-                                                            painter = painterResource(R.drawable.ic_pixel_perfect_abc),
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(48.dp)
-                                                        )
-                                                    }
-                                                    Spacer(Modifier.width(12.dp))
-                                                    Column(Modifier.weight(1f).align(Alignment.Top)) {
-                                                        Text(profile.name, color = Ink, fontSize = 14.sp)
-                                                        Text(profile.text, color = MirageMuted, fontSize = 12.sp, maxLines = 1)
-                                                    }
-                                                    Spacer(Modifier.width(8.dp))
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(40.dp)
-                                                            .flatSurface(color = Cream, borderWidth = HardStyle.Border)
-                                                            .clickable {
-                                                                marquee.selectProfile(profile.id)
-                                                                openMarquee(profile.id, true)
-                                                            },
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(
-                                                            painter = painterResource(R.drawable.ic_edit),
-                                                            contentDescription = "Sửa profile",
-                                                            tint = Color.Unspecified,
-                                                            modifier = Modifier.size(20.dp)
-                                                        )
-                                                    }
-                                                    Spacer(Modifier.width(8.dp))
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(40.dp)
-                                                            .flatSurface(color = Cream, borderWidth = HardStyle.Border)
-                                                            .clickable { marquee.deleteProfile(profile.id) },
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Default.DeleteOutline,
-                                                            contentDescription = "Xóa profile",
-                                                            tint = Ink,
-                                                            modifier = Modifier.size(20.dp)
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            if (totalPages > 1) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    PagerButton(
-                                                        label = "< Trước",
-                                                        enabled = profilePage > 0,
-                                                        onClick = { profilePage = (profilePage - 1).coerceAtLeast(0) },
-                                                        modifier = Modifier.weight(1f).height(40.dp)
-                                                    )
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .flatSurface(color = GreenLight)
-                                                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = "Trang ${profilePage + 1}/$totalPages",
-                                                            color = Ink,
-                                                            fontSize = 12.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            maxLines = 1,
-                                                            softWrap = false
-                                                        )
-                                                    }
-                                                    PagerButton(
-                                                        label = "Sau >",
-                                                        enabled = profilePage < totalPages - 1,
-                                                        onClick = { profilePage = (profilePage + 1).coerceAtMost(totalPages - 1) },
-                                                        modifier = Modifier.weight(1f).height(40.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
 
                             feedbackMessage?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
                         }
@@ -532,35 +366,4 @@ fun MirageHomeScreen(
         }
     }) { Text(if (renaming) "Đang lưu…" else "Lưu trên LED") } }, dismissButton = { TextButton(enabled = !renaming, onClick = { rename = false }) { Text("Hủy") } })
     if (help) AlertDialog(onDismissRequest = { help = false }, title = { Text("Kết nối Bluetooth") }, text = { Text("Bật nguồn LED và Bluetooth trên điện thoại. Android 12 trở lên cần quyền Thiết bị ở gần; Android cũ hơn cần quyền Vị trí để quét BLE. Đặt điện thoại gần LED rồi chọn Thêm thiết bị. Điều khiển BLE không cần Internet.") }, confirmButton = { TextButton(onClick = { help = false }) { Text("Đã hiểu") } })
-}
-
-@Composable
-private fun PagerButton(
-    label: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .alpha(if (enabled) 1f else 0.45f)
-            .hardSurface(
-                color = Cream,
-                offset = HardStyle.CardOffset,
-                borderWidth = 2.dp
-            )
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            color = Ink,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
 }
