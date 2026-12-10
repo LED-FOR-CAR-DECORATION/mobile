@@ -17,7 +17,7 @@ class TextProfileStore(context: Context, accountId: String,
         return List(array.length()) { i ->
             val p=array.getJSONObject(i)
             TextProfile(p.getString("id"),p.getString("name"),p.getString("text"),p.getInt("size"),p.getInt("speed"),
-                p.getString("mode"),p.getInt("r"),p.getInt("g"),p.getInt("b"),p.optBoolean("rainbow",false)).also { it.validate() }
+                p.getString("mode"),p.getInt("r"),p.getInt("g"),p.getInt("b"),p.optBoolean("rainbow",false),p.optInt("blinkSpeed",50).coerceIn(1,100)).also { it.validate() }
         }
     }
     override fun save(profile: TextProfile) = synchronized(lock) {
@@ -32,7 +32,7 @@ class TextProfileStore(context: Context, accountId: String,
     private fun write(profiles:List<TextProfile>) {
         val array=JSONArray()
         profiles.forEach { p -> array.put(JSONObject().put("id",p.id).put("name",p.name).put("text",p.text).put("size",p.size)
-            .put("speed",p.speed).put("mode",p.mode).put("r",p.r).put("g",p.g).put("b",p.b).put("rainbow",p.rainbow)) }
+            .put("speed",p.speed).put("mode",p.mode).put("r",p.r).put("g",p.g).put("b",p.b).put("rainbow",p.rainbow).put("blinkSpeed",p.blinkSpeed)) }
         check(prefs.edit().putString(key,array.toString()).commit()) { "Không thể lưu profile trên điện thoại." }
     }
     companion object { private val lock=Any() }
