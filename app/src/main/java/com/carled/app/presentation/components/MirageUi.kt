@@ -55,7 +55,7 @@ fun MirageBar(title: String, back: (() -> Unit)? = null, actions: @Composable Ro
 fun PixelPreview(document: PixelDocument? = null, modifier: Modifier = Modifier, grid: Boolean = false) {
     val context = LocalContext.current
     val shown = document ?: remember(context) {
-        // Exact first frame of IoT-Device/src/storage/DefaultCarPattern.h (little-endian RGB565).
+        // LUMINTRA logo: exact first frame of IoT-Device/src/storage/DefaultCarPattern.h (little-endian RGB565).
         val data = context.resources.openRawResource(R.raw.default_led_car).use { it.readBytes() }
         require(data.size == 64 * 32 * 2 * 2)
         PixelDocument(64, 32, List(64 * 32) { index ->
