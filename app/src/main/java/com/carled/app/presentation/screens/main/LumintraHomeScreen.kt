@@ -79,7 +79,9 @@ import com.carled.app.presentation.screens.library.QuickImageSheet
 import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.ui.platform.testTag
 import com.carled.app.presentation.screens.marquee.MarqueeViewModel
+import com.carled.app.presentation.screens.marquee.MarqueeUiState
 import com.carled.app.presentation.screens.marquee.TextProfilesState
+import com.carled.app.domain.model.TextProfile
 import com.carled.app.presentation.screens.profile.ChangePasswordViewModel
 import com.carled.app.presentation.screens.profile.EditProfileViewModel
 import com.carled.app.presentation.screens.profile.MirageChangePasswordScreen
@@ -170,6 +172,9 @@ fun MirageHomeScreen(
 
     val profilesFlow = remember(marquee) { marquee?.profiles ?: MutableStateFlow(TextProfilesState()).asStateFlow() }
     val profilesState by profilesFlow.collectAsState()
+    val marqueeStateFlow = remember(marquee) { marquee?.uiState ?: MutableStateFlow(MarqueeUiState()).asStateFlow() }
+    val marqueeState by marqueeStateFlow.collectAsState()
+    var quickProfileToProject by remember { mutableStateOf<TextProfile?>(null) }
 
     val allowedProfiles = remember(profilesState.entries, profilesState.plan.limit) {
         profilesState.entries.take(profilesState.plan.limit.coerceAtLeast(0))
@@ -201,6 +206,8 @@ fun MirageHomeScreen(
     ) { padding ->
         when (tab) {
             HOME_TAB_HOME -> {
+                // Thông báo cũ từ màn soạn mẫu chữ không liên quan tới màn chính.
+                LaunchedEffect(Unit) { marquee?.clearFeedback() }
                 Box(Modifier.padding(padding).fillMaxSize()) {
                     WindowFrame(
                         title = "Trang chủ",
@@ -362,9 +369,9 @@ fun MirageHomeScreen(
                                             pagedProfiles.forEach { profile ->
                                                 Row(
                                                     Modifier.fillMaxWidth().flatSurface(color = Cream)
-                                                        .clickable {
-                                                            marquee.selectProfile(profile.id)
-                                                            marquee.sendMarquee()
+                                                        .clickable(enabled = !marqueeState.isSending) {
+                                                            marquee.clearFeedback()
+                                                            quickProfileToProject = profile
                                                         }
                                                         .padding(12.dp),
                                                     verticalAlignment = Alignment.CenterVertically
@@ -380,6 +387,15 @@ fun MirageHomeScreen(
                                                     Column(Modifier.weight(1f).align(Alignment.Top)) {
                                                         Text(profile.name, color = Ink, fontSize = 14.sp)
                                                         Text(profile.text, color = MirageMuted, fontSize = 12.sp, maxLines = 1)
+                                                        if (profile.id == marqueeState.quickProfileId) {
+                                                            Text(
+                                                                text = marqueeState.quickRemainingSeconds?.let { "Đang chiếu · còn ${it}s" }
+                                                                    ?: "Đang chiếu · vĩnh viễn",
+                                                                color = Ink,
+                                                                fontSize = 12.sp,
+                                                                fontWeight = FontWeight.Bold
+                                                            )
+                                                        }
                                                     }
                                                     Spacer(Modifier.width(8.dp))
                                                     Box(
@@ -451,6 +467,18 @@ fun MirageHomeScreen(
                                                 }
                                             }
                                         }
+                                    }
+
+                                    if (marquee != null) {
+                                        QuickProjectionStatus(
+                                            profileName = marqueeState.quickProfileId?.let { id ->
+                                                profilesState.entries.firstOrNull { it.id == id }?.name
+                                            },
+                                            remainingSeconds = marqueeState.quickRemainingSeconds,
+                                            feedback = marqueeState.feedbackMessage,
+                                            busy = marqueeState.isSending,
+                                            onStop = marquee::stopQuickProjection
+                                        )
                                     }
                                 }
                             }
@@ -531,6 +559,21 @@ fun MirageHomeScreen(
             onConnect = { showQuickImages = false; openScan() },
             onDismiss = { showQuickImages = false }
         )
+    }
+    quickProfileToProject?.let { profile ->
+        if (marquee != null) {
+            QuickProjectSheet(
+                profile = profile,
+                initialSeconds = marqueeState.quickSeconds,
+                initialForever = marqueeState.quickForever,
+                connected = device != null,
+                onDismiss = { quickProfileToProject = null },
+                onProject = { seconds ->
+                    quickProfileToProject = null
+                    marquee.projectProfile(profile.id, seconds)
+                }
+            )
+        }
     }
     if (confirmDisconnect) AlertDialog(onDismissRequest = { confirmDisconnect = false }, title = { Text("Ngắt kết nối LED?") },
         confirmButton = { TextButton(onClick = { scanner.disconnectDevice(); confirmDisconnect = false }) { Text("Ngắt kết nối") } }, dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text("Hủy") } })
