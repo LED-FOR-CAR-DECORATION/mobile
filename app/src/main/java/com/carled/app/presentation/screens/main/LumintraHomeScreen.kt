@@ -138,6 +138,12 @@ fun MirageHomeScreen(
     var help by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val renameScope = rememberCoroutineScope()
+    val gateScope = rememberCoroutineScope()
+    val ledGate = remember(gateScope) {
+        LedAccessGate(gateScope, ServiceLocator.bleUseCases, readFirmware = { mac ->
+            ServiceLocator.firmwareBleClient.readInfo(mac).version
+        })
+    }
     var renaming by remember { mutableStateOf(false) }
     var renameError by remember { mutableStateOf<String?>(null) }
     val connectionState by control.connectionState.collectAsState()
@@ -242,7 +248,7 @@ fun MirageHomeScreen(
                                 ) {
                                     Row(
                                         Modifier.fillMaxWidth().flatSurface(color = Cream)
-                                            .clickable { showQuickImages = true }
+                                            .clickable { ledGate.request(LedFeature.PROJECT) { showQuickImages = true } }
                                             .testTag("quickImageShortcut").padding(12.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -279,7 +285,7 @@ fun MirageHomeScreen(
                                     }
                                     Row(
                                         Modifier.fillMaxWidth().flatSurface(color = Cream)
-                                            .clickable(onClick = openVehicleSlots).padding(12.dp),
+                                            .clickable { ledGate.request(LedFeature.CAN, openVehicleSlots) }.padding(12.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
@@ -371,7 +377,7 @@ fun MirageHomeScreen(
                                                     Modifier.fillMaxWidth().flatSurface(color = Cream)
                                                         .clickable(enabled = !marqueeState.isSending) {
                                                             marquee.clearFeedback()
-                                                            quickProfileToProject = profile
+                                                            ledGate.request(LedFeature.PROJECT) { quickProfileToProject = profile }
                                                         }
                                                         .padding(12.dp),
                                                     verticalAlignment = Alignment.CenterVertically
@@ -492,6 +498,7 @@ fun MirageHomeScreen(
                 val libraryViewModel = rememberLibraryViewModel(user)
                 Box(Modifier.padding(padding).fillMaxSize()) {
                     LibraryContentLibraryScreen(
+                        requireLed = { action -> ledGate.request(LedFeature.PROJECT, action) },
                         viewModel = libraryViewModel,
                         openCanvas = openCanvas,
                         back = { setTab(HOME_TAB_HOME) },
@@ -552,6 +559,7 @@ fun MirageHomeScreen(
             }
         }
     }
+    LedAccessDialogs(ledGate, ownedDevices, openScan)
     if (showQuickImages) {
         QuickImageSheet(
             viewModel = rememberLibraryViewModel(user),

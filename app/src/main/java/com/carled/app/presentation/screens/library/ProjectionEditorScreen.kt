@@ -79,7 +79,8 @@ private val ConsumeAllDragConnection = object : NestedScrollConnection {
 internal fun ProjectionEditorScreen(
     viewModel: ContentLibraryViewModel,
     item: PictureDetailItem,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    requireLed: (() -> Unit) -> Unit = { it() }
 ) {
     val context = LocalContext.current
     LaunchedEffect(item) {
@@ -150,7 +151,7 @@ internal fun ProjectionEditorScreen(
                         busy -> "Đang chiếu…"
                         else -> "Chiếu lên LED"
                     },
-                    onClick = viewModel::project,
+                    onClick = { requireLed(viewModel::project) },
                     enabled = !busy && state.previewDocument != null,
                     filled = true,
                     shadowOffset = HardStyle.CardOffset,
@@ -175,7 +176,7 @@ internal fun ProjectionEditorScreen(
 private fun ItemSummary(item: PictureDetailItem, state: LibraryProjectionEditorState) {
     val text = when (item) {
         is PictureDetailItem.OwnedCharacter ->
-            "ID: #${item.character.characterId} · Số khung hình: ${state.frameCount.coerceAtLeast(1)} · Delay: ${state.frameDelayMs} ms"
+            (if (item.character.isCommission) "Tranh đặt vẽ #${item.character.commissionId}" else "ID: #${item.character.characterId}") + " · Số khung hình: ${state.frameCount.coerceAtLeast(1)} · Delay: ${state.frameDelayMs} ms"
         is PictureDetailItem.LocalDraft ->
             "Resolution gốc: ${item.draft.document.width}×${item.draft.document.height} · Số khung hình: ${state.frameCount.coerceAtLeast(1)} · Delay: ${state.frameDelayMs} ms"
         is PictureDetailItem.DeviceImage -> {

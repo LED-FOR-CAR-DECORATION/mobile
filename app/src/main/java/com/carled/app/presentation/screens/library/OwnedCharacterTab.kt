@@ -204,6 +204,10 @@ private fun OwnedCharacterCell(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
-        Text("${character.frameCount} khung hình", color = MirageMuted, style = MaterialTheme.typography.labelSmall)
+        Text(
+            if (character.isCommission) "Tranh đặt vẽ" else "${character.frameCount} khung hình",
+            color = MirageMuted,
+            style = MaterialTheme.typography.labelSmall
+        )
     }
 }
