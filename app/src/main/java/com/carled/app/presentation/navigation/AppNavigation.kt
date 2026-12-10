@@ -172,19 +172,11 @@ fun AppNavigation(
                 }
             }
             is VoiceNavigationTarget.TextProfiles -> {
-                val profileId = target.selectProfileId
-                if (profileId != null) {
+                target.selectProfileId?.let { profileId ->
                     marquee?.selectProfile(profileId)
-                    navController.navigate(NavRoute.Marquee.create(profileId, openModal = false)) {
-                        launchSingleTop = true
-                    }
-                } else {
-                    // The saved text profiles list lives on the home tab.
-                    homeTab = HOME_TAB_HOME
-                    navController.navigate(NavRoute.Main.route) {
-                        popUpTo(NavRoute.Main.route) { inclusive = false }
-                        launchSingleTop = true
-                    }
+                }
+                navController.navigate(NavRoute.Marquee.create(target.selectProfileId, openModal = false)) {
+                    launchSingleTop = true
                 }
             }
             is VoiceNavigationTarget.CharacterDetail -> {
@@ -342,26 +334,21 @@ fun AppNavigation(
                 RouteMessage("Đang tải tài khoản…")
             } else {
                 val targetProfileId = entry.arguments?.getString("profileId")?.takeIf { it.isNotBlank() }
+                val openModal = entry.arguments?.getBoolean("openModal") == true
                 val profilesState by marquee.profiles.collectAsState()
-                // Prepare the editor exactly once per visit (survives rotation): load the chosen
-                // profile, or start a blank draft. Re-running on every list change would wipe the
-                // draft / drop the selection right after the user saves.
-                var prepared by rememberSaveable(entry.id) { mutableStateOf(false) }
 
-                LaunchedEffect(targetProfileId, profilesState.loaded) {
-                    if (prepared || !profilesState.loaded) return@LaunchedEffect
-                    if (targetProfileId == null) {
-                        marquee.startNewProfile()
-                    } else if (profilesState.entries.any { it.id == targetProfileId }) {
+                LaunchedEffect(targetProfileId, profilesState.loaded, profilesState.entries) {
+                    if (targetProfileId != null && profilesState.loaded && profilesState.entries.any { it.id == targetProfileId }) {
                         marquee.selectProfile(targetProfileId)
+                    } else if (targetProfileId == null) {
+                        marquee.clearSelectedProfile()
                     }
-                    prepared = true
                 }
 
                 MirageMarqueeScreen(
                     vm = marquee,
                     back = goBack,
-                    isNewProfile = targetProfileId == null
+                    initialChoosing = openModal && targetProfileId == null
                 )
             }
         }

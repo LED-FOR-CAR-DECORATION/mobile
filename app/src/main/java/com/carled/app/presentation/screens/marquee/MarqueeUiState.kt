@@ -13,9 +13,5 @@ data class MarqueeUiState(
     val blinkSpeed: Int = 50,
     val isSending: Boolean = false,
     val feedbackMessage: String? = null,
-    val lastEventText: String? = null,       // từ telemetry event "marquee_active"
-    /** Profile đang được gửi lên LED (chạm nhanh từ màn hình chính). */
-    val playingProfileId: String? = null,
-    /** Profile mà LED đã xác nhận đang hiển thị. */
-    val liveProfileId: String? = null
+    val lastEventText: String? = null        // từ telemetry event "marquee_active"
 )

@@ -7,7 +7,7 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * BASIC/EXPANDED are kept as named constants so existing
  * `== TextProfilePlan.BASIC` / `== TextProfilePlan.EXPANDED` checks (e.g. in
- * the text profile UI) keep compiling and behaving the same. Unlike the old
+ * TextProfilesPanel.kt) keep compiling and behaving the same. Unlike the old
  * enum, this can also represent any other limit the backend reports (e.g. a
  * 5-profile mid tier) via [fromServerLimit] — `maxMobileProfiles` on
  * CustomerActiveSubscriptionResponse is a free integer, not one of two fixed
@@ -39,7 +39,7 @@ data class TextProfile(
         require(text.isNotBlank() && text.all { it.code in 32..126 }) { "Nội dung cần là ký tự tiếng Anh không dấu." }
         require(size in MarqueeLayout.SCALE_RANGE && speed in 1..100 && blinkSpeed in 1..100 && listOf(r,g,b).all { it in 0..255 }) { "Thông số chữ không hợp lệ." }
         require(mode in listOf("scroll_left", "static", "blink")) { "Hiệu ứng không hợp lệ." }
-        require(mode == "scroll_left" || MarqueeLayout.fit(text,size).fits) { "Nội dung quá dài. Rút ngắn hoặc chọn kiểu Chữ chạy." }
+        require(mode == "scroll_left" || MarqueeLayout.fit(text,size).fits) { "Nội dung quá dài. Rút ngắn hoặc chọn Cuộn trái." }
     }
 }
 

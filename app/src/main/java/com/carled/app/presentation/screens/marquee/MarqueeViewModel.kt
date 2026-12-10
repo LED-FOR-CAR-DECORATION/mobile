@@ -121,37 +121,6 @@ class MarqueeViewModel(
         _profiles.update { it.copy(selectedId = null, error = null) }
     }
 
-    /** Mở trình soạn mẫu chữ mới: bỏ chọn profile và đưa nội dung/màu/hiệu ứng về mặc định. */
-    fun startNewProfile() {
-        if (_uiState.value.isSending) return
-        val defaults = MarqueeUiState()
-        _uiState.update {
-            defaults.copy(
-                text = "",
-                lastEventText = it.lastEventText,
-                liveProfileId = it.liveProfileId
-            )
-        }
-        _profiles.update { it.copy(selectedId = null, error = null) }
-    }
-
-    /**
-     * Chạm nhanh trên màn hình chính: nạp profile và chiếu ngay lên LED.
-     * Khi chưa kết nối LED thì không gửi, chỉ báo lý do qua feedbackMessage.
-     */
-    fun playProfile(id: String) {
-        if (_uiState.value.isSending || _profiles.value.busy) return
-        val profile = _profiles.value.entries.firstOrNull { it.id == id } ?: return
-        if (bleUseCases.getConnectionState().value !is ConnectionState.Connected) {
-            _uiState.update {
-                it.copy(feedbackMessage = "Chưa kết nối LED. Kết nối thiết bị rồi chạm lại vào \"${profile.name}\".")
-            }
-            return
-        }
-        selectProfile(id)
-        sendMarquee(profileId = id)
-    }
-
     fun reloadProfiles() {
         val store = profileStore ?: return
         if (_profiles.value.busy) return
@@ -186,7 +155,7 @@ class MarqueeViewModel(
                 b = p.b,
                 rainbow = p.rainbow,
                 blinkSpeed = p.blinkSpeed,
-                feedbackMessage = null
+                feedbackMessage = "Đã nạp profile ${p.name}. Chọn Hiển thị trên LED để phát."
             )
         }
         _profiles.update { it.copy(selectedId = id, error = null) }
@@ -222,7 +191,7 @@ class MarqueeViewModel(
             try {
                 val (entries, plan) = withContext(Dispatchers.IO) { store.save(p); store.list() to store.plan() }
                 _profiles.update { it.copy(entries = entries, plan = plan, selectedId = id) }
-                _uiState.update { it.copy(feedbackMessage = "Đã lưu mẫu chữ \"${p.name}\". Chạm vào mẫu ở màn hình chính để chiếu lên LED.") }
+                _uiState.update { it.copy(feedbackMessage = "Đã lưu profile ${p.name} trên điện thoại.") }
                 onSaved()
             } catch (e: CancellationException) {
                 throw e
@@ -244,7 +213,6 @@ class MarqueeViewModel(
                 _profiles.update {
                     it.copy(entries = entries, selectedId = it.selectedId.takeUnless { value -> value == id })
                 }
-                _uiState.update { it.copy(liveProfileId = it.liveProfileId.takeUnless { value -> value == id }) }
                 onDeleted()
             } catch (e: CancellationException) {
                 throw e
@@ -303,8 +271,7 @@ class MarqueeViewModel(
                 _uiState.update {
                     it.copy(
                         lastEventText = null,
-                        liveProfileId = null,
-                        feedbackMessage = "Đã dừng chiếu chữ (LED chuyển về Màu tĩnh)."
+                        feedbackMessage = "Đã dừng chạy chữ (chuyển về Màu tĩnh)"
                     )
                 }
             } catch (e: CancellationException) {
@@ -319,11 +286,7 @@ class MarqueeViewModel(
         }
     }
 
-    /**
-     * @param profileId profile đang được chiếu (từ màn hình chính) — dùng để đánh dấu "Đang chiếu".
-     * Gửi từ trình soạn (nội dung có thể khác bản đã lưu) thì để null.
-     */
-    fun sendMarquee(targetWidth: Int = 64, targetHeight: Int = 32, profileId: String? = null) {
+    fun sendMarquee(targetWidth: Int = 64, targetHeight: Int = 32) {
         val state = _uiState.value
         val activeSize = state.size.coerceIn(1, 2)
         if (state.text.isBlank()) {
@@ -344,13 +307,12 @@ class MarqueeViewModel(
         if (state.scrollMode != "scroll_left" && !layout.fits) {
             _uiState.update {
                 it.copy(
-                    feedbackMessage = "Chữ vượt khung ${targetWidth}×${targetHeight} ở cỡ ${layout.glyphLabel}. Rút ngắn nội dung, chọn cỡ Nhỏ hoặc chọn kiểu Chữ chạy."
+                    feedbackMessage = "Chữ vượt khung ${targetWidth}×${targetHeight} ở cỡ ${layout.glyphLabel}. Rút ngắn nội dung, giảm cỡ chữ hoặc chọn Cuộn trái."
                 )
             }
             return
         }
-        val profileName = profileId?.let { pid -> _profiles.value.entries.firstOrNull { it.id == pid }?.name }
-        _uiState.update { it.copy(isSending = true, playingProfileId = profileId, feedbackMessage = null) }
+        _uiState.update { it.copy(isSending = true, feedbackMessage = null) }
         viewModelScope.launch {
             try {
                 coroutineScope {
@@ -398,10 +360,7 @@ class MarqueeViewModel(
                     _uiState.update {
                         it.copy(
                             lastEventText = cleanText,
-                            liveProfileId = profileId,
-                            feedbackMessage = if (profileName != null) {
-                                "Đang chiếu \"$profileName\" trên LED."
-                            } else if (static) {
+                            feedbackMessage = if (static) {
                                 "LED đã xác nhận ${if (blink) "chữ nhấp nháy" else "chữ tĩnh"} · ${layout.glyphLabel} · ${layout.lines.size} dòng."
                             } else {
                                 "Thiết bị đã xác nhận hiển thị chữ."
@@ -416,7 +375,7 @@ class MarqueeViewModel(
             } catch (e: Exception) {
                 _uiState.update { it.copy(feedbackMessage = "Không gửi được: ${e.message}") }
             } finally {
-                _uiState.update { it.copy(isSending = false, playingProfileId = null) }
+                _uiState.update { it.copy(isSending = false) }
             }
         }
     }
