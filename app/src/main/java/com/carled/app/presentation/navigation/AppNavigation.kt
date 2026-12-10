@@ -10,8 +10,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -39,6 +42,9 @@ import com.carled.app.presentation.screens.main.HOME_TAB_HOME
 import com.carled.app.presentation.screens.main.HOME_TAB_LIBRARY
 import com.carled.app.presentation.screens.main.MirageEffectScreen
 import com.carled.app.presentation.screens.main.MirageHomeScreen
+import com.carled.app.presentation.screens.main.PixelDraftStore
+import com.carled.app.presentation.screens.subscription.SubscriptionQuotaTrimScreen
+import com.carled.app.presentation.screens.subscription.SubscriptionQuotaViewModel
 import com.carled.app.presentation.screens.marquee.*
 import com.carled.app.presentation.screens.scan.ScanViewModel
 import com.carled.app.presentation.screens.staff.StaffOrderFulfillmentScreen
@@ -103,9 +109,52 @@ fun AppNavigation(
         )
     } else null
 
+    val quotaViewModel: SubscriptionQuotaViewModel? = if (accountId != null && !isStaffUser) {
+        viewModel(
+            key = "subscriptionQuota:$accountId",
+            factory = factory {
+                SubscriptionQuotaViewModel(
+                    subscriptionRepository = ServiceLocator.subscriptionRepository,
+                    textProfilePlanProvider = ServiceLocator.textProfilePlanProvider,
+                    diyDesignPlanProvider = ServiceLocator.diyDesignPlanProvider,
+                    textProfileRepository = TextProfileStore(context, accountId, ServiceLocator.textProfilePlanProvider),
+                    diyDraftRepository = PixelDraftStore(context, ServiceLocator.diyDesignPlanProvider)
+                )
+            }
+        )
+    } else null
+
+    val quotaState = quotaViewModel?.uiState?.collectAsState()?.value
+    var quotaRevision by remember { mutableIntStateOf(0) }
+
     var homeTab by rememberSaveable { mutableIntStateOf(HOME_TAB_HOME) }
 
     LaunchedEffect(marquee) { marquee?.refreshPlan() }
+
+    LaunchedEffect(quotaViewModel) {
+        quotaViewModel?.checkQuota(
+            onVerified = {
+                marquee?.syncPlanFromProvider()
+                quotaRevision++
+            }
+        )
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, quotaViewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                quotaViewModel?.checkQuota(
+                    onVerified = {
+                        marquee?.syncPlanFromProvider()
+                        quotaRevision++
+                    }
+                )
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     var backNavigationInFlight by remember { mutableStateOf(false) }
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
@@ -145,9 +194,10 @@ fun AppNavigation(
         }
     }
 
-    LaunchedEffect(pendingVoiceTarget, user?.id, marquee) {
+    LaunchedEffect(pendingVoiceTarget, user?.id, marquee, quotaState?.requiresTrim) {
         val target = pendingVoiceTarget ?: return@LaunchedEffect
         if (user == null) return@LaunchedEffect
+        if (quotaState?.requiresTrim == true) return@LaunchedEffect
 
         when (target) {
             VoiceNavigationTarget.Home -> {
@@ -202,7 +252,8 @@ fun AppNavigation(
         onVoiceTargetConsumed()
     }
 
-    NavHost(navController, startDestination = start) {
+    Box(Modifier.fillMaxSize()) {
+        NavHost(navController, startDestination = start) {
         composable(NavRoute.Login.route) { entry ->
             val vm: LoginViewModel = viewModel(
                 entry,
@@ -251,7 +302,8 @@ fun AppNavigation(
                 tab = homeTab,
                 onTabChange = { homeTab = it },
                 onLogout = logout,
-                onOpenDeviceTab = goConnectDevice
+                onOpenDeviceTab = goConnectDevice,
+                draftsRefreshKey = quotaRevision
             )
         }
         composable(NavRoute.Library.route) {
@@ -265,7 +317,8 @@ fun AppNavigation(
                 tab = HOME_TAB_LIBRARY,
                 onTabChange = { homeTab = it },
                 onLogout = logout,
-                onOpenDeviceTab = goConnectDevice
+                onOpenDeviceTab = goConnectDevice,
+                draftsRefreshKey = quotaRevision
             )
         }
         composable(NavRoute.ContentLibrary.route) { entry ->
@@ -283,7 +336,8 @@ fun AppNavigation(
             ContentLibraryScreen(
                 viewModel = vm,
                 openCanvas = { draftId -> navController.navigate(NavRoute.Studio.create(draftId)) },
-                back = goBack
+                back = goBack,
+                draftsRefreshKey = quotaRevision
             )
         }
         composable(NavRoute.Commission.route) {
@@ -297,7 +351,8 @@ fun AppNavigation(
                 tab = HOME_TAB_COMMISSION,
                 onTabChange = { homeTab = it },
                 onLogout = logout,
-                onOpenDeviceTab = goConnectDevice
+                onOpenDeviceTab = goConnectDevice,
+                draftsRefreshKey = quotaRevision
             )
         }
         composable(NavRoute.Effect.route) { MirageEffectScreen(control, goBack, goConnectDevice) }
@@ -446,6 +501,34 @@ fun AppNavigation(
             }
         }
     }
+
+        if (user != null && !isStaffUser && quotaState != null && quotaState.requiresTrim) {
+            SubscriptionQuotaTrimScreen(
+                state = quotaState,
+                onToggleTextProfile = { id -> quotaViewModel?.toggleTextProfile(id) },
+                onToggleDiyDraft = { id -> quotaViewModel?.toggleDiyDraft(id) },
+                onConfirmDelete = {
+                    quotaViewModel?.confirmTrim {
+                        marquee?.reloadProfiles()
+                        marquee?.syncPlanFromProvider()
+                        quotaRevision++
+                    }
+                },
+                onRecheckPlan = {
+                    quotaViewModel?.checkQuota(
+                        onVerified = {
+                            marquee?.syncPlanFromProvider()
+                            quotaRevision++
+                        }
+                    )
+                },
+                onLogout = {
+                    scanner.disconnectDevice()
+                    logout()
+                }
+            )
+        }
+    }
 }
 
 @Composable
@@ -459,7 +542,8 @@ private fun HomeRoute(
     tab: Int,
     onTabChange: (Int) -> Unit,
     onLogout: () -> Unit,
-    onOpenDeviceTab: () -> Unit
+    onOpenDeviceTab: () -> Unit,
+    draftsRefreshKey: Int = 0
 ) {
     val controlState by control.uiState.collectAsState()
     val connected = controlState.connectionState is ConnectionState.Connected
@@ -488,7 +572,8 @@ private fun HomeRoute(
         openClaimDevice = { navController.navigate(NavRoute.ClaimDevice.route) },
         openDeviceInfo = { id -> navController.navigate(NavRoute.DeviceInfo.create(id)) },
         selectedTab = tab,
-        onTabSelected = onTabChange
+        onTabSelected = onTabChange,
+        draftsRefreshKey = draftsRefreshKey
     )
 }
 

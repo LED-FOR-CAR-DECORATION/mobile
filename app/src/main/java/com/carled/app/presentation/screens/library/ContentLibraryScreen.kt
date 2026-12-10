@@ -22,7 +22,8 @@ import com.carled.app.presentation.components.WindowFrame
 internal fun ContentLibraryScreen(
     viewModel: ContentLibraryViewModel,
     openCanvas: (String?) -> Unit,
-    back: () -> Unit = {}
+    back: () -> Unit = {},
+    draftsRefreshKey: Int = 0
 ) {
     var selectedItem by remember { mutableStateOf<PictureDetailItem?>(null) }
 
@@ -36,7 +37,8 @@ internal fun ContentLibraryScreen(
             LibraryTabs(
                 viewModel = viewModel,
                 openCanvas = openCanvas,
-                onSelect = { selectedItem = it }
+                onSelect = { selectedItem = it },
+                draftsRefreshKey = draftsRefreshKey
             )
         }
     } else {
@@ -56,7 +58,8 @@ private fun LibraryTabs(
     viewModel: ContentLibraryViewModel,
     openCanvas: (String?) -> Unit,
     onSelect: (PictureDetailItem) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    draftsRefreshKey: Int = 0
 ) {
     val filters = PictureFilter.entries
     var filter by remember { mutableStateOf(PictureFilter.OWNED_CHARACTERS) }
@@ -80,7 +83,8 @@ private fun LibraryTabs(
             PictureFilter.CREATE_DESIGN -> {
                 CreateDesignContent(
                     openCanvas = openCanvas,
-                    onProject = { draft -> onSelect(PictureDetailItem.LocalDraft(draft)) }
+                    onProject = { draft -> onSelect(PictureDetailItem.LocalDraft(draft)) },
+                    externalRefreshKey = draftsRefreshKey
                 )
             }
 

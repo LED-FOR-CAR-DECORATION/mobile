@@ -1,6 +1,7 @@
 package com.carled.app.domain.model
 
 import com.carled.app.core.common.Resource
+import com.carled.app.data.remote.dto.CustomerActiveSubscriptionResponse
 import com.carled.app.domain.repository.SubscriptionRepository
 import java.util.concurrent.atomic.AtomicReference
 
@@ -53,22 +54,24 @@ class ServerDiyDesignPlanProvider(
         cached.set(DiyDesignPlan.BASIC)
     }
 
+    fun applySubscriptions(subscriptions: List<CustomerActiveSubscriptionResponse>): DiyDesignPlan {
+        val best = subscriptions.maxByOrNull { it.maxDiyDesigns }
+        val effectiveLimit = maxOf(
+            DiyDesignPlan.BASIC.limit,
+            best?.maxDiyDesigns ?: DiyDesignPlan.BASIC.limit
+        )
+        val resolved = if (effectiveLimit <= DiyDesignPlan.BASIC.limit) {
+            DiyDesignPlan.BASIC
+        } else {
+            DiyDesignPlan.fromServerLimit(effectiveLimit, best?.planName)
+        }
+        cached.set(resolved)
+        return resolved
+    }
+
     suspend fun refresh() {
         when (val result = subscriptionRepository.getActiveSubscriptions()) {
-            is Resource.Success -> {
-                val best = result.data.maxByOrNull { it.maxDiyDesigns }
-                val effectiveLimit = maxOf(
-                    DiyDesignPlan.BASIC.limit,
-                    best?.maxDiyDesigns ?: DiyDesignPlan.BASIC.limit
-                )
-                cached.set(
-                    if (effectiveLimit <= DiyDesignPlan.BASIC.limit) {
-                        DiyDesignPlan.BASIC
-                    } else {
-                        DiyDesignPlan.fromServerLimit(effectiveLimit, best?.planName)
-                    }
-                )
-            }
+            is Resource.Success -> applySubscriptions(result.data)
             is Resource.Error -> Unit // keep last known-good plan
             else -> Unit
         }

@@ -113,6 +113,11 @@ class MarqueeViewModel(
         }
     }
 
+    fun syncPlanFromProvider() {
+        val provider = planProvider ?: return
+        _profiles.update { it.copy(plan = provider.currentPlan()) }
+    }
+
     fun clearProfileError() {
         _profiles.update { it.copy(error = null) }
     }

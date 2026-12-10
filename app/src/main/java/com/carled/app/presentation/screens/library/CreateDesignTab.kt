@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.carled.app.R
+import com.carled.app.core.di.ServiceLocator
 import com.carled.app.presentation.components.EmptyRow
 import com.carled.app.presentation.components.HardButton
 import com.carled.app.presentation.components.HardStyle
@@ -64,12 +65,17 @@ private const val DraftsPageSize = 3
 internal fun CreateDesignContent(
     openCanvas: (String?) -> Unit,
     onProject: (PixelDraft) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    externalRefreshKey: Int = 0
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var refreshKey by remember { mutableStateOf(0) }
-    val draftsResult = remember(refreshKey) { runCatching { PixelDraftStore(context).drafts() } }
+    val draftStore = remember(context) {
+        PixelDraftStore(context, ServiceLocator.diyDesignPlanProvider)
+    }
+    val diyPlan = remember(refreshKey, externalRefreshKey) { draftStore.plan() }
+    val draftsResult = remember(refreshKey, externalRefreshKey) { runCatching { draftStore.drafts() } }
     val drafts = draftsResult.getOrDefault(emptyList())
 
     var draftPendingAction by remember { mutableStateOf<PixelDraft?>(null) }
@@ -114,10 +120,15 @@ internal fun CreateDesignContent(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Bản nháp đã lưu",
+                text = "Bản nháp đã lưu · ${drafts.size}/${diyPlan.limit}",
                 color = Ink,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.ExtraBold
+            )
+            Text(
+                text = "Gói ${diyPlan.title} · Lưu trên điện thoại",
+                color = MirageMuted,
+                fontSize = 12.sp
             )
             when {
                 draftsResult.isFailure -> EmptyRow("Không đọc được bản nháp.")

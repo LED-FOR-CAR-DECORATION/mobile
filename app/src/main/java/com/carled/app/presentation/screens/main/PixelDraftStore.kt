@@ -12,15 +12,21 @@ import org.json.JSONObject
 data class PixelDraft(val id: String, val name: String, val document: PixelDocument)
 data class PixelPalette(val id: String, val name: String, val colors: List<Int>)
 
+interface DiyDraftRepository {
+    fun plan(): DiyDesignPlan
+    fun drafts(): List<PixelDraft>
+    fun delete(id: String)
+}
+
 class PixelDraftStore(
     context: Context,
     private val plans: DiyDesignPlanProvider = PendingDiyDesignPlans
-) {
+) : DiyDraftRepository {
     private val prefs = context.applicationContext.getSharedPreferences("mirage_pixel_studio", Context.MODE_PRIVATE)
 
-    fun plan(): DiyDesignPlan = plans.currentPlan()
+    override fun plan(): DiyDesignPlan = plans.currentPlan()
 
-    fun drafts(): List<PixelDraft> = synchronized(lock) { readDrafts() }
+    override fun drafts(): List<PixelDraft> = synchronized(lock) { readDrafts() }
 
     private fun readDrafts(): List<PixelDraft> = decodeArray(prefs.getString("drafts", "[]")!!) { item ->
         val w = item.getInt("width"); val h = item.getInt("height")
@@ -53,7 +59,7 @@ class PixelDraftStore(
         writeDrafts(entries)
     }
 
-    fun delete(id: String) = synchronized(lock) {
+    override fun delete(id: String) = synchronized(lock) {
         writeDrafts(readDrafts().filterNot { it.id == id })
     }
     fun palettes(): List<PixelPalette> {

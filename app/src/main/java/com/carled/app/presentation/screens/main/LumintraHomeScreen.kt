@@ -112,7 +112,8 @@ fun MirageHomeScreen(
     openDeviceInfo: (String) -> Unit = {},
     initialTab: Int = HOME_TAB_HOME,
     selectedTab: Int? = null,
-    onTabSelected: ((Int) -> Unit)? = null
+    onTabSelected: ((Int) -> Unit)? = null,
+    draftsRefreshKey: Int = 0
 ){
     var localTab by rememberSaveable { mutableIntStateOf(initialTab) }
     val tab = selectedTab ?: localTab
@@ -457,7 +458,8 @@ fun MirageHomeScreen(
                     LibraryContentLibraryScreen(
                         viewModel = libraryViewModel,
                         openCanvas = openCanvas,
-                        back = { setTab(HOME_TAB_HOME) }
+                        back = { setTab(HOME_TAB_HOME) },
+                        draftsRefreshKey = draftsRefreshKey
                     )
                 }
             }

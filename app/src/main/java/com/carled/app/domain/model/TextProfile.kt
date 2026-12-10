@@ -1,6 +1,7 @@
 package com.carled.app.domain.model
 
 import com.carled.app.core.common.Resource
+import com.carled.app.data.remote.dto.CustomerActiveSubscriptionResponse
 import com.carled.app.domain.repository.SubscriptionRepository
 import java.util.concurrent.atomic.AtomicReference
 
@@ -81,22 +82,24 @@ class ServerTextProfilePlanProvider(
     /** Drops back to BASIC — call on logout so the next signed-in user doesn't inherit a stale cached entitlement. */
     fun reset() { cached.set(TextProfilePlan.BASIC) }
 
+    fun applySubscriptions(subscriptions: List<CustomerActiveSubscriptionResponse>): TextProfilePlan {
+        val best = subscriptions.maxByOrNull { it.maxMobileProfiles }
+        val effectiveLimit = maxOf(
+            TextProfilePlan.BASIC.limit,
+            best?.maxMobileProfiles ?: TextProfilePlan.BASIC.limit
+        )
+        val resolved = if (effectiveLimit <= TextProfilePlan.BASIC.limit) {
+            TextProfilePlan.BASIC
+        } else {
+            TextProfilePlan.fromServerLimit(effectiveLimit, best?.planName)
+        }
+        cached.set(resolved)
+        return resolved
+    }
+
     suspend fun refresh() {
         when (val result = subscriptionRepository.getActiveSubscriptions()) {
-            is Resource.Success -> {
-                val best = result.data.maxByOrNull { it.maxMobileProfiles }
-                val effectiveLimit = maxOf(
-                    TextProfilePlan.BASIC.limit,
-                    best?.maxMobileProfiles ?: TextProfilePlan.BASIC.limit
-                )
-                cached.set(
-                    if (effectiveLimit <= TextProfilePlan.BASIC.limit) {
-                        TextProfilePlan.BASIC
-                    } else {
-                        TextProfilePlan.fromServerLimit(effectiveLimit, best?.planName)
-                    }
-                )
-            }
+            is Resource.Success -> applySubscriptions(result.data)
             is Resource.Error -> Unit // keep last known-good plan
             else -> Unit // forward-compatible with any other Resource case (e.g. Loading)
         }
