@@ -141,8 +141,6 @@ internal class ProjectionController(
             it.copy(
                 isPreparing = true,
                 fitMode = FitMode.CONTAIN,
-                brightnessPercent = 100,
-                contrastPercent = 100,
                 panOffsetX = 0.5f,
                 panOffsetY = 0.5f,
                 canPan = false,
@@ -200,28 +198,6 @@ internal class ProjectionController(
                 panOffsetX = 0.5f,
                 panOffsetY = 0.5f,
                 canPan = computeCanPan(it.fitMode, size),
-                status = if (it.status is QuickProjectionStatus.Success) QuickProjectionStatus.Idle else it.status
-            )
-        }
-        rasterizeCurrentFrames()
-    }
-
-    fun setBrightness(percent: Int) {
-        if (_state.value.status.isBusy) return
-        _state.update {
-            it.copy(
-                brightnessPercent = percent.coerceIn(40, 220),
-                status = if (it.status is QuickProjectionStatus.Success) QuickProjectionStatus.Idle else it.status
-            )
-        }
-        rasterizeCurrentFrames()
-    }
-
-    fun setContrast(percent: Int) {
-        if (_state.value.status.isBusy) return
-        _state.update {
-            it.copy(
-                contrastPercent = percent.coerceIn(40, 220),
                 status = if (it.status is QuickProjectionStatus.Success) QuickProjectionStatus.Idle else it.status
             )
         }
@@ -339,16 +315,40 @@ internal class ProjectionController(
         sourceWidth = frame.width,
         sourceHeight = frame.height,
         fit = fit,
-        brightness = options.brightnessPercent,
-        contrast = options.contrastPercent,
         targetWidth = options.panelSize.width,
         targetHeight = options.panelSize.height,
         horizontalBias = options.panOffsetX,
         verticalBias = options.panOffsetY
     )
 
+    /**
+     * Chiếu nhanh (từ màn hình chính): chọn kích thước màn của LED đang kết nối, giữ nguyên tỉ lệ
+     * ảnh ("Vừa khung") và gửi luôn, không qua màn chỉnh. Ảnh được LED lưu lại nên ở trên màn
+     * cho tới khi chọn nội dung khác.
+     */
+    fun quickProjectDraft(draft: PixelDraft, panelSize: PanelSize) {
+        usePanelSize(panelSize)
+        prepareDraft(draft)
+        startProjection()
+    }
+
+    fun quickProjectDevicePhoto(context: Context, photo: DevicePhoto, panelSize: PanelSize) {
+        usePanelSize(panelSize)
+        prepareDevicePhoto(context, photo)
+        startProjection()
+    }
+
+    private fun usePanelSize(size: PanelSize) {
+        _state.update { it.copy(panelSize = size, panOffsetX = 0.5f, panOffsetY = 0.5f) }
+    }
+
     fun project() {
         if (_state.value.status.isBusy) return
+        startProjection()
+    }
+
+    /** Gửi các khung hình lên LED; tự chờ bước chuẩn bị ảnh đang chạy (nếu có) xong trước. */
+    private fun startProjection() {
         projectionJob?.cancel()
         projectionJob = scope.launch {
             _state.update { it.copy(status = QuickProjectionStatus.Connecting) }
@@ -365,6 +365,8 @@ internal class ProjectionController(
                     try {
                         prepareJob?.join()
                         rasterizeJob?.join()
+                        // Ảnh không đọc được: giữ nguyên lỗi thật thay vì "chưa có khung hình".
+                        if (_state.value.status is QuickProjectionStatus.Error) return@coroutineScope
                         val docs = preparedDocuments.takeIf { it.isNotEmpty() }
                             ?: error("Chưa có khung hình sẵn sàng để chiếu.")
                         sendToLed(docs)

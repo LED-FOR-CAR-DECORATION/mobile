@@ -23,7 +23,9 @@ internal fun ContentLibraryScreen(
     viewModel: ContentLibraryViewModel,
     openCanvas: (String?) -> Unit,
     back: () -> Unit = {},
-    draftsRefreshKey: Int = 0
+    draftsRefreshKey: Int = 0,
+    /** Đảm bảo đã kết nối LED rồi mới chạy hành động chiếu. */
+    requireLed: (() -> Unit) -> Unit = { it() }
 ) {
     var selectedItem by remember { mutableStateOf<PictureDetailItem?>(null) }
 
@@ -45,6 +47,7 @@ internal fun ContentLibraryScreen(
         ProjectionEditorScreen(
             viewModel = viewModel,
             item = item,
+            requireLed = requireLed,
             onClose = {
                 selectedItem = null
                 viewModel.resetEditor()

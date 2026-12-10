@@ -83,7 +83,7 @@ private object GalleryThumbnailCache {
     }
 }
 
-private fun galleryPermissions(): Array<String> = when {
+internal fun galleryPermissions(): Array<String> = when {
     Build.VERSION.SDK_INT >= 34 -> arrayOf(
         Manifest.permission.READ_MEDIA_IMAGES,
         Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
@@ -92,7 +92,7 @@ private fun galleryPermissions(): Array<String> = when {
     else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
 }
 
-private fun hasGalleryAccess(context: Context): Boolean =
+internal fun hasGalleryAccess(context: Context): Boolean =
     galleryPermissions().any {
         ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
     }
@@ -386,7 +386,7 @@ private fun DevicePhotoCell(
 }
 
 @Composable
-private fun DevicePhotoThumbnail(photo: DevicePhoto, modifier: Modifier = Modifier) {
+internal fun DevicePhotoThumbnail(photo: DevicePhoto, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
     val cached = remember(photo.uri) { GalleryThumbnailCache.cache.get(photo.uri) }

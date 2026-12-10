@@ -17,7 +17,7 @@ class CharacterRepositoryImpl(
         return try {
             val response = api.getOwnedCharacters(authHeader)
             if (response.isSuccessful) {
-                Resource.Success(response.body()?.data.orEmpty())
+                Resource.Success(response.body()?.data.orEmpty().map { it.normalized() })
             } else {
                 Resource.Error("Không tải được danh sách character (lỗi ${response.code()}).")
             }

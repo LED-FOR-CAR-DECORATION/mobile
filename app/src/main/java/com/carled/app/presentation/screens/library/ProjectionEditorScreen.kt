@@ -51,7 +51,6 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.carled.app.presentation.components.DeviceSection
 import com.carled.app.presentation.components.HardButton
-import com.carled.app.presentation.components.HardSlider
 import com.carled.app.presentation.components.HardStyle
 import com.carled.app.presentation.components.MirageBackground
 import com.carled.app.presentation.components.MirageInk
@@ -80,7 +79,8 @@ private val ConsumeAllDragConnection = object : NestedScrollConnection {
 internal fun ProjectionEditorScreen(
     viewModel: ContentLibraryViewModel,
     item: PictureDetailItem,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    requireLed: (() -> Unit) -> Unit = { it() }
 ) {
     val context = LocalContext.current
     LaunchedEffect(item) {
@@ -132,32 +132,7 @@ internal fun ProjectionEditorScreen(
                 )
             }
 
-            // 4. Brightness and contrast
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .flatSurface(color = Cream)
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text("Độ sáng ảnh · ${state.brightnessPercent}%", color = Ink, fontWeight = FontWeight.Bold)
-                HardSlider(
-                    value = state.brightnessPercent.toFloat(),
-                    onValueChange = { viewModel.setBrightness(it.toInt()) },
-                    valueRange = 40f..220f,
-                    enabled = !busy && state.previewDocument != null
-                )
-
-                Text("Độ tương phản · ${state.contrastPercent}%", color = Ink, fontWeight = FontWeight.Bold)
-                HardSlider(
-                    value = state.contrastPercent.toFloat(),
-                    onValueChange = { viewModel.setContrast(it.toInt()) },
-                    valueRange = 40f..220f,
-                    enabled = !busy && state.previewDocument != null
-                )
-            }
-
-            // 5. Chiếu lên LED
+            // 4. Chiếu lên LED
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -176,7 +151,7 @@ internal fun ProjectionEditorScreen(
                         busy -> "Đang chiếu…"
                         else -> "Chiếu lên LED"
                     },
-                    onClick = viewModel::project,
+                    onClick = { requireLed(viewModel::project) },
                     enabled = !busy && state.previewDocument != null,
                     filled = true,
                     shadowOffset = HardStyle.CardOffset,
@@ -201,7 +176,7 @@ internal fun ProjectionEditorScreen(
 private fun ItemSummary(item: PictureDetailItem, state: LibraryProjectionEditorState) {
     val text = when (item) {
         is PictureDetailItem.OwnedCharacter ->
-            "ID: #${item.character.characterId} · Số khung hình: ${state.frameCount.coerceAtLeast(1)} · Delay: ${state.frameDelayMs} ms"
+            (if (item.character.isCommission) "Tranh đặt vẽ #${item.character.commissionId}" else "ID: #${item.character.characterId}") + " · Số khung hình: ${state.frameCount.coerceAtLeast(1)} · Delay: ${state.frameDelayMs} ms"
         is PictureDetailItem.LocalDraft ->
             "Resolution gốc: ${item.draft.document.width}×${item.draft.document.height} · Số khung hình: ${state.frameCount.coerceAtLeast(1)} · Delay: ${state.frameDelayMs} ms"
         is PictureDetailItem.DeviceImage -> {

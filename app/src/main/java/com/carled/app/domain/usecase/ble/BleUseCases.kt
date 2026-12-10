@@ -121,8 +121,8 @@ class UploadProjectionUseCase(private val repository: BleDeviceRepository) {
     ) {
         require(frameCount in 1..255 && frameDelayMs in 1..65535)
         require(rgb565Data.size == width * height * 2 * frameCount)
-        if (frameCount == 1 && frameDelayMs == 200) repository.uploadProjection(rgb565Data)
-        else repository.uploadAnimation(rgb565Data, frameCount, frameDelayMs)
+        if (frameCount == 1 && frameDelayMs == 200) repository.uploadProjection(rgb565Data, width, height)
+        else repository.uploadAnimation(rgb565Data, frameCount, frameDelayMs, width, height)
     }
 }
 

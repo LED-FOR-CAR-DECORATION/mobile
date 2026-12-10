@@ -75,8 +75,13 @@ import com.carled.app.presentation.screens.control.MirageControlScreen
 import com.carled.app.presentation.screens.control.OwnedDevicesViewModel
 import com.carled.app.presentation.screens.library.ContentLibraryScreen as LibraryContentLibraryScreen
 import com.carled.app.presentation.screens.library.ContentLibraryViewModel as LibraryContentLibraryViewModel
+import com.carled.app.presentation.screens.library.QuickImageSheet
+import androidx.compose.material.icons.filled.Slideshow
+import androidx.compose.ui.platform.testTag
 import com.carled.app.presentation.screens.marquee.MarqueeViewModel
+import com.carled.app.presentation.screens.marquee.MarqueeUiState
 import com.carled.app.presentation.screens.marquee.TextProfilesState
+import com.carled.app.domain.model.TextProfile
 import com.carled.app.presentation.screens.profile.ChangePasswordViewModel
 import com.carled.app.presentation.screens.profile.EditProfileViewModel
 import com.carled.app.presentation.screens.profile.MirageChangePasswordScreen
@@ -128,10 +133,17 @@ fun MirageHomeScreen(
     var showEditProfile by remember { mutableStateOf(false) }
     BackHandler(enabled = showEditProfile) { showEditProfile = false }
     var confirmDisconnect by remember { mutableStateOf(false) }
+    var showQuickImages by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
     var help by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val renameScope = rememberCoroutineScope()
+    val gateScope = rememberCoroutineScope()
+    val ledGate = remember(gateScope) {
+        LedAccessGate(gateScope, ServiceLocator.bleUseCases, readFirmware = { mac ->
+            ServiceLocator.firmwareBleClient.readInfo(mac).version
+        })
+    }
     var renaming by remember { mutableStateOf(false) }
     var renameError by remember { mutableStateOf<String?>(null) }
     val connectionState by control.connectionState.collectAsState()
@@ -166,6 +178,9 @@ fun MirageHomeScreen(
 
     val profilesFlow = remember(marquee) { marquee?.profiles ?: MutableStateFlow(TextProfilesState()).asStateFlow() }
     val profilesState by profilesFlow.collectAsState()
+    val marqueeStateFlow = remember(marquee) { marquee?.uiState ?: MutableStateFlow(MarqueeUiState()).asStateFlow() }
+    val marqueeState by marqueeStateFlow.collectAsState()
+    var quickProfileToProject by remember { mutableStateOf<TextProfile?>(null) }
 
     val allowedProfiles = remember(profilesState.entries, profilesState.plan.limit) {
         profilesState.entries.take(profilesState.plan.limit.coerceAtLeast(0))
@@ -197,6 +212,8 @@ fun MirageHomeScreen(
     ) { padding ->
         when (tab) {
             HOME_TAB_HOME -> {
+                // Thông báo cũ từ màn soạn mẫu chữ không liên quan tới màn chính.
+                LaunchedEffect(Unit) { marquee?.clearFeedback() }
                 Box(Modifier.padding(padding).fillMaxSize()) {
                     WindowFrame(
                         title = "Trang chủ",
@@ -231,6 +248,24 @@ fun MirageHomeScreen(
                                 ) {
                                     Row(
                                         Modifier.fillMaxWidth().flatSurface(color = Cream)
+                                            .clickable { ledGate.request(LedFeature.PROJECT) { showQuickImages = true } }
+                                            .testTag("quickImageShortcut").padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.Slideshow,
+                                                contentDescription = null,
+                                                tint = Ink,
+                                                modifier = Modifier.size(30.dp)
+                                            )
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Text("Trình chiếu ảnh: Chọn ảnh DIY / Gallery, chiếu ngay lên LED.", color = Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                        ChevronGlyph()
+                                    }
+                                    Row(
+                                        Modifier.fillMaxWidth().flatSurface(color = Cream)
                                             .clickable {
                                                 context.startActivity(
                                                     android.content.Intent(
@@ -250,7 +285,7 @@ fun MirageHomeScreen(
                                     }
                                     Row(
                                         Modifier.fillMaxWidth().flatSurface(color = Cream)
-                                            .clickable(onClick = openVehicleSlots).padding(12.dp),
+                                            .clickable { ledGate.request(LedFeature.CAN, openVehicleSlots) }.padding(12.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
@@ -340,9 +375,9 @@ fun MirageHomeScreen(
                                             pagedProfiles.forEach { profile ->
                                                 Row(
                                                     Modifier.fillMaxWidth().flatSurface(color = Cream)
-                                                        .clickable {
-                                                            marquee.selectProfile(profile.id)
-                                                            marquee.sendMarquee()
+                                                        .clickable(enabled = !marqueeState.isSending) {
+                                                            marquee.clearFeedback()
+                                                            ledGate.request(LedFeature.PROJECT) { quickProfileToProject = profile }
                                                         }
                                                         .padding(12.dp),
                                                     verticalAlignment = Alignment.CenterVertically
@@ -358,6 +393,15 @@ fun MirageHomeScreen(
                                                     Column(Modifier.weight(1f).align(Alignment.Top)) {
                                                         Text(profile.name, color = Ink, fontSize = 14.sp)
                                                         Text(profile.text, color = MirageMuted, fontSize = 12.sp, maxLines = 1)
+                                                        if (profile.id == marqueeState.quickProfileId) {
+                                                            Text(
+                                                                text = marqueeState.quickRemainingSeconds?.let { "Đang chiếu · còn ${it}s" }
+                                                                    ?: "Đang chiếu · vĩnh viễn",
+                                                                color = Ink,
+                                                                fontSize = 12.sp,
+                                                                fontWeight = FontWeight.Bold
+                                                            )
+                                                        }
                                                     }
                                                     Spacer(Modifier.width(8.dp))
                                                     Box(
@@ -430,6 +474,18 @@ fun MirageHomeScreen(
                                             }
                                         }
                                     }
+
+                                    if (marquee != null) {
+                                        QuickProjectionStatus(
+                                            profileName = marqueeState.quickProfileId?.let { id ->
+                                                profilesState.entries.firstOrNull { it.id == id }?.name
+                                            },
+                                            remainingSeconds = marqueeState.quickRemainingSeconds,
+                                            feedback = marqueeState.feedbackMessage,
+                                            busy = marqueeState.isSending,
+                                            onStop = marquee::stopQuickProjection
+                                        )
+                                    }
                                 }
                             }
 
@@ -439,23 +495,10 @@ fun MirageHomeScreen(
                 }
             }
             HOME_TAB_LIBRARY -> {
-                val appContext = LocalContext.current.applicationContext
-                val libraryKey = user?.id ?: ""
-                val libraryViewModel: LibraryContentLibraryViewModel = viewModel(
-                    key = "contentLibrary:$libraryKey",
-                    factory = remember(appContext) {
-                        object : ViewModelProvider.Factory {
-                            @Suppress("UNCHECKED_CAST")
-                            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                                return LibraryContentLibraryViewModel(
-                                    galleryRepository = DeviceGalleryRepositoryImpl(appContext)
-                                ) as T
-                            }
-                        }
-                    }
-                )
+                val libraryViewModel = rememberLibraryViewModel(user)
                 Box(Modifier.padding(padding).fillMaxSize()) {
                     LibraryContentLibraryScreen(
+                        requireLed = { action -> ledGate.request(LedFeature.PROJECT, action) },
                         viewModel = libraryViewModel,
                         openCanvas = openCanvas,
                         back = { setTab(HOME_TAB_HOME) },
@@ -516,6 +559,30 @@ fun MirageHomeScreen(
             }
         }
     }
+    LedAccessDialogs(ledGate, ownedDevices, openScan)
+    if (showQuickImages) {
+        QuickImageSheet(
+            viewModel = rememberLibraryViewModel(user),
+            connected = device != null,
+            onConnect = { showQuickImages = false; openScan() },
+            onDismiss = { showQuickImages = false }
+        )
+    }
+    quickProfileToProject?.let { profile ->
+        if (marquee != null) {
+            QuickProjectSheet(
+                profile = profile,
+                initialSeconds = marqueeState.quickSeconds,
+                initialForever = marqueeState.quickForever,
+                connected = device != null,
+                onDismiss = { quickProfileToProject = null },
+                onProject = { seconds ->
+                    quickProfileToProject = null
+                    marquee.projectProfile(profile.id, seconds)
+                }
+            )
+        }
+    }
     if (confirmDisconnect) AlertDialog(onDismissRequest = { confirmDisconnect = false }, title = { Text("Ngắt kết nối LED?") },
         confirmButton = { TextButton(onClick = { scanner.disconnectDevice(); confirmDisconnect = false }) { Text("Ngắt kết nối") } }, dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text("Hủy") } })
     if (rename) AlertDialog(onDismissRequest = { if (!renaming) rename = false }, title = { Text("Tên Bluetooth của LED") }, text = {
@@ -565,4 +632,22 @@ private fun PagerButton(
             overflow = TextOverflow.Ellipsis
         )
     }
+}
+/** Dùng chung một ViewModel thư viện cho tab Thư viện và bảng "Trình chiếu ảnh". */
+@Composable
+private fun rememberLibraryViewModel(user: User?): LibraryContentLibraryViewModel {
+    val appContext = LocalContext.current.applicationContext
+    return viewModel(
+        key = "contentLibrary:${user?.id ?: ""}",
+        factory = remember(appContext) {
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    return LibraryContentLibraryViewModel(
+                        galleryRepository = DeviceGalleryRepositoryImpl(appContext)
+                    ) as T
+                }
+            }
+        }
+    )
 }

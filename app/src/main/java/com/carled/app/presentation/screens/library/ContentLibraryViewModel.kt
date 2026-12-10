@@ -22,10 +22,17 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
+internal fun quickKey(draft: PixelDraft) = "draft:${draft.id}"
+internal fun quickKey(photo: DevicePhoto) = "photo:${photo.id}"
+
+/** Kích thước màn khớp với LED báo về; không khớp thì dùng 64×32 (màn phổ biến nhất). */
+internal fun panelSizeFor(width: Int, height: Int): PanelSize =
+    PanelSize.entries.firstOrNull { it.width == width && it.height == height } ?: PanelSize.S64x32
+
 internal class ContentLibraryViewModel(
     private val repository: CharacterRepository = ServiceLocator.characterRepository,
     private val galleryRepository: DeviceGalleryRepository,
-    ble: BleUseCases = ServiceLocator.bleUseCases,
+    private val ble: BleUseCases = ServiceLocator.bleUseCases,
     httpClient: OkHttpClient = ServiceLocator.plainHttpClient
 ) : ViewModel() {
 
@@ -84,10 +91,36 @@ internal class ContentLibraryViewModel(
 
     fun setFitMode(mode: FitMode) = projection.setFitMode(mode)
     fun setPanelSize(size: PanelSize) = projection.setPanelSize(size)
-    fun setBrightness(percent: Int) = projection.setBrightness(percent)
-    fun setContrast(percent: Int) = projection.setContrast(percent)
     fun pan(dx: Float, dy: Float) = projection.pan(dx, dy)
 
     fun project() = projection.project()
+
+    // ───── Trình chiếu ảnh (chiếu nhanh từ màn hình chính) ─────
+
+    private val _quickTarget = MutableStateFlow<String?>(null)
+    /** Khoá của ảnh vừa chọn để chiếu nhanh ("draft:<id>" / "photo:<id>"), để đánh dấu trên lưới. */
+    val quickTarget: StateFlow<String?> = _quickTarget.asStateFlow()
+
+    fun quickProjectDraft(draft: PixelDraft) {
+        if (projection.state.value.status.isBusy) return
+        _quickTarget.value = quickKey(draft)
+        projection.quickProjectDraft(draft, connectedPanelSize())
+    }
+
+    fun quickProjectDevicePhoto(context: Context, photo: DevicePhoto) {
+        if (projection.state.value.status.isBusy) return
+        _quickTarget.value = quickKey(photo)
+        projection.quickProjectDevicePhoto(context, photo, connectedPanelSize())
+    }
+
+    fun clearQuickProjection() {
+        _quickTarget.value = null
+        projection.reset()
+    }
+
+    private fun connectedPanelSize(): PanelSize {
+        val status = ble.getTelemetryStatus().value
+        return panelSizeFor(status.panelWidth, status.panelHeight)
+    }
     fun resetEditor() = projection.reset()
 }
