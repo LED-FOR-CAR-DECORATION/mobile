@@ -83,6 +83,7 @@ class QuickProjectionTest {
             when (method.name) {
                 "getConnectionState" -> connection
                 "getLedState" -> led
+                "getTelemetryStatus" -> MutableStateFlow(com.carled.app.domain.model.DeviceTelemetryStatus())
                 "getTelemetryEvent" -> telemetry
                 "sendMarquee" -> {
                     val text = args!![0] as String
