@@ -30,6 +30,8 @@ class ControlViewModel(private val bleUseCases: BleUseCases) : ViewModel() {
 
     private val pending = LatestControls<String, suspend () -> Unit>()
     private val signal = Channel<Unit>(Channel.CONFLATED)
+    private var desiredEffectMode: LedMode? = null
+    private var lastColorAppliedAtMs: Long = 0L
 
     init {
         // Settle repository updates after the send queue, preserving immediate local drag feedback.
@@ -37,12 +39,34 @@ class ControlViewModel(private val bleUseCases: BleUseCases) : ViewModel() {
         viewModelScope.launch {
             bleUseCases.getLedState().collectLatest { value ->
                 delay(300)
-                _uiState.update { it.copy(ledState = value) }
+                _uiState.update { current ->
+                    val recentlyChangedColor = (System.currentTimeMillis() - lastColorAppliedAtMs) < 1200L
+                    val activeEffect = desiredEffectMode
+                    val resolvedMode = if (
+                        recentlyChangedColor &&
+                        activeEffect != null &&
+                        activeEffect != LedMode.STATIC_COLOR &&
+                        value.currentMode == LedMode.STATIC_COLOR
+                    ) {
+                        activeEffect
+                    } else {
+                        if (value.currentMode == LedMode.STATIC_COLOR) {
+                            desiredEffectMode = null
+                        } else if (value.currentMode in setOf(LedMode.BREATHING, LedMode.CHASE_FLOW)) {
+                            desiredEffectMode = value.currentMode
+                        }
+                        value.currentMode
+                    }
+                    current.copy(ledState = value.copy(currentMode = resolvedMode))
+                }
             }
         }
         viewModelScope.launch {
             bleUseCases.getConnectionState().collect { value ->
-                if (value !is ConnectionState.Connected) pending.clear()
+                if (value !is ConnectionState.Connected) {
+                    pending.clear()
+                    desiredEffectMode = null
+                }
                 _uiState.update { it.copy(connectionState = value) }
             }
         }
@@ -125,14 +149,37 @@ class ControlViewModel(private val bleUseCases: BleUseCases) : ViewModel() {
 
     fun setMode(mode: LedMode) {
         if (_uiState.value.connectionState !is ConnectionState.Connected) return
+        desiredEffectMode = if (mode == LedMode.STATIC_COLOR) null else mode
         _uiState.update { it.copy(ledState = it.ledState.copy(currentMode = mode)) }
         continuous("mode") { bleUseCases.sendModeCommand(mode, _uiState.value.ledState.speed) }
     }
 
     fun setColor(color: RgbColor, throttled: Boolean = true) {
         if (_uiState.value.connectionState !is ConnectionState.Connected) return
-        _uiState.update { it.copy(ledState = it.ledState.copy(currentColor = color)) }
-        continuous("color") { bleUseCases.sendColorCommand(color, throttled) }
+        lastColorAppliedAtMs = System.currentTimeMillis()
+        val currentMode = _uiState.value.ledState.currentMode
+        val effectToKeep = desiredEffectMode?.takeIf { it != LedMode.STATIC_COLOR }
+            ?: currentMode.takeIf { it != LedMode.STATIC_COLOR && it != LedMode.RAINBOW_WAVE }
+        if (effectToKeep != null) {
+            desiredEffectMode = effectToKeep
+        }
+        val targetMode = effectToKeep ?: currentMode
+        val speed = _uiState.value.ledState.speed
+
+        _uiState.update {
+            it.copy(
+                ledState = it.ledState.copy(
+                    currentColor = color,
+                    currentMode = targetMode
+                )
+            )
+        }
+        continuous("color") {
+            bleUseCases.sendColorCommand(color, throttled)
+            if (effectToKeep != null) {
+                bleUseCases.sendModeCommand(effectToKeep, speed)
+            }
+        }
     }
 
     fun setSpeed(speed: Int) {

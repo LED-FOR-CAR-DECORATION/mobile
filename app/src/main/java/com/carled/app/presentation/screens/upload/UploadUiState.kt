@@ -25,7 +25,6 @@ data class UploadUiState(
     val selectedImageUri: String? = null,
     val previewBitmap: Bitmap? = null,
     val fitMode: FitMode = FitMode.STRETCH,
-    val brightnessPercent: Int = 100, // 40..220%
     val contrastPercent: Int = 100, // 40..220%
     val panelSize: PanelSize = PanelSize.S64x32,
     val panOffsetX: Float = 0.5f, // 0f..1f horizontal crop bias for FitMode.COVER

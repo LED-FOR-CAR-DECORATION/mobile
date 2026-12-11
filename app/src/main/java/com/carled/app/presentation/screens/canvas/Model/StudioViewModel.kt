@@ -6,6 +6,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.carled.app.data.ble.BleProtocolHelper
 import com.carled.app.data.ble.TouchPoint
+import com.carled.app.domain.model.DiyDesignPlan
+import com.carled.app.domain.model.LedMode
+import com.carled.app.domain.model.PendingDiyDesignPlans
+import com.carled.app.domain.model.ServerDiyDesignPlanProvider
 import com.carled.app.domain.model.TelemetryEvent
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.usecase.ble.BleUseCases
@@ -54,6 +58,7 @@ data class SelectionRect(val x0: Int, val y0: Int, val x1: Int, val y1: Int) {
 data class StudioState(
     val document: PixelDocument? = null,
     val name: String = "Thiết kế của tôi",
+    val isExistingDraft: Boolean = false,
     val tool: PixelTool = PixelTool.PEN,
     val color: Int = 0xff89c89b.toInt(),
     val brushSize: Int = 1,
@@ -74,15 +79,22 @@ data class StudioState(
     val selection: SelectionRect? = null,
     val hasClipboard: Boolean = false,
     val opacity: Int = 100,
-    val movedSelection: Boolean = false
+    val movedSelection: Boolean = false,
+    val diyPlan: DiyDesignPlan = DiyDesignPlan.BASIC,
+    val savedDraftCount: Int = 0
 )
 
 /** Changed pixels above which LIVE sends one full frame instead of 12-pixel batches (about 8 batches). */
 private const val LIVE_FRAME_THRESHOLD = 96
 
-class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: String? = null) :
+class StudioViewModel(
+    private val ble: BleUseCases,
+    context: Context,
+    draftId: String? = null,
+    private val diyPlanProvider: ServerDiyDesignPlanProvider? = null
+) :
     ViewModel() {
-    private val store = PixelDraftStore(context)
+    private val store = PixelDraftStore(context, diyPlanProvider ?: PendingDiyDesignPlans)
     private val _state = MutableStateFlow(StudioState())
     val state = _state.asStateFlow()
     private val id = draftId ?: UUID.randomUUID().toString()
@@ -105,15 +117,31 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
 
     init {
         runCatching {
-            val draft = draftId?.let { value -> store.drafts().firstOrNull { it.id == value } }
+            val allDrafts = store.drafts()
+            val draft = draftId?.let { value -> allDrafts.firstOrNull { it.id == value } }
             saved = draft?.document
             savedName = draft?.name ?: "Thiết kế của tôi"
             _state.value = StudioState(
                 document = saved,
                 name = draft?.name ?: "Thiết kế của tôi",
-                palettes = store.palettes()
+                palettes = store.palettes(),
+                diyPlan = store.plan(),
+                savedDraftCount = allDrafts.size,
+                isExistingDraft = draft != null
             )
         }.onFailure { feedback("Không thể đọc bản nháp hoặc bảng màu đã lưu.") }
+        diyPlanProvider?.let { provider ->
+            viewModelScope.launch {
+                try {
+                    provider.refresh()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("StudioVM", "DIY plan refresh failed; keeping last known plan", e)
+                }
+                _state.update { it.copy(diyPlan = provider.currentPlan()) }
+            }
+        }
         viewModelScope.launch {
             ble.getConnectionState().distinctUntilChanged { old, new -> old == new }
                 .collect { connection ->
@@ -142,15 +170,13 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
                             val document = state.document ?: return@withLock false
                             val totalPixels = document.width * document.height
                             val useFrames = document.width == 64 && document.height == 32 &&
-                                ble.sendLiveFrame.isSupported()
+                                    ble.sendLiveFrame.isSupported()
                             legacyPacing = !useFrames
                             if (useFrames) {
                                 val target = livePixels(document)
                                 val sent = wire
                                 val changedCount = if (sent == null || sent.size != totalPixels) Int.MAX_VALUE
                                 else target.indices.count { target[it] != sent[it] }
-                                // Big changes (first sync, fill, clear, undo, import) go out as one
-                                // frame the LED shows at once; small stroke diffs stay on 0x1A batches.
                                 if (changedCount > LIVE_FRAME_THRESHOLD) {
                                     _state.update { it.copy(syncing = true) }
                                     ble.sendLiveFrame(BleProtocolHelper.encodeRgb565Le(target))
@@ -191,7 +217,6 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
                             true
                         }
                         if (!more) break
-                        // ACKs already pace frame-capable LEDs; keep the old pause for older firmware.
                         if (legacyPacing) delay(40)
                     }
                 } catch (e: CancellationException) {
@@ -676,31 +701,63 @@ class StudioViewModel(private val ble: BleUseCases, context: Context, draftId: S
         }
     }
 
-    fun save(onSaved: () -> Unit = {}) {
+    fun save(customName: String? = null, onSaved: () -> Unit = {}) {
         val s = _state.value; if (s.sending) return
         val d = s.document ?: return
+        val targetName = (customName ?: s.name).trim().ifBlank { "Thiết kế của tôi" }.take(80)
         viewModelScope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
                     store.save(
                         PixelDraft(
                             id,
-                            s.name.ifBlank { "Thiết kế của tôi" },
+                            targetName,
                             d
                         )
                     )
+                    store.drafts().size to store.plan()
                 }
             }
-                .onSuccess {
-                    saved = d; savedName = s.name; _state.update {
+                .onSuccess { (count, plan) ->
+                    saved = d; savedName = targetName; _state.update {
                     it.copy(
-                        dirty = isEffectivelyDirty(it.document, it.name),
-                        feedback = "Đã lưu bản nháp trên điện thoại"
+                        name = targetName,
+                        dirty = isEffectivelyDirty(it.document, targetName),
+                        savedDraftCount = count,
+                        isExistingDraft = true,
+                        diyPlan = plan,
+                        feedback = "Đã lưu bản nháp $targetName ($count/${plan.limit})"
                     )
                 }
                     onSaved()
                 }
-                .onFailure { feedback("Không thể lưu bản nháp: ${it.message}") }
+                .onFailure { err ->
+                    feedback(err.message ?: "Không thể lưu bản nháp.")
+                }
+        }
+    }
+
+    fun stopProjection() {
+        if (_state.value.sending) return
+        if (!_state.value.connected) {
+            feedback("Kết nối thiết bị trước khi dừng hiển thị."); return
+        }
+        _state.update { it.copy(sending = true, feedback = null) }
+        viewModelScope.launch {
+            try {
+                writes.withLock {
+                    generation++
+                    wire = null
+                    ble.sendModeCommand(LedMode.STATIC_COLOR, 50)
+                }
+                feedback("Đã dừng hiển thị (chuyển về Màu tĩnh).")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                feedback("Không dừng được hiển thị: ${e.message}")
+            } finally {
+                _state.update { it.copy(sending = false) }
+            }
         }
     }
 

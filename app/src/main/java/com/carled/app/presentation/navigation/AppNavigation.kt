@@ -39,7 +39,7 @@ import com.carled.app.presentation.screens.main.HOME_TAB_LIBRARY
 import com.carled.app.presentation.screens.main.MirageEffectScreen
 import com.carled.app.presentation.screens.main.MirageHomeScreen
 import com.carled.app.presentation.screens.marquee.*
-import com.carled.app.presentation.screens.scan.*
+import com.carled.app.presentation.screens.scan.ScanViewModel
 import com.carled.app.presentation.screens.staff.StaffOrderFulfillmentScreen
 import com.carled.app.presentation.screens.staff.StaffOrderFulfillmentViewModel
 import com.carled.app.presentation.screens.staff.StaffOrdersScreen
@@ -118,7 +118,6 @@ fun AppNavigation(
             navController.popBackStack()
         }
     }
-    val goScan: () -> Unit = { navController.navigate(NavRoute.Scan.route) }
     val goConnectDevice: () -> Unit = {
         homeTab = HOME_TAB_CONTROL
         if (navController.currentDestination?.route != NavRoute.Main.route) {
@@ -279,7 +278,6 @@ fun AppNavigation(
                 onOpenDeviceTab = goConnectDevice
             )
         }
-        composable(NavRoute.Scan.route) { MirageScanScreen(scanner, goBack) }
         composable(NavRoute.Effect.route) { MirageEffectScreen(control, goBack, goConnectDevice) }
         composable(NavRoute.Studio.route) { entry ->
             val id = entry.arguments?.getString("draft")?.takeIf { it.isNotBlank() }
@@ -291,7 +289,7 @@ fun AppNavigation(
         }
         composable(NavRoute.Photo.route) { entry ->
             val vm: UploadViewModel = viewModel(entry, factory = factory { UploadViewModel(ServiceLocator.bleUseCases) })
-            PhotoProjectionScreen(vm, goBack, goScan)
+            PhotoProjectionScreen(vm, goBack, goConnectDevice)
         }
         composable(NavRoute.Character.route) { entry ->
             val account = user
@@ -324,7 +322,7 @@ fun AppNavigation(
                             entry,
                             factory = factory { UploadViewModel(ServiceLocator.bleUseCases) }
                         )
-                        PhotoProjectionScreen(vm, goBack, goScan, s.data)
+                        PhotoProjectionScreen(vm, goBack, goConnectDevice, s.data)
                     }
                 }
             }

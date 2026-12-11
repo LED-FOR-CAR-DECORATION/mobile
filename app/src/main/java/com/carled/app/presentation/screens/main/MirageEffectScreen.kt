@@ -42,13 +42,36 @@ fun MirageEffectScreen(
         LedMode.RAINBOW_WAVE,
         LedMode.CHASE_FLOW
     )
+    val colorSupportedModes = listOf(
+        LedMode.STATIC_COLOR,
+        LedMode.BREATHING,
+        LedMode.CHASE_FLOW
+    )
 
+    var desiredEffectMode by remember { mutableStateOf<LedMode?>(null) }
     var picker by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) }
     var draftColor by remember { mutableIntStateOf(0xff89c89b.toInt()) }
 
+    LaunchedEffect(ledState.currentMode) {
+        if (ledState.currentMode in colorSupportedModes && ledState.currentMode != LedMode.STATIC_COLOR) {
+            desiredEffectMode = ledState.currentMode
+        } else if (ledState.currentMode == LedMode.RAINBOW_WAVE) {
+            desiredEffectMode = null
+        }
+    }
+
+    fun selectMode(mode: LedMode) {
+        if (!connected) return
+        desiredEffectMode = if (mode in colorSupportedModes && mode != LedMode.STATIC_COLOR) mode else null
+        vm.setMode(mode)
+    }
+
     fun applyColor(argb: Int) {
         if (!connected) return
+        val targetEffect = desiredEffectMode?.takeIf {
+            it in colorSupportedModes && it != LedMode.STATIC_COLOR
+        }
         vm.setColor(
             RgbColor(
                 red = (argb ushr 16) and 0xff,
@@ -56,7 +79,16 @@ fun MirageEffectScreen(
                 blue = argb and 0xff
             )
         )
+        if (targetEffect != null && ledState.currentMode != targetEffect) {
+            vm.setMode(targetEffect)
+        }
     }
+
+    val activeMode = desiredEffectMode?.takeIf {
+        it in colorSupportedModes &&
+                it != LedMode.STATIC_COLOR &&
+                ledState.currentMode in colorSupportedModes
+    } ?: ledState.currentMode
 
     Box(
         Modifier
@@ -118,7 +150,7 @@ fun MirageEffectScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 row.forEach { mode ->
-                                    val selected = ledState.currentMode == mode
+                                    val selected = activeMode == mode
                                     val label = when (mode) {
                                         LedMode.STATIC_COLOR -> "Màu đơn sắc"
                                         LedMode.BREATHING -> "Nhịp thở"
@@ -141,7 +173,7 @@ fun MirageEffectScreen(
                                                     Modifier.flatSurface(color = Cream)
                                                 }
                                             )
-                                            .clickable(enabled = connected) { vm.setMode(mode) }
+                                            .clickable(enabled = connected) { selectMode(mode) }
                                             .padding(horizontal = 10.dp, vertical = 10.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -161,7 +193,7 @@ fun MirageEffectScreen(
                     }
                 }
 
-                if (ledState.currentMode in listOf(LedMode.STATIC_COLOR, LedMode.BREATHING, LedMode.CHASE_FLOW)) {
+                if (activeMode in colorSupportedModes) {
                     DeviceSection(title = "Màu LED") {
                         Column(
                             modifier = Modifier
@@ -227,7 +259,7 @@ fun MirageEffectScreen(
                     }
                 }
 
-                if (ledState.currentMode in effectModes && ledState.currentMode != LedMode.STATIC_COLOR) {
+                if (activeMode in effectModes && activeMode != LedMode.STATIC_COLOR) {
                     DeviceSection(title = "Tốc độ hiệu ứng") {
                         Column(
                             modifier = Modifier
@@ -261,7 +293,7 @@ fun MirageEffectScreen(
                     }
                 }
 
-                if (ledState.currentMode !in effectModes) {
+                if (activeMode !in effectModes) {
                     Box(
                         Modifier
                             .fillMaxWidth()

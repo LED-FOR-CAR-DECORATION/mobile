@@ -16,13 +16,18 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -50,6 +55,11 @@ class MarqueeViewModel(
     val hasProfiles = profileStore != null
     private val _profiles = MutableStateFlow(TextProfilesState())
     val profiles = _profiles.asStateFlow()
+
+    /** Kích thước canvas của LED đang kết nối, tự nhận diện qua telemetry (panel_w/panel_h). */
+    val canvasSize: StateFlow<CanvasSizeOption> = bleUseCases.getTelemetryStatus()
+        .map { status -> CanvasSizeOption(status.panelWidth, status.panelHeight, "${status.panelWidth}×${status.panelHeight}") }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, CanvasSizeOption(64, 32, "64×32"))
 
     init {
         reloadProfiles()
@@ -113,6 +123,11 @@ class MarqueeViewModel(
         }
     }
 
+    fun syncPlanFromProvider() {
+        val provider = planProvider ?: return
+        _profiles.update { it.copy(plan = provider.currentPlan()) }
+    }
+
     fun clearProfileError() {
         _profiles.update { it.copy(error = null) }
     }
@@ -121,6 +136,26 @@ class MarqueeViewModel(
         _profiles.update { it.copy(selectedId = null, error = null) }
     }
 
+    fun resetUiState() {
+        val current = _uiState.value
+        if (current.isSending || current.quickProfileId != null) return
+        _uiState.value = MarqueeUiState(
+            quickSeconds = current.quickSeconds,
+            quickForever = current.quickForever
+        )
+    }
+
+    fun prepareNewProfile() {
+        val current = _uiState.value
+        if (current.isSending || _profiles.value.busy) return
+        if (current.quickProfileId == null) {
+            _uiState.value = MarqueeUiState(
+                quickSeconds = current.quickSeconds,
+                quickForever = current.quickForever
+            )
+        }
+        _profiles.update { it.copy(selectedId = null, error = null) }
+    }
     fun reloadProfiles() {
         val store = profileStore ?: return
         if (_profiles.value.busy) return
@@ -258,8 +293,138 @@ class MarqueeViewModel(
         _uiState.update { it.copy(text = text) }
     }
 
+    // ──────── Chiếu nhanh từ màn hình chính (có hẹn giờ) ────────
+
+    private data class RestoreTarget(val mode: LedMode, val speed: Int)
+
+    private var quickTimer: Job? = null
+    /** Hiệu ứng cần bật lại khi lần chiếu nhanh hiện tại kết thúc. */
+    private var quickRestore: RestoreTarget? = null
+
+    /** Ghi nhớ lựa chọn thời gian; null = vĩnh viễn. */
+    fun setQuickDuration(seconds: Int?) {
+        _uiState.update {
+            it.copy(
+                quickForever = seconds == null,
+                quickSeconds = seconds?.let(QuickProjection::clampSeconds) ?: it.quickSeconds
+            )
+        }
+    }
+
+    /**
+     * Chiếu ngay mẫu chữ [id] lên LED.
+     * @param durationSeconds số giây chiếu (1–60); null = chiếu vĩnh viễn.
+     * Hết giờ thì LED trở lại hiệu ứng đang chạy trước khi chiếu (xem [QuickProjection]).
+     */
+    fun projectProfile(id: String, durationSeconds: Int?) {
+        if (_uiState.value.isSending || _profiles.value.busy) return
+        val profile = _profiles.value.entries.firstOrNull { it.id == id } ?: return
+        if (bleUseCases.getConnectionState().value !is ConnectionState.Connected) {
+            _uiState.update {
+                it.copy(feedbackMessage = "Chưa kết nối LED. Kết nối thiết bị rồi chọn lại mẫu \"${profile.name}\".")
+            }
+            return
+        }
+        val seconds = durationSeconds?.let(QuickProjection::clampSeconds)
+        setQuickDuration(seconds)
+
+        // Nếu đang chiếu nhanh mẫu khác thì giữ nguyên hiệu ứng gốc cần trả về.
+        val led = bleUseCases.getLedState().value
+        val restore = quickRestore?.takeIf { _uiState.value.quickProfileId != null }
+            ?.let { RestoreTarget(QuickProjection.restoreModeFor(it.mode, profile.mode), it.speed) }
+            ?: RestoreTarget(QuickProjection.restoreModeFor(led.currentMode, profile.mode), led.speed)
+
+        selectProfile(id)
+        sendMarquee {
+            quickRestore = restore
+            _uiState.update {
+                it.copy(
+                    quickProfileId = id,
+                    quickRemainingSeconds = seconds,
+                    feedbackMessage = if (seconds == null) {
+                        "Đang chiếu \"${profile.name}\" trên LED (vĩnh viễn)."
+                    } else {
+                        "Đang chiếu \"${profile.name}\" trong $seconds giây."
+                    }
+                )
+            }
+            if (seconds != null) {
+                val modeAtShow = bleUseCases.getLedState().value.currentMode
+                quickTimer = viewModelScope.launch {
+                    for (left in seconds downTo 1) {
+                        _uiState.update { it.copy(quickRemainingSeconds = left) }
+                        delay(1_000)
+                    }
+                    finishQuickProjection(profile.name, restore, modeAtShow, timedOut = true)
+                }
+            }
+        }
+    }
+
+    /** Nút "Dừng" khi đang chiếu nhanh: dừng ngay và trả LED về hiệu ứng trước đó. */
+    fun stopQuickProjection() {
+        val id = _uiState.value.quickProfileId ?: return
+        val restore = quickRestore ?: RestoreTarget(LedMode.STATIC_COLOR, 50)
+        val name = _profiles.value.entries.firstOrNull { it.id == id }?.name ?: "mẫu chữ"
+        quickTimer?.cancel()
+        quickTimer = null
+        viewModelScope.launch {
+            finishQuickProjection(name, restore, modeAtShow = null, timedOut = false)
+        }
+    }
+
+    private fun clearQuickProjection() {
+        quickTimer?.cancel()
+        quickTimer = null
+        quickRestore = null
+        _uiState.update { it.copy(quickProfileId = null, quickRemainingSeconds = null) }
+    }
+
+    private suspend fun finishQuickProjection(
+        name: String,
+        restore: RestoreTarget,
+        modeAtShow: LedMode?,
+        timedOut: Boolean
+    ) {
+        quickTimer = null
+        quickRestore = null
+        _uiState.update { it.copy(quickProfileId = null, quickRemainingSeconds = null) }
+        val current = bleUseCases.getLedState().value.currentMode
+        if (modeAtShow != null && !QuickProjection.shouldRestore(modeAtShow, current)) {
+            // Người dùng đã tự đổi hiệu ứng trong lúc đếm giờ: giữ nguyên lựa chọn đó.
+            return
+        }
+        if (bleUseCases.getConnectionState().value !is ConnectionState.Connected) {
+            _uiState.update {
+                it.copy(feedbackMessage = "Đã hết giờ chiếu \"$name\" nhưng LED đang mất kết nối.")
+            }
+            return
+        }
+        if (_uiState.value.isSending) return
+        _uiState.update { it.copy(isSending = true) }
+        try {
+            bleUseCases.sendModeCommand(restore.mode, restore.speed)
+            _uiState.update {
+                it.copy(
+                    lastEventText = null,
+                    feedbackMessage = (if (timedOut) "Đã hết giờ chiếu \"$name\"." else "Đã dừng chiếu \"$name\".") +
+                            " LED trở lại: ${restore.mode.displayName}."
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _uiState.update {
+                it.copy(feedbackMessage = "Không đưa LED về hiệu ứng trước được: ${e.message}")
+            }
+        } finally {
+            _uiState.update { it.copy(isSending = false) }
+        }
+    }
+
     fun stopMarquee() {
         if (_uiState.value.isSending) return
+        clearQuickProjection()
         if (bleUseCases.getConnectionState().value !is ConnectionState.Connected) {
             _uiState.update { it.copy(feedbackMessage = "Kết nối LED trước khi dừng chạy chữ.") }
             return
@@ -286,7 +451,10 @@ class MarqueeViewModel(
         }
     }
 
-    fun sendMarquee(targetWidth: Int = 64, targetHeight: Int = 32) {
+    /**
+     * @param onShown chạy khi LED xác nhận đã hiện chữ (dùng cho chiếu nhanh có hẹn giờ).
+     */
+    fun sendMarquee(targetWidth: Int = 64, targetHeight: Int = 32, onShown: (() -> Unit)? = null) {
         val state = _uiState.value
         val activeSize = state.size.coerceIn(1, 2)
         if (state.text.isBlank()) {
@@ -312,6 +480,8 @@ class MarqueeViewModel(
             }
             return
         }
+        // Gửi nội dung mới thay thế lần chiếu nhanh đang đếm giờ (nếu có).
+        clearQuickProjection()
         _uiState.update { it.copy(isSending = true, feedbackMessage = null) }
         viewModelScope.launch {
             try {
@@ -367,6 +537,7 @@ class MarqueeViewModel(
                             }
                         )
                     }
+                    onShown?.invoke()
                 }
             } catch (e: TimeoutCancellationException) {
                 _uiState.update { it.copy(feedbackMessage = "Chưa nhận xác nhận từ LED. Kiểm tra kết nối.") }

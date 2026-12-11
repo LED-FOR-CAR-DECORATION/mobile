@@ -134,6 +134,8 @@ internal fun MarqueeBottomBar(
     isSending: Boolean,
     enabled: Boolean,
     canSend: Boolean,
+    /** false khi nội dung/cỡ chữ hiện tại không vừa khung tĩnh — "Đứng yên"/"Nhấp nháy" sẽ bị mờ đi. */
+    staticModesFit: Boolean,
     sizeLabel: String,
     hasProfiles: Boolean,
     profileSettingsEnabled: Boolean,
@@ -147,7 +149,6 @@ internal fun MarqueeBottomBar(
     onBlinkSpeedChange: (Int) -> Unit,
     onSend: () -> Unit,
     onOpenMenu: () -> Unit,
-    onOpenSize: () -> Unit,
     onSwitchProfile: () -> Unit
 ) {
     Column(
@@ -186,11 +187,12 @@ internal fun MarqueeBottomBar(
             val labels = listOf("Cuộn trái", "Đứng yên", "Nhấp nháy")
             modes.forEachIndexed { idx, modeKey ->
                 val isSelected = scrollMode == modeKey
+                val modeEnabled = enabled && (modeKey == "scroll_left" || staticModesFit)
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .height(36.dp)
-                        .alpha(if (enabled) 1f else 0.5f)
+                        .alpha(if (modeEnabled) 1f else 0.5f)
                         .then(
                             if (isSelected) Modifier.hardSurface(
                                 color = Green,
@@ -202,7 +204,7 @@ internal fun MarqueeBottomBar(
                                 borderWidth = 1.5.dp
                             )
                         )
-                        .clickable(enabled = enabled) { onSelectMode(modeKey) }
+                        .clickable(enabled = modeEnabled) { onSelectMode(modeKey) }
                         .padding(horizontal = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -299,7 +301,6 @@ internal fun MarqueeBottomBar(
 
             Box(
                 modifier = Modifier
-                    .clickable(enabled = enabled, onClick = onOpenSize)
                     .border(1.5.dp, Ink, RoundedCornerShape(4.dp))
                     .background(Color.White, RoundedCornerShape(4.dp))
                     .padding(horizontal = 7.dp, vertical = 4.dp)

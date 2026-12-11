@@ -13,5 +13,13 @@ data class MarqueeUiState(
     val blinkSpeed: Int = 50,
     val isSending: Boolean = false,
     val feedbackMessage: String? = null,
-    val lastEventText: String? = null        // từ telemetry event "marquee_active"
+    val lastEventText: String? = null,       // từ telemetry event "marquee_active"
+    /** Lựa chọn thời gian chiếu nhanh gần nhất (giây); dùng làm mặc định cho lần sau. */
+    val quickSeconds: Int = QuickProjection.DEFAULT_SECONDS,
+    /** true = lần chiếu nhanh gần nhất chọn "Vĩnh viễn". */
+    val quickForever: Boolean = false,
+    /** Mẫu chữ đang được chiếu nhanh trên LED (null = không có). */
+    val quickProfileId: String? = null,
+    /** Số giây còn lại; null khi đang chiếu vĩnh viễn hoặc không chiếu nhanh. */
+    val quickRemainingSeconds: Int? = null
 )

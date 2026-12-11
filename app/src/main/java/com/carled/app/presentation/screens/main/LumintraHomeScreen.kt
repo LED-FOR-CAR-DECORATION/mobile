@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,12 +50,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.carled.app.R
 import com.carled.app.core.di.ServiceLocator
+import com.carled.app.data.repository.DeviceGalleryRepositoryImpl
 import com.carled.app.domain.model.User
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.model.device.isValidDeviceName
 import com.carled.app.presentation.components.ChevronGlyph
+import com.carled.app.presentation.components.ConnectedPanelCard
 import com.carled.app.presentation.components.DeviceSection
 import com.carled.app.presentation.components.EmptyRow
 import com.carled.app.presentation.components.HardNavBar
@@ -68,6 +74,8 @@ import com.carled.app.presentation.screens.commission.CommissionScreen
 import com.carled.app.presentation.screens.control.ControlViewModel
 import com.carled.app.presentation.screens.control.MirageControlScreen
 import com.carled.app.presentation.screens.control.OwnedDevicesViewModel
+import com.carled.app.presentation.screens.library.ContentLibraryScreen as LibraryContentLibraryScreen
+import com.carled.app.presentation.screens.library.ContentLibraryViewModel as LibraryContentLibraryViewModel
 import com.carled.app.presentation.screens.marquee.MarqueeViewModel
 import com.carled.app.presentation.screens.marquee.TextProfilesState
 import com.carled.app.presentation.screens.profile.ChangePasswordViewModel
@@ -94,10 +102,17 @@ private const val PROFILE_PAGE_SIZE = 3
 
 @Composable
 fun MirageHomeScreen(
-    control: ControlViewModel, scanner: ScanViewModel, ownedDevices: OwnedDevicesViewModel, user: User?,
+    control: ControlViewModel,
+    scanner: ScanViewModel,
+    ownedDevices: OwnedDevicesViewModel,
+    user: User?,
     marquee: MarqueeViewModel?,
-    openScan: () -> Unit, openControl: () -> Unit, openCanvas: (String?) -> Unit,
-    openMarquee: (String?, Boolean) -> Unit, openUpload: () -> Unit, logout: () -> Unit,
+    openScan: () -> Unit,
+    openControl: () -> Unit,
+    openCanvas: (String?) -> Unit,
+    openMarquee: (String?, Boolean) -> Unit,
+    logout: () -> Unit,
+    openUpload: () -> Unit = {},
     openVehicleSlots: () -> Unit = {},
     openEffect: () -> Unit = {},
     openEditProfile: () -> Unit = {},
@@ -127,6 +142,7 @@ fun MirageHomeScreen(
     var renaming by remember { mutableStateOf(false) }
     var renameError by remember { mutableStateOf<String?>(null) }
     val connectionState by control.connectionState.collectAsState()
+    val ledState by control.ledState.collectAsState()
     val feedbackMessage by control.feedbackMessage.collectAsState()
     val device = connectionState as? ConnectionState.Connected
     val alias = device?.deviceName ?: "CarLED-Ambient"
@@ -190,7 +206,7 @@ fun MirageHomeScreen(
             HOME_TAB_HOME -> {
                 Box(Modifier.padding(padding).fillMaxSize()) {
                     WindowFrame(
-                        title = "Home",
+                        title = "Trang chủ",
                         onClose = null,
                         modifier = Modifier.fillMaxSize()
                     ) {
@@ -198,6 +214,23 @@ fun MirageHomeScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
+                            DeviceSection(title = "Thiết bị đã kết nối", onNavigate = { setTab(HOME_TAB_CONTROL) }) {
+                                if (device == null) {
+                                    EmptyRow(
+                                        if (connectionState is ConnectionState.Connecting) "Đang kết nối…"
+                                        else "Chưa có thiết bị kết nối."
+                                    )
+                                } else {
+                                    ConnectedPanelCard(
+                                        name = device.deviceName,
+                                        powerOn = ledState.isPowerOn,
+                                        mode = ledState.currentMode.displayName,
+                                        address = device.deviceAddress,
+                                        onOpenControl = openControl
+                                    )
+                                }
+                            }
+
                             DeviceSection(title = "Phím tắt các chức năng:") {
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
@@ -209,13 +242,22 @@ fun MirageHomeScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                                            Image(painterResource(R.drawable.ic_image_upload), contentDescription = null, modifier = Modifier.size(48.dp))
+                                            Icon(
+                                                imageVector = Icons.Default.Slideshow,
+                                                contentDescription = null,
+                                                tint = Ink,
+                                                modifier = Modifier.size(30.dp)
+                                            )
                                         }
                                         Spacer(Modifier.width(12.dp))
-                                        Text("Tải lên/Chiếu ảnh từ kho ảnh cá nhân.", color = Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                        Text(
+                                            "Chiếu ảnh: Chọn ảnh từ điện thoại và chiếu lên LED.",
+                                            color = Ink,
+                                            fontSize = 14.sp,
+                                            modifier = Modifier.weight(1f)
+                                        )
                                         ChevronGlyph()
                                     }
-
                                     Row(
                                         Modifier.fillMaxWidth().flatSurface(color = Cream)
                                             .clickable {
@@ -304,7 +346,7 @@ fun MirageHomeScreen(
                                                     borderWidth = 2.dp
                                                 )
                                                 .clickable(enabled = canCreateProfile) {
-                                                    marquee?.clearSelectedProfile()
+                                                    marquee?.prepareNewProfile()
                                                     openMarquee(null, false)
                                                 },
                                             contentAlignment = Alignment.Center
@@ -342,7 +384,7 @@ fun MirageHomeScreen(
                                                         )
                                                     }
                                                     Spacer(Modifier.width(12.dp))
-                                                    Column(Modifier.weight(1f)) {
+                                                    Column(Modifier.weight(1f).align(Alignment.Top)) {
                                                         Text(profile.name, color = Ink, fontSize = 14.sp)
                                                         Text(profile.text, color = MirageMuted, fontSize = 12.sp, maxLines = 1)
                                                     }
@@ -426,12 +468,23 @@ fun MirageHomeScreen(
                 }
             }
             HOME_TAB_LIBRARY -> {
+                val libraryKey = user?.id ?: ""
+                val libraryViewModel: LibraryContentLibraryViewModel = viewModel(
+                    key = "contentLibrary:$libraryKey",
+                    factory = remember {
+                        object : ViewModelProvider.Factory {
+                            @Suppress("UNCHECKED_CAST")
+                            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                                return LibraryContentLibraryViewModel() as T
+                            }
+                        }
+                    }
+                )
                 Box(Modifier.padding(padding).fillMaxSize()) {
-                    ContentLibraryScreen(
-                        user?.id ?: "",
-                        openCanvas,
-                        back = { setTab(HOME_TAB_HOME) },
-                        initialTab = LibraryTab.PICTURES
+                    LibraryContentLibraryScreen(
+                        viewModel = libraryViewModel,
+                        openCanvas = openCanvas,
+                        back = { setTab(HOME_TAB_HOME) }
                     )
                 }
             }
@@ -465,10 +518,7 @@ fun MirageHomeScreen(
                         else -> {
                             MirageProfileScreen(
                                 user = user,
-                                control = control,
                                 back = { setTab(HOME_TAB_HOME) },
-                                onOpenControlTab = { setTab(HOME_TAB_CONTROL) },
-                                onOpenPanelControl = { openControl() },
                                 onOpenLibraryTab = { setTab(HOME_TAB_LIBRARY) },
                                 onOpenAccountSecurity = {
                                     if (changePasswordViewModel != null) showChangePassword = true

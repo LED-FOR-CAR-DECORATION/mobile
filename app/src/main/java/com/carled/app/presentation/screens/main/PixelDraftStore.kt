@@ -1,6 +1,9 @@
 package com.carled.app.presentation.screens.main
 
 import android.content.Context
+import com.carled.app.domain.model.DiyDesignPlan
+import com.carled.app.domain.model.DiyDesignPlanProvider
+import com.carled.app.domain.model.PendingDiyDesignPlans
 import com.carled.app.presentation.screens.upload.PixelDocument
 import com.carled.app.presentation.screens.upload.PixelText
 import org.json.JSONArray
@@ -9,9 +12,23 @@ import org.json.JSONObject
 data class PixelDraft(val id: String, val name: String, val document: PixelDocument)
 data class PixelPalette(val id: String, val name: String, val colors: List<Int>)
 
-class PixelDraftStore(context: Context) {
+interface DiyDraftRepository {
+    fun plan(): DiyDesignPlan
+    fun drafts(): List<PixelDraft>
+    fun delete(id: String)
+}
+
+class PixelDraftStore(
+    context: Context,
+    private val plans: DiyDesignPlanProvider = PendingDiyDesignPlans
+) : DiyDraftRepository {
     private val prefs = context.applicationContext.getSharedPreferences("mirage_pixel_studio", Context.MODE_PRIVATE)
-    fun drafts(): List<PixelDraft> = decodeArray(prefs.getString("drafts", "[]")!!) { item ->
+
+    override fun plan(): DiyDesignPlan = plans.currentPlan()
+
+    override fun drafts(): List<PixelDraft> = synchronized(lock) { readDrafts() }
+
+    private fun readDrafts(): List<PixelDraft> = decodeArray(prefs.getString("drafts", "[]")!!) { item ->
         val w = item.getInt("width"); val h = item.getInt("height")
         val pixels = item.getJSONArray("pixels"); val texts = item.optJSONArray("texts") ?: JSONArray()
         PixelDraft(item.getString("id"), item.getString("name"), PixelDocument(
@@ -30,12 +47,20 @@ class PixelDraftStore(context: Context) {
             })
         )
     }
-    fun save(draft: PixelDraft) {
-        val entries = listOf(draft) + drafts().filterNot { it.id == draft.id }
+
+    fun save(draft: PixelDraft) = synchronized(lock) {
+        val existing = readDrafts()
+        val currentPlan = plan()
+        require(existing.any { it.id == draft.id } || existing.size < currentPlan.limit) {
+            "Đã đủ ${currentPlan.limit} bản DIY tự vẽ của gói hiện tại. Xóa bớt bản cũ hoặc nâng cấp gói hội viên."
+        }
+        // Updates remain available after a downgrade; no saved draft is removed automatically.
+        val entries = listOf(draft) + existing.filterNot { it.id == draft.id }
         writeDrafts(entries)
     }
-    fun delete(id: String) {
-        writeDrafts(drafts().filterNot { it.id == id })
+
+    override fun delete(id: String) = synchronized(lock) {
+        writeDrafts(readDrafts().filterNot { it.id == id })
     }
     fun palettes(): List<PixelPalette> {
         val saved = prefs.getString("palettes", null) ?: return listOf(PixelPalette("mirage", "Mirage Retro",
@@ -64,5 +89,9 @@ class PixelDraftStore(context: Context) {
     private fun <T> decodeArray(json: String, parse: (JSONObject) -> T): List<T> {
         val array = JSONArray(json)
         return List(array.length()) { parse(array.getJSONObject(it)) }
+    }
+
+    companion object {
+        private val lock = Any()
     }
 }

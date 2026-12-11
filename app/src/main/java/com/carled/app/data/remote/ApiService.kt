@@ -242,7 +242,9 @@ interface ApiService {
 
     @GET("api/customer/characters/owned")
     suspend fun getOwnedCharacters(
-        @Header("Authorization") authorization: String
+        @Header("Authorization") authorization: String,
+        /** Kèm tranh commission đã hoàn tất (sourceType = COMMISSION). */
+        @retrofit2.http.Query("includeCommissions") includeCommissions: Boolean = true
     ): Response<ApiResponse<List<CustomerOwnedCharacterResponse>>>
 
     // -------------------------------------------------------------------------

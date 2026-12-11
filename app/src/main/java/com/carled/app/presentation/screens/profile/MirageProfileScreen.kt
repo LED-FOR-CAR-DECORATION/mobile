@@ -2,9 +2,7 @@ package com.carled.app.presentation.screens.profile
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import com.carled.app.R
 import androidx.compose.material3.Text
@@ -12,39 +10,25 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.model.User
 import com.carled.app.presentation.components.*
-import com.carled.app.presentation.screens.control.ControlViewModel
-import com.carled.app.presentation.screens.main.PixelDraftStore
 import com.carled.app.presentation.theme.Cream
-import com.carled.app.presentation.theme.Green
 import com.carled.app.presentation.theme.GreenLight
 import com.carled.app.presentation.theme.Ink
 
 @Composable
 fun MirageProfileScreen(
     user: User?,
-    control: ControlViewModel,
     back: () -> Unit,
-    onOpenControlTab: () -> Unit,
-    onOpenPanelControl: () -> Unit,
     onOpenLibraryTab: () -> Unit,
     onOpenAccountSecurity: () -> Unit,
     onOpenEditProfile: () -> Unit,
     onLogout: () -> Unit
 ) {
-    val connectionState by control.connectionState.collectAsState()
-    val ledState by control.ledState.collectAsState()
-    val device = connectionState as? ConnectionState.Connected
-    val context = LocalContext.current
-    val drafts = remember { runCatching { PixelDraftStore(context).drafts() }.getOrDefault(emptyList()) }
     var confirmLogout by remember { mutableStateOf(false) }
 
     Box(
@@ -60,54 +44,6 @@ fun MirageProfileScreen(
         ) {
             DeviceSection(title = "Thông tin tài khoản cá nhân") {
                 AccountInfoRow(user)
-            }
-
-            DeviceSection(title = "Kho ảnh", onNavigate = onOpenLibraryTab) {
-                if (drafts.isEmpty()) {
-                    EmptyRow("Chưa có thiết kế nào. Vẽ DIY để thêm vào đây.")
-                } else {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        repeat(3) { index ->
-                            val draft = drafts.getOrNull(index)
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .aspectRatio(1f)
-                                    .flatSurface(color = Cream)
-                                    .then(if (draft != null) Modifier.clickable(onClick = onOpenLibraryTab) else Modifier)
-                            ) {
-                                if (draft != null) {
-                                    PixelPreview(draft.document, Modifier.fillMaxSize())
-                                    Box(
-                                        Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .padding(6.dp)
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(Green)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            DeviceSection(title = "Thiết bị đã kết nối", onNavigate = onOpenControlTab) {
-                if (device == null) {
-                    EmptyRow(
-                        if (connectionState is ConnectionState.Connecting) "Đang kết nối…"
-                        else "Chưa có thiết bị kết nối."
-                    )
-                } else {
-                    ConnectedPanelCard(
-                        name = device.deviceName,
-                        powerOn = ledState.isPowerOn,
-                        mode = ledState.currentMode.displayName,
-                        address = device.deviceAddress,
-                        onOpenControl = onOpenPanelControl
-                    )
-                }
             }
 
             HardMenuList(

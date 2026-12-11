@@ -55,7 +55,7 @@ private val ConsumeAllDragConnection = object : NestedScrollConnection {
 fun PhotoProjectionScreen(
     vm: UploadViewModel,
     back: () -> Unit,
-    scan: () -> Unit,
+    onConnectDevice: () -> Unit,
     character: CustomerOwnedCharacterResponse? = null
 ) {
     val state by vm.uiState.collectAsState()
@@ -136,7 +136,7 @@ fun PhotoProjectionScreen(
                 if (!isConnected) {
                     HardButton(
                         text = "Kết nối LED",
-                        onClick = scan,
+                        onClick = onConnectDevice,
                         enabled = !state.isUploading,
                         filled = false,
                         shadowOffset = HardStyle.CardOffset,
@@ -166,34 +166,6 @@ fun PhotoProjectionScreen(
                         text = it,
                         color = if (state.uploadStatus == UploadStatus.Error) MaterialTheme.colorScheme.error else Ink
                     )
-                }
-            }
-
-            DeviceSection(title = "Kích thước màn hình LED") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .flatSurface(color = Cream)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    PanelSize.entries.forEach { size ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(enabled = editable) { vm.setPanelSize(size) }
-                                .padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = state.panelSize == size,
-                                onClick = { vm.setPanelSize(size) },
-                                enabled = editable,
-                                colors = radioColors
-                            )
-                            Text(size.label, color = Ink)
-                        }
-                    }
                 }
             }
 
@@ -307,15 +279,7 @@ fun PhotoProjectionScreen(
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("Độ sáng ảnh · ${state.brightnessPercent}%", color = Ink, fontWeight = FontWeight.Bold)
-                HardSlider(
-                    value = state.brightnessPercent.toFloat(),
-                    onValueChange = { vm.setBrightness(it.toInt()) },
-                    valueRange = 40f..220f,
-                    enabled = editable && state.previewDocument != null
-                )
-
-                Text("Độ tương phản · ${state.contrastPercent}%", color = Ink, fontWeight = FontWeight.Bold)
+                Text("Độ tương phản", color = Ink, fontWeight = FontWeight.Bold)
                 HardSlider(
                     value = state.contrastPercent.toFloat(),
                     onValueChange = { vm.setContrast(it.toInt()) },
@@ -324,7 +288,7 @@ fun PhotoProjectionScreen(
                 )
 
                 Text(
-                    text = "Các thanh này chỉnh ảnh xem trước; độ sáng thiết bị chỉnh trong Điều khiển LED.",
+                    text = "Thanh này chỉnh ảnh xem trước; độ sáng thiết bị chỉnh trong Điều khiển LED.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MirageMuted
                 )

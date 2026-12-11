@@ -36,7 +36,7 @@ import kotlin.math.ceil
 
 private const val ProfilePageSize = 3
 
-internal data class CanvasSizeOption(val width: Int, val height: Int, val label: String)
+data class CanvasSizeOption(val width: Int, val height: Int, val label: String)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,61 +91,6 @@ internal fun MarqueeMenuSheet(
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             )
             Spacer(Modifier.height(6.dp))
-        }
-    }
-}
-
-@Composable
-internal fun CanvasSizeDialog(
-    options: List<CanvasSizeOption>,
-    selectedCanvas: CanvasSizeOption,
-    onDismiss: () -> Unit,
-    onSelectCanvas: (CanvasSizeOption) -> Unit
-) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        WindowFrame(
-            title = "Kích thước canvas",
-            onClose = onDismiss,
-            modifier = Modifier
-                .padding(20.dp)
-                .widthIn(max = 420.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Cream)
-                    .heightIn(max = 480.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                options.forEach { opt ->
-                    val isSel = opt == selectedCanvas
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (isSel) Modifier.hardSurface(color = GreenLight, offset = 3.dp, borderWidth = 2.dp)
-                                else Modifier.flatSurface(color = Color.White, borderWidth = 1.5.dp)
-                            )
-                            .clickable { onSelectCanvas(opt) }
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(opt.label, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-                        Text(
-                            text = when {
-                                opt.width > opt.height -> "Ngang"
-                                opt.height > opt.width -> "Dọc"
-                                else -> "Vuông"
-                            },
-                            color = MirageMuted,
-                            fontSize = 12.sp
-                        )
-                    }
-                }
-            }
         }
     }
 }

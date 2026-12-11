@@ -33,6 +33,29 @@ class UploadViewModel(
     private var panThrottleJob: Job? = null
     private var lastPanProcessAtMs = 0L
 
+    init {
+        // Auto-detect the connected LED's panel resolution from its periodic telemetry
+        // (panel_w/panel_h) instead of letting the user pick it manually. Falls back to
+        // the default 64×32 when nothing is connected yet or the device hasn't reported.
+        viewModelScope.launch {
+            bleUseCases.getTelemetryStatus()
+                .map { status ->
+                    PanelSize.entries.firstOrNull { it.width == status.panelWidth && it.height == status.panelHeight }
+                        ?: PanelSize.S64x32
+                }
+                .distinctUntilChanged()
+                .collect { detected -> applyDetectedPanelSize(detected) }
+        }
+    }
+
+    private fun applyDetectedPanelSize(size: PanelSize) {
+        if (_uiState.value.panelSize == size) return
+        _uiState.update {
+            it.copy(panelSize = size, panOffsetX = 0.5f, panOffsetY = 0.5f, canPan = computeCanPan(it.fitMode, size))
+        }
+        if (!_uiState.value.isUploading) process()
+    }
+
     fun onImageSelected(context: Context, uri: Uri) {
         if (_uiState.value.isUploading) return
         loadJob?.cancel(); processJob?.cancel(); previewJob?.cancel(); panThrottleJob?.cancel()
@@ -94,7 +117,7 @@ class UploadViewModel(
     /**
      * Loads an owned character's preview GIF from the backend (CustomerOwnedCharacterResponse.previewGifUrl).
      * Only the first frame is decoded here, same convention as onImageSelected()'s GIF handling —
-     * this manual editor flow (fit/dither/brightness controls, single still frame) is distinct from
+     * this manual editor flow (fit/contrast controls, single still frame) is distinct from
      * "Quick projection" in the Content Library (ContentLibraryViewModel), which sends the full animation.
      */
     fun loadRemoteCharacter(context: Context, imageUrl: String) {
@@ -134,15 +157,7 @@ class UploadViewModel(
         _uiState.update { it.copy(fitMode = mode, panOffsetX = 0.5f, panOffsetY = 0.5f, canPan = computeCanPan(mode, it.panelSize)) }
         process()
     }
-    fun setBrightness(percent: Int) { if (!_uiState.value.isUploading) { _uiState.update { it.copy(brightnessPercent = percent.coerceIn(40, 220)) }; process() } }
     fun setContrast(percent: Int) { if (!_uiState.value.isUploading) { _uiState.update { it.copy(contrastPercent = percent.coerceIn(40, 220)) }; process() } }
-
-    /** Changes the target panel resolution and re-renders the preview for it. */
-    fun setPanelSize(size: PanelSize) {
-        if (_uiState.value.isUploading) return
-        _uiState.update { it.copy(panelSize = size, panOffsetX = 0.5f, panOffsetY = 0.5f, canPan = computeCanPan(it.fitMode, size)) }
-        process()
-    }
 
     fun pan(dx: Float, dy: Float) {
         val state = _uiState.value
@@ -198,7 +213,7 @@ class UploadViewModel(
                             fit = when (options.fitMode) {
                                 FitMode.STRETCH -> PhotoFit.STRETCH; FitMode.COVER -> PhotoFit.COVER; FitMode.CONTAIN -> PhotoFit.CONTAIN
                             },
-                            brightness = options.brightnessPercent, contrast = options.contrastPercent,
+                            contrast = options.contrastPercent,
                             targetWidth = options.panelSize.width, targetHeight = options.panelSize.height,
                             horizontalBias = options.panOffsetX, verticalBias = options.panOffsetY
                         )

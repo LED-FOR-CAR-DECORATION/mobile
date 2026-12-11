@@ -4,14 +4,18 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,35 +41,42 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.carled.app.R
+import com.carled.app.presentation.components.HardButton
 import com.carled.app.presentation.components.MirageButton
 import com.carled.app.presentation.components.MirageCard
 import com.carled.app.presentation.components.MirageInk
+import com.carled.app.presentation.components.MirageMuted
 import com.carled.app.presentation.components.MirageSage
-import com.carled.app.presentation.screens.upload.PixelShape
-import com.carled.app.presentation.screens.upload.PixelTool
+import com.carled.app.presentation.components.flatSurface
+import com.carled.app.presentation.components.hardSurface
 import com.carled.app.presentation.screens.canvas.Model.StudioState
 import com.carled.app.presentation.screens.canvas.Model.StudioViewModel
+import com.carled.app.presentation.screens.upload.PixelShape
+import com.carled.app.presentation.screens.upload.PixelTool
+import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.FieldGrey
+import com.carled.app.presentation.theme.GreenDark
+import com.carled.app.presentation.theme.GreenLight
+import com.carled.app.presentation.theme.Ink
 import kotlin.math.roundToInt
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.BoxWithConstraints
-
 
 @Composable
 fun CanvasSidebar(
     state: StudioState,
     vm: StudioViewModel,
-    onMenu: () -> Unit,
     onOptions: () -> Unit,
     onColor: () -> Unit,
     onText: () -> Unit,
@@ -84,14 +95,6 @@ fun CanvasSidebar(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        SidebarIconButton(
-            icon = Icons.Default.Menu,
-            label = "Menu",
-            onClick = onMenu,
-            testTag = "canvasMenu"
-        )
-        HorizontalDivider(Modifier.width(36.dp), color = MirageInk.copy(alpha = .15f))
-
         SidebarAssetButton(
             R.drawable.ic_eyedropper,
             "Hút màu",
@@ -195,7 +198,9 @@ fun CanvasBottomBar(
     state: StudioState,
     vm: StudioViewModel,
     onImport: () -> Unit,
-    onBack: () -> Unit,
+    onOpenMenu: () -> Unit,
+    onSaveDraft: () -> Unit,
+    onExportToGallery: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showOpacity by remember { mutableStateOf(false) }
@@ -228,7 +233,12 @@ fun CanvasBottomBar(
     val horizontalPadding = 8.dp
     val totalButtons = editActions.size + fileActions.size
 
-    Column(modifier.fillMaxWidth()) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding()
+    ) {
         if (showOpacity) {
             Box(
                 Modifier
@@ -247,7 +257,6 @@ fun CanvasBottomBar(
                 .background(FieldGrey)
                 .border(width = 1.dp, color = MirageInk.copy(alpha = .15f))
         ) {
-            // +1 gap for the flexible spacer sitting between the two groups
             val gapsWidth = itemGap * totalButtons + horizontalPadding * 2
             val availableForButtons = (maxWidth - gapsWidth).coerceAtLeast(0.dp)
             val fittedSize = availableForButtons / totalButtons
@@ -291,20 +300,84 @@ fun CanvasBottomBar(
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun SidebarIconButton(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    testTag: String = ""
-) {
-    IconButton(onClick = onClick, modifier = Modifier
-        .size(40.dp)
-        .testTag(testTag)) {
-        Icon(icon, contentDescription = label, tint = MirageInk)
+        val canSave = !state.sending && state.document != null && (!state.isExistingDraft || state.dirty)
+        val canExport = !state.sending && state.document != null
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Cream)
+                .border(width = 1.dp, color = MirageInk.copy(alpha = 0.25f))
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .flatSurface(color = Color.White, borderWidth = 1.5.dp)
+                    .clickable(enabled = !state.sending, onClick = onOpenMenu)
+                    .testTag("canvasMenu"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Menu,
+                    contentDescription = "Menu",
+                    tint = Ink,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(32.dp)
+                    .alpha(if (canSave) 1f else 0.45f)
+                    .hardSurface(
+                        color = if (canSave) GreenLight else Color(0xFFD6D8D4),
+                        offset = 2.dp,
+                        borderWidth = 1.5.dp,
+                        shadowColor = if (canSave) GreenDark else MirageInk
+                    )
+                    .clickable(enabled = canSave, onClick = onSaveDraft)
+                    .padding(horizontal = 8.dp)
+                    .testTag("saveDraftButton"),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (state.isExistingDraft) "Lưu thay đổi" else "Lưu",
+                    color = if (canSave) Ink else MirageMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(32.dp)
+                    .alpha(if (canExport) 1f else 0.45f)
+                    .flatSurface(color = Color.White, borderWidth = 1.5.dp)
+                    .clickable(enabled = canExport, onClick = onExportToGallery)
+                    .padding(horizontal = 8.dp)
+                    .testTag("exportToGalleryButton"),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Xuất ảnh",
+                    color = if (canExport) Ink else MirageMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 
@@ -341,9 +414,12 @@ private fun SidebarAssetButton(
 private fun SizeSlider(value: Int, range: IntRange, onChange: (Int) -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text("${value}px", style = MaterialTheme.typography.labelSmall, color = MirageInk)
-        Box(Modifier
-            .width(32.dp)
-            .height(96.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .width(32.dp)
+                .height(96.dp),
+            contentAlignment = Alignment.Center
+        ) {
             Slider(
                 value = value.toFloat(),
                 onValueChange = { onChange(it.roundToInt()) },
@@ -381,11 +457,10 @@ private fun OpacityPopover(value: Int, onChange: (Int) -> Unit) {
 fun NavMenuSheet(
     state: StudioState,
     onSendToLed: () -> Unit,
-    onSaveDraft: () -> Unit,
-    onExportToGallery: () -> Unit,
+    onStopProjection: () -> Unit,
     close: () -> Unit
 ) {
-    ModalBottomSheet(onDismissRequest = close) {
+    ModalBottomSheet(onDismissRequest = close, containerColor = Cream) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -397,8 +472,8 @@ fun NavMenuSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Menu", style = MaterialTheme.typography.titleMedium)
-                IconButton(onClick = close) { Icon(Icons.Default.Close, "Đóng") }
+                Text("Menu", style = MaterialTheme.typography.titleMedium, color = Ink)
+                IconButton(onClick = close) { Icon(Icons.Default.Close, "Đóng", tint = Ink) }
             }
 
             val doc = state.document
@@ -408,33 +483,26 @@ fun NavMenuSheet(
                             (doc.width == 64 && doc.height == 64)
                     )
 
-            MirageButton(
+            HardButton(
                 text = if (state.sending) "Đang lưu lên LED…" else "Lưu lên thiết bị LED",
                 onClick = { close(); onSendToLed() },
+                shadowOffset = 3.dp,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(48.dp)
                     .testTag("saveToLedMenu"),
                 enabled = state.connected && !state.sending && isValidSize
             )
 
-            MirageButton(
-                text = "Lưu bản nháp",
-                onClick = { close(); onSaveDraft() },
+            HardButton(
+                text = "Dừng hiển thị (Màu tĩnh)",
+                onClick = { close(); onStopProjection() },
+                filled = false,
+                shadowOffset = 3.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("saveDraftMenu"),
-                enabled = !state.sending,
-                secondary = true
-            )
-
-            MirageButton(
-                text = "Xuất ảnh ra Gallery (PNG/JPEG)",
-                onClick = { close(); onExportToGallery() },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("exportToGalleryMenu"),
-                enabled = !state.sending,
-                secondary = true
+                    .height(48.dp),
+                enabled = state.connected && !state.sending
             )
 
             Spacer(Modifier.height(8.dp))
