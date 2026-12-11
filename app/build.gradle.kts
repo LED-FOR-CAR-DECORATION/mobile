@@ -8,6 +8,8 @@ val stagingApiUrl = "https://dev-api.lumintra.shop/"
 val releaseApiUrl = providers.gradleProperty("releaseApiUrl").getOrElse(stagingApiUrl).trimEnd('/') + "/"
 
 android {
+    // android.util.Log và các API Android khác trả về giá trị mặc định trong unit test JVM.
+    testOptions { unitTests.isReturnDefaultValues = true }
     namespace = "com.carled.app"
     compileSdk = 37
 

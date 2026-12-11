@@ -156,12 +156,27 @@ class MarqueeViewModel(
         }
         _profiles.update { it.copy(selectedId = null, error = null) }
     }
-    fun reloadProfiles() {
+    fun reloadProfiles() = loadProfiles(refreshPlanFirst = false)
+
+    /** Nút làm mới ở màn chính: cập nhật gói (giới hạn số mẫu) từ máy chủ rồi đọc lại danh sách mẫu chữ. */
+    fun refreshProfiles() = loadProfiles(refreshPlanFirst = true)
+
+    private fun loadProfiles(refreshPlanFirst: Boolean) {
         val store = profileStore ?: return
         if (_profiles.value.busy) return
         _profiles.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             try {
+                if (refreshPlanFirst) {
+                    try {
+                        planProvider?.refresh()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Mất mạng vẫn đọc được mẫu chữ lưu trên máy; giữ gói đã biết.
+                        Log.w("MarqueeVM", "Subscription plan refresh failed; keeping last known plan", e)
+                    }
+                }
                 val (entries, plan) = withContext(Dispatchers.IO) { store.list() to store.plan() }
                 _profiles.update { it.copy(entries = entries, plan = plan, loaded = true, error = null) }
             } catch (e: CancellationException) {

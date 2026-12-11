@@ -6,7 +6,6 @@ import com.carled.app.domain.model.TelemetryEvent
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.repository.BleDeviceRepository
 import com.carled.app.domain.repository.CharacterRepository
-import com.carled.app.domain.repository.DeviceGalleryRepository
 import com.carled.app.domain.usecase.ble.BleUseCases
 import com.carled.app.presentation.screens.main.PixelDraft
 import com.carled.app.presentation.screens.upload.PanelSize
@@ -78,7 +77,6 @@ class QuickImageProjectionTest {
 
     private fun viewModel(led: FakeLed) = ContentLibraryViewModel(
         repository = unused<CharacterRepository>(),
-        galleryRepository = unused<DeviceGalleryRepository>(),
         ble = led.useCases,
         httpClient = OkHttpClient()
     )
