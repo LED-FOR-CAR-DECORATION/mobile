@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Mirage LED</string>
-    <string name="default_web_client_id">1074359717565-l5jo7ermlbgiu9g5ieia4mkqt2mh7pja.apps.googleusercontent.com</string>
+    <string name="default_web_client_id">1074359717565-m2adeunacn8n0snuv43edknq4cs2qstm.apps.googleusercontent.com</string>
     <string name="voice_tile_label">LED Voice</string>
     <string name="voice_widget_label">LED Voice</string>
     <string name="voice_widget_hint">Bấm để nói</string>
