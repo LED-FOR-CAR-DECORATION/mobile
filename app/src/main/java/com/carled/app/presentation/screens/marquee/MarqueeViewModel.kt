@@ -22,9 +22,12 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,6 +55,11 @@ class MarqueeViewModel(
     val hasProfiles = profileStore != null
     private val _profiles = MutableStateFlow(TextProfilesState())
     val profiles = _profiles.asStateFlow()
+
+    /** Kích thước canvas của LED đang kết nối, tự nhận diện qua telemetry (panel_w/panel_h). */
+    val canvasSize: StateFlow<CanvasSizeOption> = bleUseCases.getTelemetryStatus()
+        .map { status -> CanvasSizeOption(status.panelWidth, status.panelHeight, "${status.panelWidth}×${status.panelHeight}") }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, CanvasSizeOption(64, 32, "64×32"))
 
     init {
         reloadProfiles()
@@ -128,6 +136,26 @@ class MarqueeViewModel(
         _profiles.update { it.copy(selectedId = null, error = null) }
     }
 
+    fun resetUiState() {
+        val current = _uiState.value
+        if (current.isSending || current.quickProfileId != null) return
+        _uiState.value = MarqueeUiState(
+            quickSeconds = current.quickSeconds,
+            quickForever = current.quickForever
+        )
+    }
+
+    fun prepareNewProfile() {
+        val current = _uiState.value
+        if (current.isSending || _profiles.value.busy) return
+        if (current.quickProfileId == null) {
+            _uiState.value = MarqueeUiState(
+                quickSeconds = current.quickSeconds,
+                quickForever = current.quickForever
+            )
+        }
+        _profiles.update { it.copy(selectedId = null, error = null) }
+    }
     fun reloadProfiles() {
         val store = profileStore ?: return
         if (_profiles.value.busy) return
@@ -380,7 +408,7 @@ class MarqueeViewModel(
                 it.copy(
                     lastEventText = null,
                     feedbackMessage = (if (timedOut) "Đã hết giờ chiếu \"$name\"." else "Đã dừng chiếu \"$name\".") +
-                        " LED trở lại: ${restore.mode.displayName}."
+                            " LED trở lại: ${restore.mode.displayName}."
                 )
             }
         } catch (e: CancellationException) {

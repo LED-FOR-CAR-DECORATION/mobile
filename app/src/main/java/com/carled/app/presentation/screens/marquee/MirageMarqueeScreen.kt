@@ -77,15 +77,7 @@ fun MirageMarqueeScreen(
     val connection by vm.connection.collectAsState()
     val profiles by vm.profiles.collectAsState()
 
-    val canvasOptions = remember {
-        val base = PixelDocument.sizes.map { (w, h) -> CanvasSizeOption(w, h, "$w×$h") }
-        if (base.none { it.width == 64 && it.height == 32 }) {
-            listOf(CanvasSizeOption(64, 32, "64×32")) + base
-        } else {
-            base
-        }
-    }
-    var selectedCanvas by remember { mutableStateOf(canvasOptions.first()) }
+    val selectedCanvas by vm.canvasSize.collectAsState()
     val effectiveSize = state.size.coerceIn(1, 2)
 
     val layout = remember(state.text, effectiveSize, selectedCanvas.width, selectedCanvas.height) {
@@ -98,7 +90,6 @@ fun MirageMarqueeScreen(
     val enabled = !state.isSending
 
     var showMenuSheet by remember { mutableStateOf(false) }
-    var showSizeDialog by remember { mutableStateOf(false) }
     var showColorDialog by remember { mutableStateOf(false) }
 
     var choosing by remember(initialChoosing) { mutableStateOf(initialChoosing) }
@@ -158,6 +149,12 @@ fun MirageMarqueeScreen(
                 delay(halfPeriod.toLong())
                 blinkLit = !blinkLit
             }
+        }
+    }
+
+    LaunchedEffect(layout.fits, state.scrollMode) {
+        if (!layout.fits && state.scrollMode != "scroll_left") {
+            vm.updateScrollMode("scroll_left")
         }
     }
 
@@ -233,9 +230,9 @@ fun MirageMarqueeScreen(
                 vm.saveProfile(selected.name, update = true) {}
             }
         } else {
+            vm.prepareNewProfile()
             updating = false
             dialogNameInput = ""
-            vm.clearProfileError()
             saving = true
         }
     }
@@ -266,6 +263,7 @@ fun MirageMarqueeScreen(
                 isSending = state.isSending,
                 enabled = enabled,
                 canSend = canSend,
+                staticModesFit = layout.fits,
                 sizeLabel = "${selectedCanvas.width}×${selectedCanvas.height}",
                 hasProfiles = vm.hasProfiles,
                 profileSettingsEnabled = profileSettingsEnabled,
@@ -279,7 +277,6 @@ fun MirageMarqueeScreen(
                 onBlinkSpeedChange = vm::updateBlinkSpeed,
                 onSend = sendWithSelectedCanvas,
                 onOpenMenu = { showMenuSheet = true },
-                onOpenSize = { showSizeDialog = true },
                 onSwitchProfile = { vm.clearProfileError(); choosing = true }
             )
         }
@@ -294,7 +291,12 @@ fun MirageMarqueeScreen(
 
             WindowFrame(
                 title = selected?.name?.ifBlank { null } ?: "Chạy mẫu chữ",
-                onClose = { if (enabled) back() },
+                onClose = {
+                    if (enabled) {
+                        vm.resetUiState()
+                        back()
+                    }
+                },
                 initialName = selected?.name.orEmpty(),
                 onSaveTitle = if (editable && selected != null) { newName ->
                     vm.saveProfile(newName, update = true) {}
@@ -366,15 +368,6 @@ fun MirageMarqueeScreen(
         )
     }
 
-    if (showSizeDialog) {
-        CanvasSizeDialog(
-            options = canvasOptions,
-            selectedCanvas = selectedCanvas,
-            onDismiss = { showSizeDialog = false },
-            onSelectCanvas = { opt -> selectedCanvas = opt; showSizeDialog = false }
-        )
-    }
-
     if (showColorDialog) {
         MarqueeColorWheelDialog(
             r = state.r,
@@ -401,9 +394,9 @@ fun MirageMarqueeScreen(
                     }
                 } else {
                     saveAfterUnsavedPrompt = true
+                    vm.prepareNewProfile()
                     updating = false
                     dialogNameInput = ""
-                    vm.clearProfileError()
                     saving = true
                 }
             }

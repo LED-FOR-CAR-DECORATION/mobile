@@ -61,7 +61,7 @@ fun TextProfilesPanel(vm: MarqueeViewModel, contentValid: Boolean) {
                 )
                 HardButton(
                     text = "Lưu mới",
-                    onClick = { updating = false; name = ""; saving = true; vm.clearProfileError() },
+                    onClick = { vm.prepareNewProfile(); updating = false; name = ""; saving = true },
                     enabled = editable && contentValid && profiles.entries.size < profiles.plan.limit,
                     shadowOffset = HardStyle.CardOffset,
                     modifier = Modifier.weight(1f).height(46.dp)

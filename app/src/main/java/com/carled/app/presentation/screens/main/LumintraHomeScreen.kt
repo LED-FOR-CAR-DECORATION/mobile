@@ -346,7 +346,7 @@ fun MirageHomeScreen(
                                                     borderWidth = 2.dp
                                                 )
                                                 .clickable(enabled = canCreateProfile) {
-                                                    marquee?.clearSelectedProfile()
+                                                    marquee?.prepareNewProfile()
                                                     openMarquee(null, false)
                                                 },
                                             contentAlignment = Alignment.Center

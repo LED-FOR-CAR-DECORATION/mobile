@@ -67,10 +67,9 @@ internal fun MarqueePreviewSection(
         )
         Text(
             text = if (staticMode) {
-                if (!layout.fits) "Không đủ chỗ ở cỡ 5×7. Rút ngắn còn tối đa 40 ký tự hoặc chọn Cuộn trái."
-                else "Tự vừa màn hình · ${layout.glyphLabel} · ${layout.lines.size} dòng · căn giữa${if (scrollMode == "blink") " · Nhấp nháy" else ""}"
+                "Tự vừa màn hình · ${layout.glyphLabel} · ${layout.lines.size} dòng · căn giữa${if (scrollMode == "blink") " · Nhấp nháy" else ""}"
             } else "Xem trước phần đầu · ${if (size == 2) "10×14" else "5×7"} · Chữ dài sẽ cuộn trên LED.",
-            color = if (staticMode && !layout.fits) ErrorRed else Cream.copy(alpha = 0.75f),
+            color = Cream.copy(alpha = 0.75f),
             fontSize = 12.sp
         )
         if (!connected) {
