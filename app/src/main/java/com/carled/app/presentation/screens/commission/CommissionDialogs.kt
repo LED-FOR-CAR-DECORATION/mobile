@@ -47,13 +47,13 @@ internal fun CommissionTimeline(
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         WindowFrame(
-            "Request #${commission.commissionId}",
+            "Yêu cầu #${commission.commissionId}",
             Modifier.fillMaxWidth().fillMaxHeight(0.85f),
             onClose = onClose,
             compact = true
         ) {
             Text(commission.title, color = Ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-            Text(commission.status, color = Ink, fontWeight = FontWeight.Bold)
+            Text(commissionStatusLabel(commission.status), color = Ink, fontWeight = FontWeight.Bold)
             commission.description?.let { Text(it, color = Ink) }
 
             Column(
@@ -122,7 +122,7 @@ internal fun CommissionTimeline(
                                 Modifier.fillMaxWidth().aspectRatio(ImagePreviewAspectRatio),
                                 onExpired = onImageExpired
                             )
-                            Text("v${preview.versionNumber} · ${preview.status}", color = Ink, fontWeight = FontWeight.Bold)
+                            Text("v${preview.versionNumber} · ${previewStatusLabel(preview.status)}", color = Ink, fontWeight = FontWeight.Bold)
                             preview.designerNote?.let { Text(it, color = Ink, style = MaterialTheme.typography.bodySmall) }
                             if (isLatest && preview.status == "STAFF_APPROVED" && commission.status == "PREVIEW_DELIVERED") {
                                 MirageButton(
@@ -136,7 +136,7 @@ internal fun CommissionTimeline(
             }
 
             if (commission.chatActive) {
-                MirageButton("Open commission chat", onOpenChat, Modifier.fillMaxWidth())
+                MirageButton("Mở hộp thoại trao đổi", onOpenChat, Modifier.fillMaxWidth())
             }
         }
     }
@@ -249,7 +249,7 @@ internal fun CommissionConversation(commissionId: Long, model: CommissionViewMod
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         WindowFrame(
-            "Inbox · Request #$commissionId",
+            "Hộp thư · Yêu cầu #$commissionId",
             modifier = Modifier.fillMaxSize().imePadding().padding(8.dp),
             onClose = onClose,
             compact = true,
@@ -258,8 +258,8 @@ internal fun CommissionConversation(commissionId: Long, model: CommissionViewMod
             footer = {
                 attachment?.let { uri ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        LocalImagePreview(uri, "Pending attachment", Modifier.size(52.dp))
-                        TextButton(onClick = { attachment = null }) { Text("Remove attachment", color = Ink) }
+                        LocalImagePreview(uri, "Ảnh đính kèm", Modifier.size(52.dp))
+                        TextButton(onClick = { attachment = null }) { Text("Xóa ảnh", color = Ink) }
                     }
                 }
                 (actionResult as? Resource.Error)?.let { Text(it.message, color = MaterialTheme.colorScheme.error) }
@@ -271,13 +271,13 @@ internal fun CommissionConversation(commissionId: Long, model: CommissionViewMod
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = { picker.launch(ImagePickerRequest) }) {
-                        Icon(Icons.Default.AddPhotoAlternate, "Attach image", tint = Ink)
+                        Icon(Icons.Default.AddPhotoAlternate, "Đính kèm ảnh", tint = Ink)
                     }
                     OutlinedTextField(
                         text,
                         { text = it },
                         Modifier.weight(1f),
-                        placeholder = { Text("Message", color = Ink) },
+                        placeholder = { Text("Nhắn tin...", color = Ink) },
                         maxLines = 3,
                         colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ink, unfocusedTextColor = Ink)
                     )
@@ -289,7 +289,7 @@ internal fun CommissionConversation(commissionId: Long, model: CommissionViewMod
                             attachment = null
                         }
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, "Send message")
+                        Icon(Icons.AutoMirrored.Filled.Send, "Gửi tin nhắn")
                     }
                 }
             }
@@ -353,7 +353,7 @@ private fun MessageBubble(
                     message.content?.let { Text(it, color = Ink) }
                     when {
                         cardStatus != null && cardStatus != "PENDING" ->
-                            Text("Trạng thái: $cardStatus", color = Ink, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            Text("Trạng thái: ${extraFeeStatusLabel(cardStatus)}", color = Ink, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                         !actionable ->
                             Text("Yêu cầu này không còn khả dụng.", color = Ink, style = MaterialTheme.typography.labelSmall)
                         else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

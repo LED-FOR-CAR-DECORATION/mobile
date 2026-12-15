@@ -87,8 +87,8 @@ internal fun CommissionScreen(user: User, modifier: Modifier = Modifier, back: (
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(horizontal = 2.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     when (tab) {
                         CommissionTab.CREATE -> CommissionForm(user, model) { id, code ->
@@ -272,7 +272,7 @@ private fun CommissionStatusFilterDropdown(
 ) {
     if (statuses.isEmpty()) return
     var expanded by remember { mutableStateOf(false) }
-    val currentLabel = selected ?: "Tất cả"
+    val currentLabel = selected?.let(::commissionStatusLabel) ?: "Tất cả"
 
     Box(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -323,7 +323,7 @@ private fun CommissionStatusFilterDropdown(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            text = status,
+                            text = commissionStatusLabel(status),
                             color = Ink,
                             fontWeight = if (selected == status) FontWeight.ExtraBold else FontWeight.Normal
                         )

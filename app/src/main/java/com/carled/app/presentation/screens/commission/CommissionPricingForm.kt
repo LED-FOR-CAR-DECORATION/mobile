@@ -1,462 +1,1025 @@
 package com.carled.app.presentation.screens.commission
 
-import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.NoteAdd
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.carled.app.core.common.Resource
 import com.carled.app.domain.model.User
-import com.carled.app.domain.model.commission.CommissionPriceCalculator
-import com.carled.app.domain.model.commission.ModifierType
-import com.carled.app.domain.model.commission.PricingOption
-import com.carled.app.domain.model.commission.PricingRule
-import com.carled.app.domain.model.commission.PricingTier
-import com.carled.app.domain.model.commission.UiType
-import com.carled.app.presentation.components.ChevronGlyph
-import com.carled.app.presentation.components.HardCheckbox
+import com.carled.app.domain.model.commission.*
 import com.carled.app.presentation.components.MirageButton
-import com.carled.app.presentation.components.flatSurface
-import com.carled.app.presentation.theme.Cream
+import com.carled.app.presentation.theme.Green
 import com.carled.app.presentation.theme.GreenLight
 import com.carled.app.presentation.theme.Ink
+
+private enum class CommissionWizardStep(val index: Int, val shortLabel: String, val heading: String, val helpGuide: String) {
+    TIER(
+        0,
+        "1. Gói",
+        "Chọn gói thiết kế",
+        "Chọn gói thiết kế có sẵn hoặc gói Tùy chỉnh để tự thiết lập thông số."
+    ),
+    SPECS(
+        1,
+        "2. Thông số",
+        "Cấu hình thông số",
+        "Chọn kích thước, hiệu ứng và các tùy chọn kỹ thuật cho yêu cầu thiết kế."
+    ),
+    IDEA(
+        2,
+        "3. Ý tưởng",
+        "Thông tin ý tưởng",
+        "Nhập tên thiết kế, mô tả phong cách/màu sắc và đính kèm tối đa 5 ảnh tham khảo."
+    ),
+    REVIEW(
+        3,
+        "4. Chi phí",
+        "Chi phí & Gửi yêu cầu",
+        "Kiểm tra lại gói, thông số, tổng chi phí ước tính trước khi gửi yêu cầu."
+    )
+}
+
+private data class CommissionHelpTopic(val title: String, val details: String)
 
 @Composable
 internal fun CommissionForm(
     user: User,
     model: CommissionViewModel,
-    onSubmit: (Long, String?) -> Unit
+    onSubmitted: (Long, String?) -> Unit
 ) {
-    val draft = model.draft
     val pricingState by model.pricing.collectAsState()
     val submissionState by model.submission.collectAsState()
-    var editingBrief by rememberSaveable { mutableStateOf(false) }
-    BackHandler(enabled = editingBrief) { editingBrief = false }
+    val draft = model.draft
+
+    var currentStepIndex by rememberSaveable { mutableIntStateOf(0) }
+    var stepError by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeHelp by remember { mutableStateOf<CommissionHelpTopic?>(null) }
+
+    val catalog = (pricingState as? Resource.Success)?.data
+    val orderedTiers = remember(catalog) {
+        catalog?.let { it.presetTiers + listOfNotNull(it.customTier) }.orEmpty()
+    }
+    val selectedTier = remember(catalog, draft.selectedTierCode) {
+        catalog?.tiers?.firstOrNull { it.tierCode == draft.selectedTierCode }
+    }
+    val visibleRules = remember(catalog, draft.selections) {
+        catalog?.let { CommissionPriceCalculator.visibleRulesInOrder(it.rules, draft.selections) }.orEmpty()
+    }
+    val priceResult = remember(catalog, draft.selections) {
+        catalog?.let { CommissionPriceCalculator.calculate(it.rules, draft.selections) }
+    }
+    val estimatedTotal: Long? = remember(selectedTier, priceResult) {
+        when {
+            selectedTier == null -> priceResult?.total
+            !selectedTier.isCustom && selectedTier.basePrice > 0L -> selectedTier.basePrice
+            else -> priceResult?.total ?: selectedTier.basePrice
+        }
+    }
+
+    LaunchedEffect(orderedTiers) {
+        if (draft.selectedTierCode == null && orderedTiers.size == 1) {
+            model.selectTier(orderedTiers.first().tierCode)
+        }
+    }
+
+    LaunchedEffect(submissionState) {
+        val result = submissionState
+        if (result is Resource.Success) {
+            currentStepIndex = 0
+            stepError = null
+            onSubmitted(result.data.commissionId, result.data.activePaymentCode)
+            model.consumeSubmission()
+        }
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) model.addReference(uri, MAX_REFERENCES)
     }
 
-    when (val state = pricingState) {
-        is Resource.Loading -> CommissionPanel("Form đăng ký request commission.") {
-            CircularProgressIndicator(color = Ink)
-            Text("Đang tải bảng giá…", color = Ink)
+    val currentStep = CommissionWizardStep.entries.getOrElse(currentStepIndex) { CommissionWizardStep.TIER }
+    val step1Done = selectedTier != null
+    val step2Done = step1Done && (selectedTier?.isCustom != true || priceResult?.missingRequiredRuleKeys.isNullOrEmpty())
+    val step3Done = step2Done && draft.isBriefValid
+
+    fun validateAndMoveTo(targetIndex: Int) {
+        stepError = null
+        if (targetIndex <= currentStepIndex) {
+            currentStepIndex = targetIndex
+            return
         }
-        is Resource.Error -> CommissionPanel("Form đăng ký request commission.") {
-            Text(state.message, color = Ink)
-            MirageButton("Thử lại", model::loadPricing)
+        if (targetIndex >= CommissionWizardStep.SPECS.index && !step1Done) {
+            currentStepIndex = CommissionWizardStep.TIER.index
+            stepError = "Vui lòng chọn 1 gói thiết kế trước khi tiếp tục."
+            return
         }
-        is Resource.Success -> {
-            val catalog = state.data
-            val selectedTier = catalog.tiers.firstOrNull { it.tierCode == draft.selectedTierCode }
-            val visibleRules = remember(catalog.rules, draft.selections) {
-                CommissionPriceCalculator.visibleRulesInOrder(catalog.rules, draft.selections)
+        if (targetIndex >= CommissionWizardStep.IDEA.index && selectedTier?.isCustom == true) {
+            val missingKeys = priceResult?.missingRequiredRuleKeys.orEmpty()
+            if (missingKeys.isNotEmpty()) {
+                val missingNames = visibleRules
+                    .filter { it.ruleKey in missingKeys }
+                    .joinToString(", ") { it.configName }
+                currentStepIndex = CommissionWizardStep.SPECS.index
+                stepError = "Vui lòng hoàn thành thông số bắt buộc: $missingNames."
+                return
             }
-            val priceResult = remember(catalog.rules, draft.selections) {
-                CommissionPriceCalculator.calculate(catalog.rules, draft.selections)
+        }
+        if (targetIndex >= CommissionWizardStep.REVIEW.index && !draft.isBriefValid) {
+            currentStepIndex = CommissionWizardStep.IDEA.index
+            stepError = "Vui lòng nhập đầy đủ Tên thiết kế và Mô tả ý tưởng."
+            return
+        }
+        currentStepIndex = targetIndex
+    }
+
+    val headerPriceBadge = estimatedTotal?.takeIf { it > 0L }?.let(::formatVndAmount)
+    val isRefreshing = pricingState is Resource.Loading
+
+    CommissionWizardPanel(
+        title = "Đặt thiết kế riêng",
+        priceBadge = headerPriceBadge,
+        onHelp = {
+            activeHelp = CommissionHelpTopic(
+                title = "Bước ${currentStep.index + 1}/4 · ${currentStep.heading}",
+                details = currentStep.helpGuide
+            )
+        },
+        onRefresh = model::loadPricing,
+        refreshEnabled = !isRefreshing
+    ) {
+        when (val state = pricingState) {
+            is Resource.Loading -> Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(color = Ink)
             }
-            val selectedOptionIds = remember(catalog.rules, draft.selections) {
-                catalog.rules.flatMap { rule ->
-                    rule.options.filter { it.optionCode in draft.selections[rule.ruleKey]?.selectedOptionCodes.orEmpty() }
-                }.map { it.optionId }.toSet()
-            }
-            val totalPriceVnd: Long? = when {
-                selectedTier == null -> null
-                selectedTier.isCustom -> roundUpVnd(selectedTier.basePrice + priceResult.total)
-                else -> roundUpVnd(selectedTier.basePrice)
+
+            is Resource.Error -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(state.message, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                MirageButton("Tải lại bảng giá", model::loadPricing, Modifier.fillMaxWidth())
             }
 
-            if (!editingBrief) {
-                CommissionPanel("Dịch vụ thiết kế chuyên nghiệp") {
-                    Text("Form tạo request thiết kế commission", color = Ink, style = MaterialTheme.typography.labelLarge)
+            is Resource.Success -> {
+                WizardStepTabBar(
+                    currentStep = currentStep,
+                    completed = mapOf(
+                        CommissionWizardStep.TIER to step1Done,
+                        CommissionWizardStep.SPECS to step2Done,
+                        CommissionWizardStep.IDEA to step3Done,
+                        CommissionWizardStep.REVIEW to false
+                    ),
+                    onSelectStep = { validateAndMoveTo(it.index) }
+                )
 
-                    Text("Chọn gói dịch vụ", color = Ink, style = MaterialTheme.typography.labelLarge)
-                    val sortedTiers = remember(catalog.tiers) {
-                        catalog.tiers.sortedBy { it.displayOrder }
-                    }
-                    var tierDropdownExpanded by remember { mutableStateOf(false) }
-                    Box(Modifier.fillMaxWidth()) {
-                        val selectedLabel = selectedTier?.let { tier ->
-                            "${tier.tierName} — ${formatVndAmount(tier.basePrice)}"
-                        } ?: "Chọn gói dịch vụ…"
-                        MirageButton(
-                            selectedLabel,
-                            { tierDropdownExpanded = true },
-                            Modifier.fillMaxWidth(),
-                            secondary = true
-                        )
-                        DropdownMenu(
-                            expanded = tierDropdownExpanded,
-                            onDismissRequest = { tierDropdownExpanded = false }
-                        ) {
-                            sortedTiers.forEach { tier ->
-                                val eligible = tier.triggerOptionIds.isEmpty() || tier.triggerOptionIds.any { it in selectedOptionIds }
-                                DropdownMenuItem(
-                                    text = {
-                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(
-                                                "${tier.tierName} · ${formatVndAmount(tier.basePrice)}",
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            tier.description?.let {
-                                                Text(it, style = MaterialTheme.typography.bodySmall)
-                                            }
-                                            if (!eligible) {
-                                                Text(
-                                                    "Select the required options below to unlock this package.",
-                                                    style = MaterialTheme.typography.bodySmall
-                                                )
-                                            }
-                                        }
-                                    },
-                                    enabled = eligible,
-                                    onClick = {
-                                        model.selectTier(tier.tierCode)
-                                        tierDropdownExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    selectedTier?.let { tier ->
-                        val eligible = tier.triggerOptionIds.isEmpty() || tier.triggerOptionIds.any { it in selectedOptionIds }
-                        TierCard(
-                            tier = tier,
-                            selected = true,
-                            eligible = eligible,
-                            onSelect = {}
-                        )
-                    }
-
-                    visibleRules.forEach { rule ->
-                        PricingRuleRow(
-                            rule = rule,
-                            selection = draft.selections[rule.ruleKey],
-                            onSelectSingle = { code -> model.selectSingle(rule.ruleKey, code) },
-                            onToggleMulti = { code -> model.toggleMulti(rule.ruleKey, code) },
-                            onQuantityChange = { qty -> model.setQuantity(rule.ruleKey, qty) },
-                            onTextChange = { text -> model.setText(rule.ruleKey, text) }
-                        )
-                    }
-
-                    Column(
-                        Modifier
+                stepError?.let { errorMsg ->
+                    Box(
+                        modifier = Modifier
                             .fillMaxWidth()
-                            .background(Cream)
-                            .border(1.dp, Ink)
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                            .background(Color(0xFFFFEFEF), CardShape)
+                            .border(1.dp, MaterialTheme.colorScheme.error, CardShape)
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
                     ) {
-                        Text("Tổng chi phí dự kiến", color = Ink, style = MaterialTheme.typography.labelLarge)
                         Text(
-                            totalPriceVnd?.let(::formatVndAmount) ?: "Chưa chọn gói dịch vụ",
-                            color = Ink,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            text = errorMsg,
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
-
-                    val canContinue = selectedTier != null &&
-                            (!selectedTier.isCustom || priceResult.missingRequiredRuleKeys.isEmpty())
-                    MirageButton(
-                        "Tiếp tục đến mô tả chi tiết",
-                        { editingBrief = true },
-                        Modifier.fillMaxWidth(),
-                        enabled = canContinue
-                    )
                 }
-            } else {
-                CommissionPanel(" Thông tin chi tiết thiết kế") {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .flatSurface(color = Cream)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(
-                            Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                selectedTier?.tierName.orEmpty(),
-                                color = Ink,
-                                fontWeight = FontWeight.ExtraBold,
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                            totalPriceVnd?.let {
-                                Text(
-                                    formatVnd(it.toDouble()),
-                                    color = Ink,
-                                    fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        TextButton(
-                            onClick = { editingBrief = false },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                            modifier = Modifier.border(1.dp, Ink)
-                        ) {
-                            Text(
-                                "Chỉnh sửa thông tin Form",
-                                color = Ink,
-                                maxLines = 1,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                    val trimmedTitle = draft.title.trim()
-                    val trimmedDescription = draft.description.trim()
-                    val titleError = if (trimmedTitle.isEmpty()) "Vui lòng nhập tiêu đề thiết kế." else null
-                    val descriptionError = if (trimmedDescription.isEmpty()) "Vui lòng nhập mô tả chi tiết." else null
-                    val isFormValid = titleError == null && descriptionError == null && draft.references.size <= 5
 
-                    CommissionField(draft.title, model::updateTitle, "Tên thiết kế")
-                    titleError?.let {
-                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    }
-
-                    CommissionField(draft.description, model::updateDescription, "Mô tả chi tiết thiết kế của bạn", multiline = true)
-                    descriptionError?.let {
-                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    }
-
-                    Text("Reference images (optional, up to 5)", style = MaterialTheme.typography.labelLarge, color = Ink)
-                    ReferenceImageGrid(
-                        references = draft.references,
-                        maxReferences = 5,
-                        onAddClick = { picker.launch(ImagePickerRequest) },
-                        onRemoveClick = model::removeReference
-                    )
-
-                    MirageButton(
-                        when (submissionState) {
-                            is Resource.Loading -> "Đang gửi…"
-                            else -> "Submit request"
+                when (currentStep) {
+                    CommissionWizardStep.TIER -> TierStepContent(
+                        tiers = orderedTiers,
+                        selectedTierCode = draft.selectedTierCode,
+                        onSelectTier = { code ->
+                            model.selectTier(code)
+                            stepError = null
                         },
-                        model::submit,
-                        Modifier.fillMaxWidth(),
-                        enabled = isFormValid && submissionState !is Resource.Loading,
-                        secondary = true
+                        onShowTierHelp = { tier ->
+                            val lines = buildList {
+                                val priceText = if (tier.isCustom && tier.basePrice == 0L) "Tính theo thông số" else formatVndAmount(tier.basePrice)
+                                add("Giá: $priceText")
+                                add("Số lần sửa miễn phí: ${tier.maxRevisions} lần")
+                                tier.savingsAmount?.takeIf { it > 0L }?.let {
+                                    add("Tiết kiệm: ${formatVndAmount(it)}")
+                                }
+                                tier.description?.takeIf { it.isNotBlank() }?.let { add(it) }
+                            }
+                            activeHelp = CommissionHelpTopic(tier.tierName, lines.joinToString("\n"))
+                        },
+                        onNext = { validateAndMoveTo(CommissionWizardStep.SPECS.index) }
                     )
-                    (submissionState as? Resource.Error)?.let { err ->
-                        Text(err.message, color = MaterialTheme.colorScheme.error)
-                    }
-                    LaunchedEffect(submissionState) {
-                        val success = submissionState as? Resource.Success ?: return@LaunchedEffect
-                        editingBrief = false
-                        onSubmit(success.data.commissionId, success.data.activePaymentCode)
-                        model.consumeSubmission()
-                    }
+
+                    CommissionWizardStep.SPECS -> SpecsStepContent(
+                        catalog = state.data,
+                        selectedTier = selectedTier,
+                        visibleRules = visibleRules,
+                        selections = draft.selections,
+                        estimatedTotal = estimatedTotal ?: 0L,
+                        onShowHelp = { title, details ->
+                            activeHelp = CommissionHelpTopic(title, details)
+                        },
+                        onSelectSingle = { ruleKey, optionCode ->
+                            model.selectSingle(ruleKey, optionCode)
+                            stepError = null
+                        },
+                        onToggleMulti = { ruleKey, optionCode ->
+                            model.toggleMulti(ruleKey, optionCode)
+                            stepError = null
+                        },
+                        onSetQuantity = { ruleKey, qty ->
+                            model.setQuantity(ruleKey, qty)
+                            stepError = null
+                        },
+                        onSetText = { ruleKey, text ->
+                            model.setText(ruleKey, text)
+                            stepError = null
+                        },
+                        onBack = { validateAndMoveTo(CommissionWizardStep.TIER.index) },
+                        onNext = { validateAndMoveTo(CommissionWizardStep.IDEA.index) }
+                    )
+
+                    CommissionWizardStep.IDEA -> IdeaStepContent(
+                        title = draft.title,
+                        description = draft.description,
+                        references = draft.references,
+                        onShowHelp = {
+                            activeHelp = CommissionHelpTopic(
+                                title = "Thông tin ý tưởng",
+                                details = "Nhập tên thiết kế, mô tả phong cách/màu sắc mong muốn và đính kèm tối đa $MAX_REFERENCES ảnh tham khảo."
+                            )
+                        },
+                        onTitleChange = {
+                            model.updateTitle(it)
+                            stepError = null
+                        },
+                        onDescriptionChange = {
+                            model.updateDescription(it)
+                            stepError = null
+                        },
+                        onPickImage = { picker.launch(ImagePickerRequest) },
+                        onRemoveImage = model::removeReference,
+                        onBack = { validateAndMoveTo(CommissionWizardStep.SPECS.index) },
+                        onNext = { validateAndMoveTo(CommissionWizardStep.REVIEW.index) }
+                    )
+
+                    CommissionWizardStep.REVIEW -> ReviewStepContent(
+                        user = user,
+                        selectedTier = selectedTier,
+                        draft = draft,
+                        priceResult = priceResult,
+                        estimatedTotal = estimatedTotal ?: 0L,
+                        submissionState = submissionState,
+                        onShowHelp = {
+                            val policyLines = buildList {
+                                add("Tổng chi phí ước tính dựa trên gói hoặc các thông số bạn đã chọn.")
+                                selectedTier?.let {
+                                    add("Bao gồm ${it.maxRevisions} lần sửa miễn phí.")
+                                    if (it.extraRevisionFeePercent > 0) {
+                                        add("Phụ phí khi sửa vượt giới hạn: ${it.extraRevisionFeePercent}%.")
+                                    }
+                                }
+                            }
+                            activeHelp = CommissionHelpTopic("Chi phí & Gửi yêu cầu", policyLines.joinToString("\n"))
+                        },
+                        onBack = { validateAndMoveTo(CommissionWizardStep.IDEA.index) },
+                        onSubmit = model::submit
+                    )
                 }
             }
         }
     }
-}
 
-private fun roundUpVnd(amount: Long, step: Long = 1_000L): Long {
-    if (amount <= 0L) return 0L
-    return ((amount + step - 1) / step) * step
+    activeHelp?.let { help ->
+        AlertDialog(
+            onDismissRequest = { activeHelp = null },
+            containerColor = Color.White,
+            title = {
+                Text(
+                    text = help.title,
+                    color = Ink,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            },
+            text = {
+                Text(
+                    text = help.details,
+                    color = Ink,
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { activeHelp = null }) {
+                    Text("Đóng", color = Ink, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
 }
 
 @Composable
-private fun ReferenceImageGrid(
-    references: List<Uri>,
-    maxReferences: Int = 5,
-    onAddClick: () -> Unit,
-    onRemoveClick: (Uri) -> Unit
+private fun WizardStepTabBar(
+    currentStep: CommissionWizardStep,
+    completed: Map<CommissionWizardStep, Boolean>,
+    onSelectStep: (CommissionWizardStep) -> Unit
 ) {
-    val slots: List<Uri?> = buildList {
-        addAll(references.take(maxReferences))
-        if (references.size < maxReferences) {
-            add(null)
-        }
-    }
-    slots.chunked(3).forEach { row ->
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            row.forEach { uri ->
-                val slotModifier = Modifier
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        CommissionWizardStep.entries.forEach { step ->
+            val isActive = step == currentStep
+            val isDone = completed[step] == true && !isActive
+            val bgColor = when {
+                isActive -> Green
+                isDone -> GreenLight
+                else -> Color.White
+            }
+            Row(
+                modifier = Modifier
                     .weight(1f)
-                    .aspectRatio(ImagePreviewAspectRatio)
-                    .background(Cream)
-                    .border(1.dp, Ink)
-                if (uri == null) {
-                    Box(
-                        slotModifier.clickable(role = Role.Button, onClick = onAddClick),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.NoteAdd, "Add reference image", tint = Ink, modifier = Modifier.size(34.dp))
-                    }
-                } else {
-                    Box(slotModifier) {
-                        LocalImagePreview(uri, "Reference image", Modifier.fillMaxSize())
-                        TextButton(
-                            onClick = { onRemoveClick(uri) },
-                            modifier = Modifier.align(Alignment.TopEnd).size(44.dp),
-                            contentPadding = PaddingValues(0.dp)
-                        ) {
-                            Text("×", color = Ink, modifier = Modifier.background(Cream))
-                        }
-                    }
+                    .background(bgColor, CardShape)
+                    .border(if (isActive) 2.dp else 1.dp, Ink, CardShape)
+                    .clickable(role = Role.Tab) { onSelectStep(step) }
+                    .padding(horizontal = 4.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = step.shortLabel,
+                    color = Ink,
+                    fontSize = 11.sp,
+                    fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (isDone) {
+                    Spacer(Modifier.width(2.dp))
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = null,
+                        tint = Ink,
+                        modifier = Modifier.size(11.dp)
+                    )
                 }
             }
-            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }
 
-/** One tier card: displays the tier's base price (fixed package price or base fee for CUSTOM). */
+@Composable
+private fun TierStepContent(
+    tiers: List<PricingTier>,
+    selectedTierCode: String?,
+    onSelectTier: (String) -> Unit,
+    onShowTierHelp: (PricingTier) -> Unit,
+    onNext: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (tiers.isEmpty()) {
+            Text("Chưa có gói dịch vụ nào khả dụng.", color = Ink, fontSize = 12.sp)
+        } else {
+            tiers.forEach { tier ->
+                TierCard(
+                    tier = tier,
+                    selected = tier.tierCode == selectedTierCode,
+                    onClick = { onSelectTier(tier.tierCode) },
+                    onHelpClick = { onShowTierHelp(tier) }
+                )
+            }
+        }
+
+        MirageButton(
+            text = "Tiếp tục · Chọn thông số",
+            onClick = onNext,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun SpecsStepContent(
+    catalog: CommissionPricingResponse,
+    selectedTier: PricingTier?,
+    visibleRules: List<PricingRule>,
+    selections: Map<String, CommissionPriceCalculator.RuleSelection>,
+    estimatedTotal: Long,
+    onShowHelp: (String, String) -> Unit,
+    onSelectSingle: (String, String) -> Unit,
+    onToggleMulti: (String, String) -> Unit,
+    onSetQuantity: (String, Int) -> Unit,
+    onSetText: (String, String) -> Unit,
+    onBack: () -> Unit,
+    onNext: () -> Unit
+) {
+    val bundledLabels = remember(catalog, selectedTier) {
+        if (selectedTier == null || selectedTier.isCustom || selectedTier.bundledOptionIds.isEmpty()) {
+            emptyList()
+        } else {
+            catalog.rules
+                .flatMap { it.options }
+                .filter { it.optionId in selectedTier.bundledOptionIds }
+                .map { it.optionLabel }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(GreenLight, CardShape)
+                .border(1.dp, Ink, CardShape)
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "Gói: ${selectedTier?.tierName ?: "Chưa chọn"}",
+                    color = Ink,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (bundledLabels.isNotEmpty()) {
+                    HelpBadgeButton(
+                        onClick = {
+                            onShowHelp(
+                                "Bao gồm trong gói ${selectedTier?.tierName.orEmpty()}",
+                                bundledLabels.joinToString("\n• ", prefix = "• ")
+                            )
+                        }
+                    )
+                }
+            }
+            Text(
+                text = if (estimatedTotal > 0L) formatVndAmount(estimatedTotal) else "Đang tính",
+                color = Ink,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+
+        if (visibleRules.isEmpty()) {
+            Text("Gói này không yêu cầu thêm thông số cấu hình.", color = Ink, fontSize = 12.sp)
+        } else {
+            visibleRules.forEach { rule ->
+                PricingRuleRow(
+                    rule = rule,
+                    selection = selections[rule.ruleKey],
+                    onHelpClick = rule.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                        { onShowHelp(rule.configName, desc) }
+                    },
+                    onSelectSingle = { code -> onSelectSingle(rule.ruleKey, code) },
+                    onToggleMulti = { code -> onToggleMulti(rule.ruleKey, code) },
+                    onSetQuantity = { qty -> onSetQuantity(rule.ruleKey, qty) },
+                    onSetText = { text -> onSetText(rule.ruleKey, text) }
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            MirageButton("Quay lại", onBack, Modifier.weight(1f), secondary = true)
+            MirageButton("Tiếp tục · Ý tưởng", onNext, Modifier.weight(1.4f))
+        }
+    }
+}
+
+@Composable
+private fun IdeaStepContent(
+    title: String,
+    description: String,
+    references: List<android.net.Uri>,
+    onShowHelp: () -> Unit,
+    onTitleChange: (String) -> Unit,
+    onDescriptionChange: (String) -> Unit,
+    onPickImage: () -> Unit,
+    onRemoveImage: (android.net.Uri) -> Unit,
+    onBack: () -> Unit,
+    onNext: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "Thông tin ý tưởng",
+                color = Ink,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+            HelpBadgeButton(onClick = onShowHelp)
+        }
+
+        CommissionField(
+            value = title,
+            onChange = onTitleChange,
+            label = "Tên thiết kế *"
+        )
+        CommissionField(
+            value = description,
+            onChange = onDescriptionChange,
+            label = "Mô tả chi tiết *",
+            multiline = true
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color.White, CardShape)
+                .border(1.dp, Ink, CardShape)
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Ảnh tham khảo (${references.size}/$MAX_REFERENCES)",
+                    color = Ink,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (references.size < MAX_REFERENCES) {
+                    Row(
+                        modifier = Modifier
+                            .background(GreenLight, CardShape)
+                            .border(1.dp, Ink, CardShape)
+                            .clickable(role = Role.Button, onClick = onPickImage)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Default.AddPhotoAlternate, null, tint = Ink, modifier = Modifier.size(14.dp))
+                        Text("Thêm ảnh", color = Ink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            if (references.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    references.forEach { uri ->
+                        Box(modifier = Modifier.size(54.dp)) {
+                            LocalImagePreview(
+                                uri = uri,
+                                label = "Ảnh tham khảo",
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .border(1.dp, Ink, CardShape)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(18.dp)
+                                    .background(Color.White, CircleShape)
+                                    .border(1.dp, Ink, CircleShape)
+                                    .clickable { onRemoveImage(uri) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Close, "Xóa ảnh", tint = Ink, modifier = Modifier.size(11.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            MirageButton("Quay lại", onBack, Modifier.weight(1f), secondary = true)
+            MirageButton("Tiếp tục · Chi phí", onNext, Modifier.weight(1.4f))
+        }
+    }
+}
+
+@Composable
+private fun ReviewStepContent(
+    user: User,
+    selectedTier: PricingTier?,
+    draft: CommissionDraft,
+    priceResult: CommissionPriceCalculator.Result?,
+    estimatedTotal: Long,
+    submissionState: Resource<CommissionResponse>?,
+    onShowHelp: () -> Unit,
+    onBack: () -> Unit,
+    onSubmit: () -> Unit
+) {
+    val isSubmitting = submissionState is Resource.Loading
+    val isCustomer = user.role.equals("CUSTOMER", ignoreCase = true)
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color.White, CardShape)
+                .border(1.5.dp, Ink, CardShape)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "Tóm tắt yêu cầu & chi phí",
+                    color = Ink,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                HelpBadgeButton(onClick = onShowHelp)
+            }
+            HorizontalDivider(color = Ink.copy(alpha = 0.2f))
+
+            SummaryLine("Gói thiết kế", selectedTier?.tierName ?: "Chưa chọn")
+            SummaryLine("Tên thiết kế", draft.title.trim())
+            SummaryLine("Ảnh đính kèm", "${draft.references.size} ảnh")
+
+            HorizontalDivider(color = Ink.copy(alpha = 0.2f))
+
+            if (selectedTier != null && !selectedTier.isCustom && selectedTier.basePrice > 0L) {
+                SummaryLine("Giá gói trọn gói", formatVndAmount(selectedTier.basePrice))
+                selectedTier.savingsAmount?.takeIf { it > 0L }?.let { saved ->
+                    SummaryLine("Tiết kiệm", "-${formatVndAmount(saved)}")
+                }
+            } else {
+                val lines = priceResult?.lineItems.orEmpty()
+                if (lines.isEmpty()) {
+                    Text("Chưa chọn tùy chọn có phụ phí.", color = Ink.copy(alpha = 0.7f), fontSize = 11.sp)
+                } else {
+                    lines.forEach { item ->
+                        SummaryLine("${item.configName}: ${item.optionLabel}", "+${formatVndAmount(item.amount)}")
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(GreenLight, CardShape)
+                    .border(1.dp, Ink, CardShape)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Tổng chi phí ước tính", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                Text(formatVndAmount(estimatedTotal), color = Ink, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        }
+
+        if (!isCustomer) {
+            Text(
+                text = "Chỉ tài khoản Khách hàng mới có thể gửi yêu cầu thiết kế.",
+                color = MaterialTheme.colorScheme.error,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        (submissionState as? Resource.Error)?.let { err ->
+            Text(err.message, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            MirageButton("Quay lại", onBack, Modifier.weight(1f), enabled = !isSubmitting, secondary = true)
+            MirageButton(
+                text = if (isSubmitting) "Đang gửi..." else "Gửi yêu cầu",
+                onClick = onSubmit,
+                enabled = !isSubmitting && isCustomer && selectedTier != null && draft.isBriefValid,
+                modifier = Modifier.weight(1.5f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SummaryLine(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = label,
+            color = Ink.copy(alpha = 0.75f),
+            fontSize = 12.sp,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = value,
+            color = Ink,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
 @Composable
 internal fun TierCard(
     tier: PricingTier,
     selected: Boolean,
-    eligible: Boolean,
-    onSelect: () -> Unit
+    onClick: () -> Unit,
+    onHelpClick: (() -> Unit)? = null
 ) {
-    Column(
-        Modifier
+    val bgColor = if (selected) GreenLight else Color.White
+    val borderWidth = if (selected) 2.dp else 1.dp
+    val priceText = when {
+        tier.isCustom && tier.basePrice == 0L -> "Tính theo thông số"
+        else -> formatVndAmount(tier.basePrice)
+    }
+
+    Row(
+        modifier = Modifier
             .fillMaxWidth()
-            .flatSurface(color = if (selected) GreenLight else Cream)
-            .clickable(enabled = eligible, onClick = onSelect)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+            .background(bgColor, CardShape)
+            .border(borderWidth, Ink, CardShape)
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.weight(1f)
         ) {
-            Text(tier.tierName, color = Ink, fontWeight = FontWeight.ExtraBold)
-            if (selected) ChevronGlyph()
+            Box(
+                modifier = Modifier
+                    .size(16.dp)
+                    .background(if (selected) Green else Color.White, CircleShape)
+                    .border(1.5.dp, Ink, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (selected) {
+                    Box(Modifier.size(7.dp).background(Ink, CircleShape))
+                }
+            }
+            Text(
+                text = tier.tierName,
+                color = Ink,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (onHelpClick != null) {
+                HelpBadgeButton(onClick = onHelpClick)
+            }
         }
-        tier.description?.let { Text(it, color = Ink, style = MaterialTheme.typography.bodySmall) }
+        Spacer(Modifier.width(8.dp))
         Text(
-            if (tier.isCustom) "Base fee: ${formatVndAmount(tier.basePrice)}" else "Price: ${formatVndAmount(tier.basePrice)}",
+            text = priceText,
             color = Ink,
-            fontWeight = FontWeight.Bold
+            fontSize = 12.sp,
+            fontWeight = FontWeight.ExtraBold
         )
-        if (!tier.isCustom) {
-            val revisionsLine = "Includes ${tier.maxRevisions} revision(s)" +
-                    if (tier.extraRevisionFeePercent > 0) " · +${tier.extraRevisionFeePercent}% per extra revision" else ""
-            Text(revisionsLine, color = Ink, style = MaterialTheme.typography.bodySmall)
-            if (tier.discountPercent > 0) {
-                Text("Save ${tier.discountPercent}% vs à la carte", color = Ink, style = MaterialTheme.typography.bodySmall)
-            }
-            if (tier.customCalculatedPrice != null && (tier.savingsAmount ?: 0) > 0) {
-                Text(
-                    "À la carte would cost ${formatVndAmount(tier.customCalculatedPrice)} · you save ${formatVndAmount(tier.savingsAmount!!)}",
-                    color = Ink,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-        }
-        if (!eligible) {
-            Text("Select the required options below to unlock this package.", color = Ink, style = MaterialTheme.typography.bodySmall)
-        }
     }
 }
 
-/** One dynamic pricing rule, rendered per its uiType (RADIO, DROPDOWN, CHECKBOX, NUMBER, TEXT). */
 @Composable
 internal fun PricingRuleRow(
     rule: PricingRule,
     selection: CommissionPriceCalculator.RuleSelection?,
+    onHelpClick: (() -> Unit)? = null,
     onSelectSingle: (String) -> Unit,
     onToggleMulti: (String) -> Unit,
-    onQuantityChange: (Int) -> Unit,
-    onTextChange: (String) -> Unit
+    onSetQuantity: (Int) -> Unit,
+    onSetText: (String) -> Unit
 ) {
     Column(
-        Modifier
+        modifier = Modifier
             .fillMaxWidth()
-            .flatSurface(color = Cream)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .background(Color.White, CardShape)
+            .border(1.dp, Ink, CardShape)
+            .padding(9.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text(rule.configName + if (rule.isRequired) " *" else "", color = Ink, fontWeight = FontWeight.Bold)
-        rule.description?.let { Text(it, color = Ink, style = MaterialTheme.typography.bodySmall) }
-        when (rule.uiType) {
-            UiType.RADIO -> Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                rule.options.sortedBy { it.displayOrder }.forEach { option ->
-                    val isSelected = option.optionCode in selection?.selectedOptionCodes.orEmpty()
-                    Row(
-                        Modifier.fillMaxWidth().clickable { onSelectSingle(option.optionCode) },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(selected = isSelected, onClick = { onSelectSingle(option.optionCode) })
-                        Text(optionLabelWithPrice(option), color = Ink)
-                    }
-                }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = buildString {
+                    append(rule.configName)
+                    if (rule.isRequired) append(" *")
+                },
+                color = Ink,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (onHelpClick != null) {
+                HelpBadgeButton(onClick = onHelpClick)
             }
-            UiType.DROPDOWN -> {
-                var expanded by remember { mutableStateOf(false) }
-                val current = rule.options.firstOrNull { it.optionCode in selection?.selectedOptionCodes.orEmpty() }
-                Box {
-                    MirageButton(current?.let { optionLabelWithPrice(it) } ?: "Choose…", { expanded = true }, secondary = true)
-                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                        rule.options.sortedBy { it.displayOrder }.forEach { option ->
-                            DropdownMenuItem(
-                                text = { Text(optionLabelWithPrice(option)) },
-                                onClick = { onSelectSingle(option.optionCode); expanded = false }
-                            )
+        }
+
+        when (rule.selectionType) {
+            SelectionType.SINGLE_SELECT -> {
+                val sortedOptions = remember(rule.options) { rule.options.sortedBy { it.displayOrder } }
+                val selectedCode = selection?.selectedOptionCodes?.firstOrNull()
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    sortedOptions.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            pair.forEach { option ->
+                                val isSelected = option.optionCode == selectedCode
+                                OptionPill(
+                                    option = option,
+                                    selected = isSelected,
+                                    onClick = { onSelectSingle(option.optionCode) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
             }
-            UiType.CHECKBOX -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                rule.options.sortedBy { it.displayOrder }.forEach { option ->
-                    val isChecked = option.optionCode in selection?.selectedOptionCodes.orEmpty()
-                    HardCheckbox(
-                        checked = isChecked,
-                        onCheckedChange = { onToggleMulti(option.optionCode) },
-                        label = optionLabelWithPrice(option)
-                    )
+
+            SelectionType.MULTI_SELECT -> {
+                val selectedCodes = selection?.selectedOptionCodes.orEmpty()
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    rule.options.sortedBy { it.displayOrder }.forEach { option ->
+                        val checked = option.optionCode in selectedCodes
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(if (checked) GreenLight else Color.White, CardShape)
+                                .border(if (checked) 1.5.dp else 1.dp, Ink, CardShape)
+                                .clickable(role = Role.Checkbox) { onToggleMulti(option.optionCode) }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(15.dp)
+                                        .background(if (checked) Green else Color.White, CardShape)
+                                        .border(1.dp, Ink, CardShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (checked) {
+                                        Icon(Icons.Default.Check, null, tint = Ink, modifier = Modifier.size(11.dp))
+                                    }
+                                }
+                                Text(option.optionLabel, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            }
+                            OptionModifierLabel(option)?.let { modText ->
+                                Text(modText, color = Ink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 }
             }
-            UiType.NUMBER -> {
-                val qty = selection?.quantity ?: rule.minQuantity ?: 0
+
+            SelectionType.QUANTITY -> {
                 val min = rule.minQuantity ?: 0
-                val max = rule.maxQuantity ?: Int.MAX_VALUE
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    TextButton(onClick = { if (qty - 1 >= min) onQuantityChange(qty - 1) }, enabled = qty - 1 >= min) {
-                        Text("−", color = Ink, fontWeight = FontWeight.Bold)
-                    }
-                    Text("$qty", color = Ink, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = { if (qty + 1 <= max) onQuantityChange(qty + 1) }, enabled = qty + 1 <= max) {
-                        Text("+", color = Ink, fontWeight = FontWeight.Bold)
+                val max = rule.maxQuantity ?: 999
+                val qty = (selection?.quantity ?: min).coerceIn(min, max)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = rule.options.firstOrNull()?.let { opt ->
+                            OptionModifierLabel(opt)?.let { "${opt.optionLabel} ($it)" } ?: opt.optionLabel
+                        } ?: "Số lượng ($min–$max)",
+                        color = Ink,
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .background(Color.White, CardShape)
+                                .border(1.dp, Ink, CardShape)
+                                .clickable(enabled = qty > min) { onSetQuantity((qty - 1).coerceAtLeast(min)) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Remove, "Giảm", tint = Ink, modifier = Modifier.size(14.dp))
+                        }
+                        Text("$qty", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .background(GreenLight, CardShape)
+                                .border(1.dp, Ink, CardShape)
+                                .clickable(enabled = qty < max) { onSetQuantity((qty + 1).coerceAtMost(max)) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Add, "Tăng", tint = Ink, modifier = Modifier.size(14.dp))
+                        }
                     }
                 }
             }
-            UiType.TEXT -> CommissionField(selection?.text.orEmpty(), onTextChange, rule.configName)
+
+            SelectionType.TEXT_INPUT -> {
+                CommissionField(
+                    value = selection?.text.orEmpty(),
+                    onChange = onSetText,
+                    label = "Nhập ${rule.configName.lowercase()}"
+                )
+            }
         }
     }
 }
 
-private fun optionLabelWithPrice(option: PricingOption): String {
-    if (option.basePrice == 0L) return option.optionLabel
-    val suffix = when (option.modifierType) {
-        ModifierType.FLAT_ADD -> " (+${formatVndAmount(option.basePrice)})"
-        ModifierType.BASE_PERCENT -> " (+${option.basePrice}% of base)"
-        ModifierType.SUBTOTAL_PERCENT -> " (+${option.basePrice}% of subtotal)"
+@Composable
+private fun OptionPill(
+    option: PricingOption,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .background(if (selected) GreenLight else Color.White, CardShape)
+            .border(if (selected) 1.5.dp else 1.dp, Ink, CardShape)
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = option.optionLabel,
+            color = Ink,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        OptionModifierLabel(option)?.let { modText ->
+            Text(
+                text = modText,
+                color = Ink.copy(alpha = 0.78f),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
     }
-    return option.optionLabel + suffix
+}
+
+private fun OptionModifierLabel(option: PricingOption): String? = when (option.modifierType) {
+    ModifierType.FLAT_ADD -> if (option.basePrice == 0L) null else "+${formatVndAmount(option.basePrice)}"
+    ModifierType.BASE_PERCENT -> if (option.basePrice == 0L) null else "+${option.basePrice}% cơ bản"
+    ModifierType.SUBTOTAL_PERCENT -> if (option.basePrice == 0L) null else "+${option.basePrice}% tạm tính"
 }
