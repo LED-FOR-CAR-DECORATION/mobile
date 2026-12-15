@@ -2,6 +2,7 @@ package com.carled.app.presentation.screens.control
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -25,7 +26,8 @@ fun MirageControlScreen(
     back: () -> Unit,
     scanner: () -> Unit,
     openClaimDevice: () -> Unit = {},
-    openDeviceInfo: (String) -> Unit = {}
+    openDeviceInfo: (String) -> Unit = {},
+    firmwareUpdatesByDeviceId: Map<String, FirmwareUpdateNotice> = emptyMap()
 ) {
     val feedbackMessage by vm.feedbackMessage.collectAsState()
     val devicesState by ownedDevices.uiState.collectAsState()
@@ -53,7 +55,11 @@ fun MirageControlScreen(
                     .padding(8.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                DeviceSection(title = "Quản lý thiết bị", onAdd = openClaimDevice) {
+                DeviceSection(
+                    title = "Quản lý thiết bị",
+                    onAdd = openClaimDevice,
+                    showRedDot = firmwareUpdatesByDeviceId.isNotEmpty()
+                ) {
                     when (val state = devicesState) {
                         is OwnedDevicesUiState.Loading -> EmptyRow("Đang tải danh sách thiết bị…")
                         is OwnedDevicesUiState.Error -> EmptyRow(state.message)
@@ -91,9 +97,9 @@ fun MirageControlScreen(
                                     val isConnectedDevice = connectedMac != null && device.macAddress == connectedMac
                                     OwnedDeviceRow(
                                         label = device.deviceName,
-                                        serialNumber = device.serialNumber ?: "—",
                                         enabled = connectedMac == null || isConnectedDevice,
                                         connected = isConnectedDevice,
+                                        firmwareUpdate = firmwareUpdatesByDeviceId[device.id],
                                         onOpenInfo = { openDeviceInfo(device.id) }
                                     )
                                 }
@@ -187,9 +193,9 @@ private fun DevicePagerButton(
 @Composable
 private fun OwnedDeviceRow(
     label: String,
-    serialNumber: String,
     enabled: Boolean,
     connected: Boolean,
+    firmwareUpdate: FirmwareUpdateNotice? = null,
     onOpenInfo: () -> Unit
 ) {
     Row(
@@ -197,37 +203,36 @@ private fun OwnedDeviceRow(
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.45f)
             .flatSurface(color = Cream)
-            .padding(12.dp),
+            .clickable(enabled = enabled, onClick = onOpenInfo)
+            .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(label, color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(label, color = Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                if (firmwareUpdate != null) {
+                    Box(
+                        Modifier
+                            .size(9.dp)
+                            .background(ErrorRed, CircleShape)
+                            .border(1.dp, Ink, CircleShape)
+                    )
+                }
+            }
             Text(
-                if (connected) "Serial: $serialNumber · Đã kết nối" else "Serial: $serialNumber",
-                color = MirageMuted,
-                fontSize = 12.sp
+                if (connected) "● Đã kết nối Bluetooth" else "Nhấn để xem thông tin thiết bị",
+                color = if (connected) GreenDark else MirageMuted,
+                fontSize = 12.sp,
+                fontWeight = if (connected) FontWeight.Bold else FontWeight.Normal
             )
-        }
-        Spacer(Modifier.width(8.dp))
-
-        // Slimmer height using reduced vertical padding (4.dp)
-        Box(
-            Modifier
-                .hardSurface(
-                    color = if (enabled) GreenLight else MirageMuted.copy(alpha = 0.25f),
-                    offset = 4.dp,
-                    borderWidth = 2.dp
+            if (firmwareUpdate != null) {
+                Text(
+                    text = "Có firmware mới v${firmwareUpdate.targetVersion}",
+                    color = ErrorRed,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
                 )
-                .clickable(enabled = enabled, onClick = onOpenInfo)
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "Điều khiển",
-                color = Ink,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp
-            )
+            }
         }
     }
 }

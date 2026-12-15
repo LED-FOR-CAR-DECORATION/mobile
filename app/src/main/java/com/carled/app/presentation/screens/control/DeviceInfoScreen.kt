@@ -169,6 +169,10 @@ fun DeviceInfoScreen(
                         else -> HardButton(
                             text = "Kết nối với thiết bị",
                             onClick = {
+                                if (com.carled.app.data.repository.BleDeviceRepositoryImpl.isDemoMac(macAddress)) {
+                                    startConnect()
+                                    return@HardButton
+                                }
                                 val granted = blePermissions.all {
                                     ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
                                 }

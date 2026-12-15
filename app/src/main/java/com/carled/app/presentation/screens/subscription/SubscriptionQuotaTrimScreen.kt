@@ -1,6 +1,5 @@
 package com.carled.app.presentation.screens.subscription
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,13 +8,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.WarningAmber
@@ -25,28 +25,32 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.carled.app.domain.model.SubscriptionQuotaUiState
 import com.carled.app.domain.model.TextProfile
 import com.carled.app.presentation.components.DeviceSection
 import com.carled.app.presentation.components.HardButton
 import com.carled.app.presentation.components.HardStyle
-import com.carled.app.presentation.components.MirageBackground
 import com.carled.app.presentation.components.MirageMuted
 import com.carled.app.presentation.components.PixelPreview
 import com.carled.app.presentation.components.WindowFrame
 import com.carled.app.presentation.components.flatSurface
 import com.carled.app.presentation.components.hardSurface
 import com.carled.app.presentation.screens.main.PixelDraft
+import com.carled.app.presentation.screens.main.TextProfileLedPreview
 import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.ErrorRed
 import com.carled.app.presentation.theme.FieldGrey
@@ -62,24 +66,40 @@ fun SubscriptionQuotaTrimScreen(
     onRecheckPlan: () -> Unit,
     onLogout: () -> Unit
 ) {
-    BackHandler(enabled = true) {
-        // Bắt buộc chọn xóa đủ số lượng vượt giới hạn trước khi sử dụng app.
-    }
-
     var confirmDeleteDialog by remember { mutableStateOf(false) }
     var confirmLogoutDialog by remember { mutableStateOf(false) }
+    var manualRecheckPending by remember { mutableStateOf(false) }
+    var recheckNotice by remember { mutableStateOf<String?>(null) }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MirageBackground)
-            .systemBarsPadding()
+    LaunchedEffect(state.isChecking, state.requiresTrim, state.error) {
+        if (!state.isChecking && manualRecheckPending) {
+            manualRecheckPending = false
+            recheckNotice = if (state.requiresTrim && state.error == null) {
+                "Đã tải lại gói (${state.textProfilePlan.title}): số lượng hiện tại vẫn vượt giới hạn."
+            } else {
+                null
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = {
+            // Bắt buộc xóa đủ số lượng vượt giới hạn hoặc nâng cấp gói rồi nhấn "Tải lại".
+        },
+        properties = DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false
+        )
     ) {
         WindowFrame(
-            title = "Điều chỉnh dữ liệu theo gói",
+            title = "Vượt giới hạn gói đăng ký",
             onClose = null,
+            compact = true,
             fillContent = true,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .fillMaxHeight(0.88f),
             footer = {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -91,6 +111,14 @@ fun SubscriptionQuotaTrimScreen(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
+                    recheckNotice?.let { notice ->
+                        Text(
+                            text = notice,
+                            color = ErrorRed,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                     HardButton(
                         text = if (state.isDeleting) "Đang xóa…" else "Xác nhận xóa & tiếp tục",
                         onClick = { confirmDeleteDialog = true },
@@ -107,8 +135,12 @@ fun SubscriptionQuotaTrimScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         HardButton(
-                            text = if (state.isChecking) "Đang kiểm tra…" else "Kiểm tra lại gói",
-                            onClick = onRecheckPlan,
+                            text = if (state.isChecking) "Đang tải lại…" else "Tải lại",
+                            onClick = {
+                                manualRecheckPending = true
+                                recheckNotice = null
+                                onRecheckPlan()
+                            },
                             enabled = !state.isChecking && !state.isDeleting,
                             loading = state.isChecking,
                             filled = false,
@@ -131,41 +163,31 @@ fun SubscriptionQuotaTrimScreen(
                 }
             }
         ) {
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .hardSurface(color = Cream, offset = HardStyle.SmallOffset, borderWidth = 2.dp)
                     .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.WarningAmber,
-                        contentDescription = null,
-                        tint = ErrorRed,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = "Gói hội viên đã thay đổi hoặc hết hạn",
-                        color = Ink,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Default.WarningAmber,
+                    contentDescription = null,
+                    tint = ErrorRed,
+                    modifier = Modifier.size(20.dp)
+                )
                 Text(
-                    text = "Gói hiện tại (${state.textProfilePlan.title}) cho phép lưu tối đa ${state.textProfilePlan.limit} mẫu chữ (Text Profile) và ${state.diyDesignPlan.limit} bản vẽ DIY. Dữ liệu đang lưu trên thiết bị vượt quá giới hạn, vui lòng chọn các mục muốn xóa để tiếp tục sử dụng ứng dụng.",
-                    color = MirageMuted,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp
+                    text = "Dữ liệu vượt giới hạn gói hiện tại",
+                    color = Ink,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold
                 )
             }
 
             if (state.requiredTextProfileDeletions > 0) {
                 DeviceSection(
-                    title = "Mẫu chữ (Text Profile) · ${state.textProfiles.size}/${state.textProfilePlan.limit}"
+                    title = "Mẫu chữ · ${state.textProfiles.size}/${state.textProfilePlan.limit}"
                 ) {
                     QuotaStatusPill(
                         requiredDeletions = state.requiredTextProfileDeletions,
@@ -183,7 +205,10 @@ fun SubscriptionQuotaTrimScreen(
                                 profile = profile,
                                 markedForDeletion = profile.id in state.selectedTextProfileIds,
                                 enabled = !state.isDeleting && !state.isChecking,
-                                onToggle = { onToggleTextProfile(profile.id) }
+                                onToggle = {
+                                    recheckNotice = null
+                                    onToggleTextProfile(profile.id)
+                                }
                             )
                         }
                     }
@@ -210,7 +235,10 @@ fun SubscriptionQuotaTrimScreen(
                                 draft = draft,
                                 markedForDeletion = draft.id in state.selectedDiyDraftIds,
                                 enabled = !state.isDeleting && !state.isChecking,
-                                onToggle = { onToggleDiyDraft(draft.id) }
+                                onToggle = {
+                                    recheckNotice = null
+                                    onToggleDiyDraft(draft.id)
+                                }
                             )
                         }
                     }
@@ -229,58 +257,107 @@ fun SubscriptionQuotaTrimScreen(
     }
 
     if (confirmDeleteDialog) {
-        AlertDialog(
+        Dialog(
             onDismissRequest = { if (!state.isDeleting) confirmDeleteDialog = false },
-            title = { Text("Xác nhận xóa vĩnh viễn?", color = Ink, fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    buildConfirmDeleteMessage(state),
-                    color = Ink
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !state.isDeleting,
-                    onClick = {
-                        confirmDeleteDialog = false
-                        onConfirmDelete()
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            WindowFrame(
+                title = "Xác nhận xóa",
+                onClose = { if (!state.isDeleting) confirmDeleteDialog = false },
+                compact = true,
+                modifier = Modifier
+                    .fillMaxWidth(0.86f)
+                    .widthIn(max = 360.dp),
+                footer = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HardButton(
+                            text = "Hủy",
+                            onClick = { confirmDeleteDialog = false },
+                            enabled = !state.isDeleting,
+                            filled = false,
+                            shadowOffset = HardStyle.SmallOffset,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                        )
+                        HardButton(
+                            text = "Xóa",
+                            onClick = {
+                                confirmDeleteDialog = false
+                                onConfirmDelete()
+                            },
+                            enabled = !state.isDeleting,
+                            filled = true,
+                            shadowOffset = HardStyle.SmallOffset,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                        )
                     }
-                ) {
-                    Text("Xác nhận xóa", color = ErrorRed, fontWeight = FontWeight.Bold)
                 }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !state.isDeleting,
-                    onClick = { confirmDeleteDialog = false }
-                ) {
-                    Text("Quay lại")
-                }
+            ) {
+                Text(
+                    text = buildConfirmDeleteMessage(state),
+                    color = Ink,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
-        )
+        }
     }
 
     if (confirmLogoutDialog) {
-        AlertDialog(
+        Dialog(
             onDismissRequest = { confirmLogoutDialog = false },
-            title = { Text("Đăng xuất?", color = Ink, fontWeight = FontWeight.Bold) },
-            text = { Text("Các bản vẽ và mẫu chữ vẫn được giữ nguyên trên điện thoại.", color = Ink) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmLogoutDialog = false
-                        onLogout()
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            WindowFrame(
+                title = "Đăng xuất",
+                onClose = { confirmLogoutDialog = false },
+                compact = true,
+                modifier = Modifier
+                    .fillMaxWidth(0.86f)
+                    .widthIn(max = 360.dp),
+                footer = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HardButton(
+                            text = "Hủy",
+                            onClick = { confirmLogoutDialog = false },
+                            filled = false,
+                            shadowOffset = HardStyle.SmallOffset,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                        )
+                        HardButton(
+                            text = "Đăng xuất",
+                            onClick = {
+                                confirmLogoutDialog = false
+                                onLogout()
+                            },
+                            filled = true,
+                            shadowOffset = HardStyle.SmallOffset,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                        )
                     }
-                ) {
-                    Text("Đăng xuất", color = ErrorRed, fontWeight = FontWeight.Bold)
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmLogoutDialog = false }) {
-                    Text("Hủy")
-                }
+            ) {
+                Text(
+                    text = "Đăng xuất khỏi tài khoản hiện tại?",
+                    color = Ink,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
-        )
+        }
     }
 }
 
@@ -324,44 +401,49 @@ private fun SelectableTextProfileCard(
     enabled: Boolean,
     onToggle: () -> Unit
 ) {
-    val cardBg = if (markedForDeletion) Cream else GreenLight.copy(alpha = 0.25f)
-    val borderColor = if (markedForDeletion) ErrorRed else Ink
+    val cardBg = if (markedForDeletion) Color(0xFFFFEFEF) else Cream
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(cardBg)
-            .border(if (markedForDeletion) 2.dp else 1.5.dp, borderColor)
+            .flatSurface(color = cardBg, borderWidth = if (markedForDeletion) 2.dp else 1.5.dp)
             .clickable(enabled = enabled, onClick = onToggle)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        SelectionCheckboxSquare(checked = markedForDeletion)
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = profile.name,
-                color = Ink,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = profile.text,
-                color = Ink,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "${if (profile.size == 2) "10×14" else "5×7"} · ${modeLabel(profile.mode)}",
-                color = MirageMuted,
-                fontSize = 11.sp
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SelectionCheckboxSquare(checked = markedForDeletion)
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = profile.name,
+                    color = Ink,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 128.dp)
+                )
+                Text(
+                    text = "· ${profile.text.ifBlank { "(Trống)" }}",
+                    color = Ink.copy(alpha = 0.72f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
-        Spacer(Modifier.width(8.dp))
-        StatusBadge(markedForDeletion = markedForDeletion)
+
+        TextProfileLedPreview(profile = profile)
     }
 }
 
@@ -372,25 +454,55 @@ private fun SelectableDiyDraftCard(
     enabled: Boolean,
     onToggle: () -> Unit
 ) {
-    val cardBg = if (markedForDeletion) Cream else GreenLight.copy(alpha = 0.25f)
-    val borderColor = if (markedForDeletion) ErrorRed else Ink
+    val cardBg = if (markedForDeletion) Color(0xFFFFEFEF) else Cream
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(cardBg)
-            .border(if (markedForDeletion) 2.dp else 1.5.dp, borderColor)
+            .flatSurface(color = cardBg, borderWidth = if (markedForDeletion) 2.dp else 1.5.dp)
             .clickable(enabled = enabled, onClick = onToggle)
             .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        SelectionCheckboxSquare(checked = markedForDeletion)
-        Spacer(Modifier.width(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SelectionCheckboxSquare(checked = markedForDeletion)
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = draft.name,
+                    color = Ink,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 160.dp)
+                )
+                Text(
+                    text = "· ${draft.document.width}×${draft.document.height}",
+                    color = Ink.copy(alpha = 0.72f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
         Box(
             modifier = Modifier
-                .size(56.dp)
-                .flatSurface(color = Cream, borderWidth = HardStyle.Border)
-                .padding(3.dp),
+                .fillMaxWidth()
+                .height(96.dp)
+                .background(Color(0xFF050706))
+                .border(1.5.dp, Ink)
+                .padding(4.dp),
             contentAlignment = Alignment.Center
         ) {
             PixelPreview(
@@ -398,24 +510,6 @@ private fun SelectableDiyDraftCard(
                 modifier = Modifier.fillMaxSize()
             )
         }
-        Spacer(Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = draft.name,
-                color = Ink,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "${draft.document.width}×${draft.document.height} · Bản vẽ DIY",
-                color = MirageMuted,
-                fontSize = 12.sp
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        StatusBadge(markedForDeletion = markedForDeletion)
     }
 }
 
@@ -439,29 +533,6 @@ private fun SelectionCheckboxSquare(checked: Boolean) {
     }
 }
 
-@Composable
-private fun StatusBadge(markedForDeletion: Boolean) {
-    Box(
-        modifier = Modifier
-            .background(if (markedForDeletion) ErrorRed else GreenLight)
-            .border(1.dp, Ink)
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-    ) {
-        Text(
-            text = if (markedForDeletion) "SẼ XÓA" else "GIỮ LẠI",
-            color = if (markedForDeletion) Cream else Ink,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.ExtraBold
-        )
-    }
-}
-
-private fun modeLabel(mode: String): String = when (mode) {
-    "static" -> "Đứng yên"
-    "blink" -> "Nhấp nháy"
-    else -> "Cuộn trái"
-}
-
 private fun buildFooterSummary(state: SubscriptionQuotaUiState): String {
     val parts = mutableListOf<String>()
     if (state.requiredTextProfileDeletions > 0) {
@@ -476,12 +547,11 @@ private fun buildFooterSummary(state: SubscriptionQuotaUiState): String {
 private fun buildConfirmDeleteMessage(state: SubscriptionQuotaUiState): String {
     val parts = mutableListOf<String>()
     if (state.selectedTextProfileIds.isNotEmpty()) {
-        parts += "${state.selectedTextProfileIds.size} mẫu chữ (Text Profile)"
+        parts += "${state.selectedTextProfileIds.size} mẫu chữ"
     }
     if (state.selectedDiyDraftIds.isNotEmpty()) {
         parts += "${state.selectedDiyDraftIds.size} bản vẽ DIY"
     }
-    val targets = parts.joinToString(" và ")
-    return "Bạn sắp xóa vĩnh viễn $targets khỏi điện thoại để phù hợp với giới hạn gói hiện tại. Hành động này không thể hoàn tác."
+    return "Xóa vĩnh viễn ${parts.joinToString(" và ")} đã chọn?"
 }
 

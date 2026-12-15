@@ -1,6 +1,7 @@
 package com.carled.app.presentation.screens.main
 
 import android.content.Context
+import com.carled.app.core.di.ServiceLocator
 import com.carled.app.domain.model.DiyDesignPlan
 import com.carled.app.domain.model.DiyDesignPlanProvider
 import com.carled.app.domain.model.PendingDiyDesignPlans
@@ -20,15 +21,26 @@ interface DiyDraftRepository {
 
 class PixelDraftStore(
     context: Context,
-    private val plans: DiyDesignPlanProvider = PendingDiyDesignPlans
+    private val plans: DiyDesignPlanProvider = PendingDiyDesignPlans,
+    private val accountId: String? = null
 ) : DiyDraftRepository {
     private val prefs = context.applicationContext.getSharedPreferences("mirage_pixel_studio", Context.MODE_PRIVATE)
+
+    private fun resolvedAccountId(): String? =
+        accountId?.takeIf { it.isNotBlank() }
+            ?: runCatching { ServiceLocator.userPreferences.getUserId()?.takeIf { it.isNotBlank() } }.getOrNull()
+
+    private fun draftsKey(): String =
+        resolvedAccountId()?.let { "drafts:account:$it" } ?: "drafts"
+
+    private fun palettesKey(): String =
+        resolvedAccountId()?.let { "palettes:account:$it" } ?: "palettes"
 
     override fun plan(): DiyDesignPlan = plans.currentPlan()
 
     override fun drafts(): List<PixelDraft> = synchronized(lock) { readDrafts() }
 
-    private fun readDrafts(): List<PixelDraft> = decodeArray(prefs.getString("drafts", "[]")!!) { item ->
+    private fun readDrafts(): List<PixelDraft> = decodeArray(prefs.getString(draftsKey(), "[]")!!) { item ->
         val w = item.getInt("width"); val h = item.getInt("height")
         val pixels = item.getJSONArray("pixels"); val texts = item.optJSONArray("texts") ?: JSONArray()
         PixelDraft(item.getString("id"), item.getString("name"), PixelDocument(
@@ -63,7 +75,7 @@ class PixelDraftStore(
         writeDrafts(readDrafts().filterNot { it.id == id })
     }
     fun palettes(): List<PixelPalette> {
-        val saved = prefs.getString("palettes", null) ?: return listOf(PixelPalette("mirage", "Mirage Retro",
+        val saved = prefs.getString(palettesKey(), null) ?: return listOf(PixelPalette("mirage", "Mirage Retro",
             listOf(0xff89c89b.toInt(), 0xff111111.toInt(), 0xffffffff.toInt(), 0xfff3c7c7.toInt(), 0xffffd966.toInt(), 0xff66bbff.toInt())))
         return decodeArray(saved) { item ->
             val c = item.getJSONArray("colors")
@@ -73,7 +85,7 @@ class PixelDraftStore(
     fun savePalettes(palettes: List<PixelPalette>) {
         val array = JSONArray()
         palettes.forEach { array.put(JSONObject().put("id", it.id).put("name", it.name).put("colors", JSONArray(it.colors))) }
-        check(prefs.edit().putString("palettes", array.toString()).commit()) { "Không thể lưu bảng màu" }
+        check(prefs.edit().putString(palettesKey(), array.toString()).commit()) { "Không thể lưu bảng màu" }
     }
     private fun writeDrafts(entries: List<PixelDraft>) {
         val array = JSONArray()
@@ -84,7 +96,7 @@ class PixelDraftStore(
             array.put(JSONObject().put("id", d.id).put("name", d.name).put("width", d.document.width).put("height", d.document.height)
                 .put("pixels", JSONArray(d.document.pixels)).put("texts", texts))
         }
-        check(prefs.edit().putString("drafts", array.toString()).commit()) { "Không thể lưu bản nháp" }
+        check(prefs.edit().putString(draftsKey(), array.toString()).commit()) { "Không thể lưu bản nháp" }
     }
     private fun <T> decodeArray(json: String, parse: (JSONObject) -> T): List<T> {
         val array = JSONArray(json)

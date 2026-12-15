@@ -70,7 +70,7 @@ class SubscriptionQuotaTest {
     private fun sampleDraft(id: String) = PixelDraft(
         id = id,
         name = "Draft $id",
-        document = PixelDocument(width = 8, height = 8, pixels = List(64) { 0 })
+        document = PixelDocument(width = 32, height = 32)
     )
 
     private fun subscription(
@@ -261,6 +261,32 @@ class SubscriptionQuotaTest {
         assertFalse(state.verifiedFromServer)
         assertFalse(state.requiresTrim)
         assertNull(state.error)
+    }
+
+    @Test
+    fun recheckAfterUpgradingSubscriptionClearsTrimRequirement() = runBlocking {
+        val repo = FakeSubscriptionRepository(Resource.Success(emptyList()))
+        val coordinator = coordinatorWith(
+            repo = repo,
+            profiles = (1..5).map { sampleProfile("p$it") },
+            drafts = (1..5).map { sampleDraft("d$it") }
+        )
+
+        val blocked = coordinator.checkQuota(SubscriptionQuotaUiState())
+        assertTrue(blocked.requiresTrim)
+        assertEquals(2, blocked.requiredTextProfileDeletions)
+        assertEquals(2, blocked.requiredDiyDraftDeletions)
+
+        // Customer buys a higher subscription on Web, then taps "Tải lại" (or resumes app)
+        repo.response = Resource.Success(listOf(subscription(2L, "Gói Pro", 10, 10)))
+        val refreshed = coordinator.checkQuota(blocked)
+
+        assertTrue(refreshed.verifiedFromServer)
+        assertFalse(refreshed.requiresTrim)
+        assertEquals(0, refreshed.requiredTextProfileDeletions)
+        assertEquals(0, refreshed.requiredDiyDraftDeletions)
+        assertEquals(5, refreshed.textProfiles.size)
+        assertEquals(5, refreshed.diyDrafts.size)
     }
 }
 

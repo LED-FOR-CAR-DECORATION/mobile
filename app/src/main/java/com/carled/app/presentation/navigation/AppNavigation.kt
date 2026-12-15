@@ -10,8 +10,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -38,12 +41,15 @@ import com.carled.app.presentation.screens.main.HOME_TAB_HOME
 import com.carled.app.presentation.screens.main.HOME_TAB_LIBRARY
 import com.carled.app.presentation.screens.main.MirageEffectScreen
 import com.carled.app.presentation.screens.main.MirageHomeScreen
+import com.carled.app.presentation.screens.main.PixelDraftStore
 import com.carled.app.presentation.screens.marquee.*
 import com.carled.app.presentation.screens.scan.ScanViewModel
 import com.carled.app.presentation.screens.staff.StaffOrderFulfillmentScreen
 import com.carled.app.presentation.screens.staff.StaffOrderFulfillmentViewModel
 import com.carled.app.presentation.screens.staff.StaffOrdersScreen
 import com.carled.app.presentation.screens.staff.StaffOrdersViewModel
+import com.carled.app.presentation.screens.subscription.SubscriptionQuotaTrimScreen
+import com.carled.app.presentation.screens.subscription.SubscriptionQuotaViewModel
 import com.carled.app.presentation.screens.upload.*
 import com.carled.app.presentation.screens.vehicle.VehicleSlotsScreen
 import com.carled.app.presentation.screens.vehicle.VehicleSlotsViewModel
@@ -103,14 +109,96 @@ fun AppNavigation(
         )
     } else null
 
+    val quotaVm: SubscriptionQuotaViewModel? = if (accountId != null && !isStaffUser) {
+        viewModel(
+            key = "subscription_quota:$accountId",
+            factory = factory {
+                SubscriptionQuotaViewModel(
+                    subscriptionRepository = ServiceLocator.subscriptionRepository,
+                    textProfilePlanProvider = ServiceLocator.textProfilePlanProvider,
+                    diyDesignPlanProvider = ServiceLocator.diyDesignPlanProvider,
+                    textProfileRepository = TextProfileStore(context, accountId, ServiceLocator.textProfilePlanProvider),
+                    diyDraftRepository = PixelDraftStore(context, ServiceLocator.diyDesignPlanProvider, accountId)
+                )
+            }
+        )
+    } else null
+
+    val firmwareAutoCheckVm: FirmwareAutoCheckViewModel? = if (accountId != null && !isStaffUser) {
+        viewModel(
+            key = "firmware_auto_check:$accountId",
+            factory = factory {
+                FirmwareAutoCheckViewModel(
+                    firmwareRepository = ServiceLocator.firmwareRepository,
+                    firmwareBleClient = ServiceLocator.firmwareBleClient,
+                    dismissalStore = SharedPrefsFirmwareDismissalStore(context)
+                )
+            }
+        )
+    } else null
+
+    val ownedDevicesState by ownedDevices.uiState.collectAsState()
+    val loadedOwnedDevices = (ownedDevicesState as? OwnedDevicesUiState.Loaded)?.devices.orEmpty()
+    val bleConnectionState by control.connectionState.collectAsState()
+    val connectedBleMac = (bleConnectionState as? ConnectionState.Connected)?.deviceAddress
+    val latestOwnedDevices by rememberUpdatedState(loadedOwnedDevices)
+    val latestConnectedMac by rememberUpdatedState(connectedBleMac)
+
+    val quotaState = quotaVm?.uiState?.collectAsState()?.value
+    val firmwareAutoCheckState = firmwareAutoCheckVm?.uiState?.collectAsState()?.value
+    val firmwareUpdatesByDeviceId = firmwareAutoCheckState?.availableByDeviceId.orEmpty()
+
     var homeTab by rememberSaveable { mutableIntStateOf(HOME_TAB_HOME) }
+    var quotaRefreshTick by remember { mutableIntStateOf(0) }
+
+    val onQuotaVerified: () -> Unit = {
+        marquee?.reloadProfiles()
+        quotaRefreshTick++
+    }
 
     LaunchedEffect(marquee) { marquee?.refreshPlan() }
+
+    LaunchedEffect(quotaVm, accountId) {
+        quotaVm?.checkQuota(onVerified = onQuotaVerified)
+    }
+
+    LaunchedEffect(firmwareAutoCheckVm, loadedOwnedDevices) {
+        if (loadedOwnedDevices.isNotEmpty()) {
+            firmwareAutoCheckVm?.checkDevices(loadedOwnedDevices, latestConnectedMac)
+        }
+    }
+
+    LaunchedEffect(firmwareAutoCheckVm, connectedBleMac) {
+        if (connectedBleMac != null && latestOwnedDevices.isNotEmpty()) {
+            firmwareAutoCheckVm?.checkDevices(latestOwnedDevices, connectedBleMac, delayMs = 600L)
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, quotaVm, firmwareAutoCheckVm) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                quotaVm?.checkQuota(onVerified = onQuotaVerified)
+                if (latestOwnedDevices.isNotEmpty()) {
+                    firmwareAutoCheckVm?.checkDevices(latestOwnedDevices, latestConnectedMac)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     var backNavigationInFlight by remember { mutableStateOf(false) }
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     LaunchedEffect(currentBackStackEntry) {
         backNavigationInFlight = false
+        val route = currentBackStackEntry?.destination?.route
+        if (route == NavRoute.Main.route || route == NavRoute.Library.route || route == NavRoute.Commission.route) {
+            quotaVm?.checkQuota(onVerified = onQuotaVerified)
+            if (latestOwnedDevices.isNotEmpty()) {
+                firmwareAutoCheckVm?.checkDevices(latestOwnedDevices, latestConnectedMac)
+            }
+        }
     }
     val goBack: () -> Unit = {
         if (!backNavigationInFlight) {
@@ -247,7 +335,9 @@ fun AppNavigation(
                 tab = homeTab,
                 onTabChange = { homeTab = it },
                 onLogout = logout,
-                onOpenDeviceTab = goConnectDevice
+                onOpenDeviceTab = goConnectDevice,
+                quotaRefreshKey = quotaRefreshTick,
+                firmwareUpdatesByDeviceId = firmwareUpdatesByDeviceId
             )
         }
         composable(NavRoute.Library.route) {
@@ -261,7 +351,9 @@ fun AppNavigation(
                 tab = HOME_TAB_LIBRARY,
                 onTabChange = { homeTab = it },
                 onLogout = logout,
-                onOpenDeviceTab = goConnectDevice
+                onOpenDeviceTab = goConnectDevice,
+                quotaRefreshKey = quotaRefreshTick,
+                firmwareUpdatesByDeviceId = firmwareUpdatesByDeviceId
             )
         }
         composable(NavRoute.Commission.route) {
@@ -275,7 +367,9 @@ fun AppNavigation(
                 tab = HOME_TAB_COMMISSION,
                 onTabChange = { homeTab = it },
                 onLogout = logout,
-                onOpenDeviceTab = goConnectDevice
+                onOpenDeviceTab = goConnectDevice,
+                quotaRefreshKey = quotaRefreshTick,
+                firmwareUpdatesByDeviceId = firmwareUpdatesByDeviceId
             )
         }
         composable(NavRoute.Effect.route) { MirageEffectScreen(control, goBack, goConnectDevice) }
@@ -457,6 +551,45 @@ fun AppNavigation(
             }
         }
     }
+
+    if (quotaVm != null && quotaState != null && quotaState.requiresTrim) {
+        SubscriptionQuotaTrimScreen(
+            state = quotaState,
+            onToggleTextProfile = quotaVm::toggleTextProfile,
+            onToggleDiyDraft = quotaVm::toggleDiyDraft,
+            onConfirmDelete = {
+                quotaVm.confirmTrim {
+                    marquee?.reloadProfiles()
+                    quotaRefreshTick++
+                }
+            },
+            onRecheckPlan = {
+                quotaVm.checkQuota(onVerified = onQuotaVerified)
+            },
+            onLogout = logout
+        )
+    }
+
+    val currentRoute = currentBackStackEntry?.destination?.route
+    val canShowFirmwareModal = quotaState?.requiresTrim != true &&
+        currentRoute != NavRoute.Login.route &&
+        currentRoute != NavRoute.DeviceInfo.route
+    val modalFirmwareNotice = firmwareAutoCheckState?.modalNotice
+    if (canShowFirmwareModal && firmwareAutoCheckVm != null && modalFirmwareNotice != null) {
+        FirmwareUpdateNoticeModal(
+            notice = modalFirmwareNotice,
+            totalUpdates = firmwareAutoCheckState.updateCount,
+            onUpdateNow = {
+                firmwareAutoCheckVm.acknowledgeForNavigation()
+                navController.navigate(NavRoute.DeviceInfo.create(modalFirmwareNotice.deviceId)) {
+                    launchSingleTop = true
+                }
+            },
+            onDismissLater = {
+                firmwareAutoCheckVm.dismissForLater(modalFirmwareNotice)
+            }
+        )
+    }
 }
 
 @Composable
@@ -470,7 +603,9 @@ private fun HomeRoute(
     tab: Int,
     onTabChange: (Int) -> Unit,
     onLogout: () -> Unit,
-    onOpenDeviceTab: () -> Unit
+    onOpenDeviceTab: () -> Unit,
+    quotaRefreshKey: Int = 0,
+    firmwareUpdatesByDeviceId: Map<String, FirmwareUpdateNotice> = emptyMap()
 ) {
     val controlState by control.uiState.collectAsState()
     val connected = controlState.connectionState is ConnectionState.Connected
@@ -500,7 +635,9 @@ private fun HomeRoute(
         openClaimDevice = { navController.navigate(NavRoute.ClaimDevice.route) },
         openDeviceInfo = { id -> navController.navigate(NavRoute.DeviceInfo.create(id)) },
         selectedTab = tab,
-        onTabSelected = onTabChange
+        onTabSelected = onTabChange,
+        quotaRefreshKey = quotaRefreshKey,
+        firmwareUpdatesByDeviceId = firmwareUpdatesByDeviceId
     )
 }
 
