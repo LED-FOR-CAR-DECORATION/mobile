@@ -18,6 +18,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Slideshow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -335,6 +338,29 @@ fun MirageHomeScreen(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f),
                                         )
+                                        Spacer(Modifier.width(8.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .hardSurface(color = Cream, offset = 2.dp, borderWidth = 2.dp)
+                                                .clickable(
+                                                    enabled = marquee != null && !profilesState.busy,
+                                                    onClickLabel = "Làm mới mẫu chữ cá nhân"
+                                                ) { marquee?.refreshProfiles() }
+                                                .testTag("refreshProfiles"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (profilesState.busy) {
+                                                CircularProgressIndicator(Modifier.size(16.dp), color = Ink, strokeWidth = 2.dp)
+                                            } else {
+                                                Icon(
+                                                    Icons.Default.Refresh,
+                                                    contentDescription = "Làm mới mẫu chữ cá nhân",
+                                                    tint = Ink,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
                                         Spacer(Modifier.width(8.dp))
                                         Box(
                                             modifier = Modifier

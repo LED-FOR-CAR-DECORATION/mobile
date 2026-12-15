@@ -335,6 +335,11 @@ internal class ProjectionController(
      * được LED lưu lại nên ở trên màn cho tới khi chọn nội dung khác.
      */
     fun quickProjectDraft(draft: PixelDraft) {
+        // Kiểm tra trước khi chuẩn bị ảnh: nếu không, bước chuẩn bị xong sẽ ghi đè thông báo lỗi.
+        if (ble.getConnectionState().value !is ConnectionState.Connected) {
+            _state.update { it.copy(status = QuickProjectionStatus.Error("Kết nối thiết bị LED trước khi chiếu.")) }
+            return
+        }
         prepareDraft(draft)
         startProjection()
     }

@@ -14,29 +14,29 @@ enum class VehicleSignalSlot(
     HAZARD(
         slotId = 3,
         wireName = "hazard",
-        label = "Dừng xe (Hazard)",
-        subtitle = "Ưu tiên #1 · Cảnh báo khẩn cấp 2 bên",
+        label = "Dừng xe",
+        subtitle = "Cảnh báo khẩn cấp 2 bên",
         priorityRank = 1
     ),
     REVERSE(
         slotId = 4,
         wireName = "reverse",
-        label = "Lùi xe (Reverse)",
-        subtitle = "Ưu tiên #2 · Khi xe vào số lùi",
+        label = "Lùi xe",
+        subtitle = "Khi xe vào số lùi",
         priorityRank = 2
     ),
     LEFT(
         slotId = 1,
         wireName = "left",
-        label = "Rẽ trái (Left)",
-        subtitle = "Ưu tiên #3 · Khi bật xi-nhan trái",
+        label = "Rẽ trái",
+        subtitle = "Khi bật xi-nhan trái",
         priorityRank = 3
     ),
     RIGHT(
         slotId = 2,
         wireName = "right",
-        label = "Rẽ phải (Right)",
-        subtitle = "Ưu tiên #4 · Khi bật xi-nhan phải",
+        label = "Rẽ phải",
+        subtitle = "Khi bật xi-nhan phải",
         priorityRank = 4
     );
 

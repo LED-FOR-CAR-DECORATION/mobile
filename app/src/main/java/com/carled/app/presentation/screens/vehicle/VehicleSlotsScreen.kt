@@ -174,19 +174,7 @@ fun VehicleSlotsScreen(
             item {
                 MirageCard(color = Cream) {
                     Text(
-                        text = "Thứ tự ưu tiên tín hiệu CAN",
-                        fontWeight = FontWeight.Black,
-                        fontSize = 13.sp,
-                        color = Ink
-                    )
-                    Text(
-                        text = "Dừng xe (Hazard) → Lùi xe → Rẽ trái / Rẽ phải → Ảnh mặc định đang chiếu.",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Ink
-                    )
-                    Text(
-                        text = "Hỗ trợ ảnh tĩnh & GIF động (tối đa ${VehicleSignalSlot.MAX_FRAMES} frame/slot). Ảnh được lưu trực tiếp trong LED, không cần mở điện thoại khi lái xe.",
+                        text = "Hỗ trợ ảnh tĩnh & GIF động (tối đa ${VehicleSignalSlot.MAX_FRAMES} khung hình cho mỗi tín hiệu). Ảnh được lưu trực tiếp trong LED, không cần mở điện thoại khi lái xe.",
                         fontSize = 11.sp,
                         color = MirageMuted
                     )
@@ -264,7 +252,7 @@ fun VehicleSlotsScreen(
             containerColor = Color.White,
             title = { Text("Khôi phục tất cả tín hiệu CAN?", fontWeight = FontWeight.Black, color = Ink) },
             text = {
-                Text("Tất cả 4 slot (Hazard, Lùi, Rẽ trái, Rẽ phải) sẽ xóa ảnh tùy chỉnh trên LED và quay về mũi tên mặc định của firmware.")
+                Text("Cả 4 tín hiệu (Dừng xe, Lùi xe, Rẽ trái, Rẽ phải) sẽ xóa ảnh tùy chỉnh trên LED và quay về mũi tên mặc định của firmware.")
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -315,7 +303,7 @@ private fun ConnectionBannerCard(
                 Text(
                     text = when {
                         connected == null -> "Kết nối Bluetooth để nạp hoặc xóa ảnh tín hiệu CAN."
-                        isSyncing -> "Đang đồng bộ trạng thái slot từ LED..."
+                        isSyncing -> "Đang đồng bộ trạng thái tín hiệu từ LED..."
                         else -> connected.deviceAddress
                     },
                     fontSize = 11.sp,
@@ -443,9 +431,9 @@ private fun VehicleSlotCard(
                     )
                     val srcLabel = if (row.savedConfig.sourceType == VehicleSlotSourceType.GALLERY) "Kho ảnh" else "Thư viện máy"
                     val frameLabel = if (row.savedConfig.frameCount > 1) {
-                        "GIF ${row.savedConfig.frameCount} frame"
+                        "GIF ${row.savedConfig.frameCount} khung hình"
                     } else {
-                        "Ảnh tĩnh 1 frame"
+                        "Ảnh tĩnh 1 khung hình"
                     }
                     Text(
                         text = "$srcLabel · $frameLabel",
@@ -673,9 +661,9 @@ private fun GalleryCharacterPickerDialog(
                                 )
                                 Text(
                                     text = if (ch.frameCount > VehicleSignalSlot.MAX_FRAMES) {
-                                        "${ch.frameCount} frame → tối ưu ${VehicleSignalSlot.MAX_FRAMES} frame"
+                                        "${ch.frameCount} khung hình → rút gọn còn ${VehicleSignalSlot.MAX_FRAMES}"
                                     } else {
-                                        "${ch.frameCount} frame"
+                                        "${ch.frameCount} khung hình"
                                     },
                                     fontSize = 10.sp,
                                     color = MirageMuted
@@ -759,11 +747,11 @@ private fun SlotDraftConfirmDialog(
 
             val sizeKb = draft.frameCount * 4
             val frameInfo = if (draft.originalFrameCount > VehicleSignalSlot.MAX_FRAMES) {
-                "GIF ${draft.originalFrameCount} frame → tự rút gọn còn ${draft.frameCount} frame (${draft.frameDelayMs} ms) · ~${sizeKb} KB Flash"
+                "GIF ${draft.originalFrameCount} khung hình → tự rút gọn còn ${draft.frameCount} (${draft.frameDelayMs} ms) · ~${sizeKb} KB bộ nhớ LED"
             } else if (draft.frameCount > 1) {
-                "GIF động ${draft.frameCount} frame (${draft.frameDelayMs} ms) · ~${sizeKb} KB Flash"
+                "GIF động ${draft.frameCount} khung hình (${draft.frameDelayMs} ms) · ~${sizeKb} KB bộ nhớ LED"
             } else {
-                "Ảnh tĩnh 64×32 · ~${sizeKb} KB Flash"
+                "Ảnh tĩnh 64×32 · ~${sizeKb} KB bộ nhớ LED"
             }
             Text(
                 text = frameInfo,

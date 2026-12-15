@@ -452,7 +452,7 @@ class VehicleSlotsViewModel(
         if (conn == null) {
             _uiState.update {
                 it.copy(
-                    bannerMessage = "Hãy kết nối Bluetooth với bảng LED trước khi lưu ảnh vào slot CAN.",
+                    bannerMessage = "Hãy kết nối Bluetooth với bảng LED trước khi lưu ảnh cho tín hiệu CAN.",
                     bannerIsError = true
                 )
             }
@@ -525,15 +525,15 @@ class VehicleSlotsViewModel(
                                 it.copy(
                                     draft = null,
                                     busySlot = null,
-                                    bannerMessage = "Đã lưu \"${draft.displayName}\" (${docs.size} frame) cho ${draft.slot.label} trên bảng LED!",
+                                    bannerMessage = "Đã lưu \"${draft.displayName}\" (${docs.size} khung hình) cho ${draft.slot.label} trên bảng LED!",
                                     bannerIsError = false
                                 )
                             }
                         }
                         is TelemetryEvent.SlotUploadError -> {
                             val msg = when (res.error) {
-                                "max_4_frames" -> "Slot CAN chỉ hỗ trợ tối đa 4 khung hình GIF."
-                                "flash_write_fail" -> "Không ghi được vào bộ nhớ Flash của LED. Hãy thử ảnh ít khung hình hơn."
+                                "max_4_frames" -> "Mỗi tín hiệu CAN chỉ hỗ trợ tối đa 4 khung hình GIF."
+                                "flash_write_fail" -> "Không ghi được vào bộ nhớ của LED. Hãy thử ảnh ít khung hình hơn."
                                 else -> "LED báo lỗi: ${res.error}"
                             }
                             _uiState.update {
