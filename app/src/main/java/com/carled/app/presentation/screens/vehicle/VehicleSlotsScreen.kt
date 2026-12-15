@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -30,12 +32,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.AddPhotoAlternate
-import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -48,6 +51,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,11 +73,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import com.carled.app.core.di.ServiceLocator
+import com.carled.app.data.local.TextProfileStore
 import com.carled.app.domain.model.CustomerOwnedCharacterResponse
+import com.carled.app.domain.model.TextProfile
 import com.carled.app.domain.model.VehicleSignalSlot
 import com.carled.app.domain.model.VehicleSlotSourceType
 import com.carled.app.domain.model.ble.ConnectionState
-import com.carled.app.presentation.screens.upload.PhotoFit
+import com.carled.app.presentation.components.EmptyRow
 import com.carled.app.presentation.components.MirageBackground
 import com.carled.app.presentation.components.MirageBar
 import com.carled.app.presentation.components.MirageButton
@@ -81,9 +88,29 @@ import com.carled.app.presentation.components.MirageCard
 import com.carled.app.presentation.components.MirageInk
 import com.carled.app.presentation.components.MirageMuted
 import com.carled.app.presentation.components.MirageSage
+import com.carled.app.presentation.components.PixelPreview
+import com.carled.app.presentation.components.WindowFrame
+import com.carled.app.presentation.components.flatSurface
+import com.carled.app.presentation.components.hardSurface
+import com.carled.app.presentation.screens.library.ownedCharacterSourceLabel
+import com.carled.app.presentation.screens.main.PixelDraft
+import com.carled.app.presentation.screens.library.ownedCharacterSourceLabel
+import com.carled.app.presentation.screens.main.PixelDraftStore
+import com.carled.app.presentation.screens.main.TextProfilePreviewCard
+import com.carled.app.presentation.screens.upload.PhotoFit
 import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.ErrorRed
+import com.carled.app.presentation.theme.GreenLight
 import com.carled.app.presentation.theme.Ink
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private enum class VehicleSourceTab {
+    MENU,
+    DIY,
+    WEB,
+    TEXT_PROFILE
+}
 
 @Composable
 fun VehicleSlotsScreen(
@@ -113,10 +140,18 @@ fun VehicleSlotsScreen(
         containerColor = MirageBackground,
         topBar = {
             MirageBar(
-                title = "Ảnh tín hiệu xe (CAN)",
+                title = "Ảnh tín hiệu xe",
                 back = onBack,
                 actions = {
                     if (connected != null) {
+                        if (hasAnyCustom) {
+                            IconButton(
+                                onClick = { confirmResetAll = true },
+                                enabled = state.busySlot == null && !state.isResettingAll
+                            ) {
+                                Icon(Icons.Default.Restore, contentDescription = "Khôi phục tất cả", tint = ErrorRed)
+                            }
+                        }
                         IconButton(
                             onClick = vm::syncFromLed,
                             enabled = !state.isSyncingFromLed && state.busySlot == null
@@ -128,110 +163,72 @@ fun VehicleSlotsScreen(
             )
         }
     ) { innerPadding ->
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            item {
-                ConnectionBannerCard(
-                    connected = connected,
-                    isSyncing = state.isSyncingFromLed,
-                    onConnectDevice = onConnectDevice
-                )
-            }
-
             state.bannerMessage?.let { msg ->
-                item {
-                    val bg = if (state.bannerIsError) Color(0xFFFFF1F1) else Color(0xFFDFF5E5)
-                    val fg = if (state.bannerIsError) ErrorRed else Ink
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(bg, RoundedCornerShape(10.dp))
-                            .border(1.5.dp, if (state.bannerIsError) ErrorRed else MirageInk, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = msg,
-                            color = fg,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(onClick = vm::dismissBanner, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Đóng", tint = fg, modifier = Modifier.size(16.dp))
-                        }
+                val bg = if (state.bannerIsError) Color(0xFFFFF1F1) else Color(0xFFDFF5E5)
+                val fg = if (state.bannerIsError) ErrorRed else Ink
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(bg, RoundedCornerShape(8.dp))
+                        .border(1.5.dp, if (state.bannerIsError) ErrorRed else MirageInk, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = msg,
+                        color = fg,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = vm::dismissBanner, modifier = Modifier.size(24.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Đóng", tint = fg, modifier = Modifier.size(15.dp))
                     }
                 }
             }
 
-            item {
-                MirageCard(color = Cream) {
-                    Text(
-                        text = "Hỗ trợ ảnh tĩnh & GIF động (tối đa ${VehicleSignalSlot.MAX_FRAMES} khung hình cho mỗi tín hiệu). Ảnh được lưu trực tiếp trong LED, không cần mở điện thoại khi lái xe.",
-                        fontSize = 11.sp,
-                        color = MirageMuted
-                    )
-                }
-            }
-
-            items(state.slots, key = { it.slot.slotId }) { row ->
+            // Responsive 4 equal-height cards filling the single phone viewport without scrolling
+            state.slots.forEach { row ->
                 VehicleSlotCard(
                     row = row,
                     isConnected = connected != null,
                     isBusy = state.busySlot == row.slot || state.isResettingAll,
                     anyBusy = state.busySlot != null || state.isResettingAll,
-                    onPickGallery = { vm.openGalleryPicker(row.slot) },
-                    onPickPhone = {
-                        pendingPhoneSlot = row.slot
-                        phonePicker.launch("image/*")
-                    },
-                    onResetDefault = { vm.resetSlotToDefault(row.slot) }
+                    onChooseImage = { vm.openGalleryPicker(row.slot) },
+                    onResetDefault = { vm.resetSlotToDefault(row.slot) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
                 )
-            }
-
-            if (hasAnyCustom && connected != null) {
-                item {
-                    OutlinedButton(
-                        onClick = { confirmResetAll = true },
-                        enabled = state.busySlot == null && !state.isResettingAll,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.5.dp, ErrorRed),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = Color.White,
-                            contentColor = ErrorRed
-                        )
-                    ) {
-                        if (state.isResettingAll) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = ErrorRed)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Đang khôi phục tất cả...", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        } else {
-                            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Khôi phục tất cả về mũi tên mặc định", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        }
-                    }
-                }
             }
         }
     }
 
     state.galleryPickerSlot?.let { targetSlot ->
-        GalleryCharacterPickerDialog(
+        VehicleSourcePickerDialog(
             slot = targetSlot,
-            isLoading = state.isLoadingGallery,
+            isLoadingWeb = state.isLoadingGallery,
             characters = state.ownedCharacters,
-            error = state.galleryError,
-            onRetry = vm::refreshOwnedCharacters,
-            onSelect = { character -> vm.onGalleryCharacterSelected(targetSlot, character) },
+            webError = state.galleryError,
+            onRetryWeb = vm::refreshOwnedCharacters,
+            onSelectDraft = { draft -> vm.onDraftSelected(targetSlot, draft) },
+            onSelectWebCharacter = { ch -> vm.onGalleryCharacterSelected(targetSlot, ch) },
+            onPickPhone = {
+                vm.dismissGalleryPicker()
+                pendingPhoneSlot = targetSlot
+                phonePicker.launch("image/*")
+            },
+            onSelectTextProfile = { profile -> vm.onTextProfileSelected(targetSlot, profile) },
             onDismiss = vm::dismissGalleryPicker
         )
     }
@@ -249,79 +246,20 @@ fun VehicleSlotsScreen(
     if (confirmResetAll) {
         AlertDialog(
             onDismissRequest = { confirmResetAll = false },
-            containerColor = Color.White,
-            title = { Text("Khôi phục tất cả tín hiệu CAN?", fontWeight = FontWeight.Black, color = Ink) },
-            text = {
-                Text("Cả 4 tín hiệu (Dừng xe, Lùi xe, Rẽ trái, Rẽ phải) sẽ xóa ảnh tùy chỉnh trên LED và quay về mũi tên mặc định của firmware.")
-            },
+            title = { Text("Khôi phục tất cả?") },
+            text = { Text("Toàn bộ 4 tín hiệu xe sẽ khôi phục về mặc định.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmResetAll = false
                     vm.resetAllSlotsToDefault()
                 }) {
-                    Text("Khôi phục tất cả", color = ErrorRed, fontWeight = FontWeight.Bold)
+                    Text("Khôi phục", color = ErrorRed, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmResetAll = false }) {
-                    Text("Hủy", color = Ink)
-                }
+                TextButton(onClick = { confirmResetAll = false }) { Text("Hủy") }
             }
         )
-    }
-}
-
-@Composable
-private fun ConnectionBannerCard(
-    connected: ConnectionState.Connected?,
-    isSyncing: Boolean,
-    onConnectDevice: () -> Unit
-) {
-    val bg = if (connected != null) Color(0xFFDFF5E5) else Color(0xFFFFF7E0)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(bg, RoundedCornerShape(10.dp))
-            .border(1.5.dp, MirageInk, RoundedCornerShape(10.dp))
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(Icons.Default.Bluetooth, contentDescription = null, tint = Ink, modifier = Modifier.size(20.dp))
-            Column {
-                Text(
-                    text = if (connected != null) "Đã kết nối: ${connected.deviceName}" else "Chưa kết nối bảng LED",
-                    fontWeight = FontWeight.Black,
-                    fontSize = 13.sp,
-                    color = Ink
-                )
-                Text(
-                    text = when {
-                        connected == null -> "Kết nối Bluetooth để nạp hoặc xóa ảnh tín hiệu CAN."
-                        isSyncing -> "Đang đồng bộ trạng thái tín hiệu từ LED..."
-                        else -> connected.deviceAddress
-                    },
-                    fontSize = 11.sp,
-                    color = MirageMuted
-                )
-            }
-        }
-        if (connected == null) {
-            Button(
-                onClick = onConnectDevice,
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.5.dp, MirageInk),
-                colors = ButtonDefaults.buttonColors(containerColor = MirageSage, contentColor = MirageInk),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                Text("Kết nối", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            }
-        }
     }
 }
 
@@ -331,12 +269,18 @@ private fun VehicleSlotCard(
     isConnected: Boolean,
     isBusy: Boolean,
     anyBusy: Boolean,
-    onPickGallery: () -> Unit,
-    onPickPhone: () -> Unit,
-    onResetDefault: () -> Unit
+    onChooseImage: () -> Unit,
+    onResetDefault: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val slot = row.slot
-    MirageCard(color = Color.White) {
+    Column(
+        modifier = modifier
+            .flatSurface(color = Color.White, borderWidth = 1.5.dp, cornerRadius = 8.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        // Header: icon + title + status badge
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -348,52 +292,76 @@ private fun VehicleSlotCard(
                 modifier = Modifier.weight(1f)
             ) {
                 SlotIconBadge(slot)
-                Column {
-                    Text(
-                        text = slot.label,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 14.sp,
-                        color = Ink
-                    )
-                    Text(
-                        text = slot.subtitle,
-                        fontSize = 11.sp,
-                        color = MirageMuted
-                    )
-                }
+                Text(
+                    text = slot.label,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 15.sp,
+                    color = Ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
-            Box(
-                modifier = Modifier
-                    .background(
-                        if (row.isCustomConfigured) Color(0xFFDFF5E5) else Cream,
-                        RoundedCornerShape(6.dp)
-                    )
-                    .border(1.dp, MirageInk, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = if (row.isCustomConfigured) "Ảnh tùy chỉnh" else "Mặc định",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Ink
-                )
+                Box(
+                    modifier = Modifier
+                        .background(
+                            if (row.isCustomConfigured) Color(0xFFDFF5E5) else Cream,
+                            RoundedCornerShape(6.dp)
+                        )
+                        .border(1.dp, MirageInk, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = if (row.isCustomConfigured) "Tùy chỉnh" else "Mặc định",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Ink
+                    )
+                }
+
+                if (row.isCustomConfigured) {
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .flatSurface(color = Cream, borderWidth = 1.dp, cornerRadius = 6.dp)
+                            .clickable(enabled = isConnected && !anyBusy, onClick = onResetDefault),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isBusy) {
+                            CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 1.5.dp, color = MirageInk)
+                        } else {
+                            Icon(
+                                Icons.Default.Restore,
+                                contentDescription = "Khôi phục mặc định",
+                                tint = Ink,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        // Preview row: 64x32 (2:1) pixel-art box + metadata
+        // Body: 2:1 LED preview on the left, source info + single "Chọn ảnh" button on the right
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .width(124.dp)
-                    .aspectRatio(2f)
-                    .clip(RoundedCornerShape(8.dp))
+                    .fillMaxHeight()
+                    .aspectRatio(2f, matchHeightConstraintsFirst = true)
+                    .widthIn(max = 150.dp)
+                    .clip(RoundedCornerShape(6.dp))
                     .background(Color(0xFF121417))
-                    .border(1.5.dp, MirageInk, RoundedCornerShape(8.dp)),
+                    .border(1.5.dp, MirageInk, RoundedCornerShape(6.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (row.previewBitmap != null) {
@@ -409,7 +377,7 @@ private fun VehicleSlotCard(
                         text = if (row.isCustomConfigured) "Đã lưu trên LED" else defaultArrowGlyph(slot),
                         color = if (row.isCustomConfigured) MirageSage else defaultArrowColor(slot),
                         fontWeight = FontWeight.Black,
-                        fontSize = if (row.isCustomConfigured) 11.sp else 18.sp,
+                        fontSize = if (row.isCustomConfigured) 10.sp else 16.sp,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(4.dp)
                     )
@@ -418,108 +386,56 @@ private fun VehicleSlotCard(
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (row.savedConfig != null) {
                     Text(
                         text = row.savedConfig.displayName,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         color = Ink,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val srcLabel = if (row.savedConfig.sourceType == VehicleSlotSourceType.GALLERY) "Kho ảnh" else "Thư viện máy"
-                    val frameLabel = if (row.savedConfig.frameCount > 1) {
-                        "GIF ${row.savedConfig.frameCount} khung hình"
-                    } else {
-                        "Ảnh tĩnh 1 khung hình"
+                    val srcLabel = when (row.savedConfig.sourceType) {
+                        VehicleSlotSourceType.DIY -> "Kho DIY"
+                        VehicleSlotSourceType.GALLERY -> "Kho Web"
+                        VehicleSlotSourceType.PHONE -> "Ảnh máy"
+                        VehicleSlotSourceType.TEXT_PROFILE -> "Mẫu chữ"
                     }
+                    val frameLabel = if (row.savedConfig.frameCount > 1) "${row.savedConfig.frameCount} khung" else "Ảnh tĩnh"
                     Text(
                         text = "$srcLabel · $frameLabel",
                         fontSize = 11.sp,
-                        color = MirageMuted
+                        color = MirageMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 } else if (row.isCustomConfigured) {
                     Text(
-                        text = "Đã có ảnh tùy chỉnh trên LED",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        color = Ink
-                    )
-                    Text(
-                        text = "Chọn ảnh mới để thay thế hoặc khôi phục mặc định.",
-                        fontSize = 11.sp,
-                        color = MirageMuted
-                    )
-                } else {
-                    Text(
-                        text = "Đang dùng mũi tên mặc định của LED",
+                        text = "Ảnh tùy chỉnh trên LED",
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,
-                        color = Ink
-                    )
-                    Text(
-                        text = "Chọn từ Kho ảnh hoặc Ảnh máy để tùy chỉnh.",
-                        fontSize = 11.sp,
-                        color = MirageMuted
+                        color = Ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-            }
-        }
 
-        // Action buttons
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Button(
-                onClick = onPickGallery,
-                enabled = !anyBusy,
-                modifier = Modifier.weight(1f).heightIn(min = 42.dp),
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.5.dp, MirageInk),
-                colors = ButtonDefaults.buttonColors(containerColor = MirageSage, contentColor = MirageInk),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-            ) {
-                Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(5.dp))
-                Text("Kho ảnh", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
-            }
-
-            OutlinedButton(
-                onClick = onPickPhone,
-                enabled = !anyBusy,
-                modifier = Modifier.weight(1f).heightIn(min = 42.dp),
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.5.dp, MirageInk),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = Cream, contentColor = MirageInk),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-            ) {
-                Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(5.dp))
-                Text("Ảnh máy", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
-            }
-        }
-
-        if (row.isCustomConfigured) {
-            OutlinedButton(
-                onClick = onResetDefault,
-                enabled = isConnected && !anyBusy,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp),
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, MirageInk.copy(alpha = 0.6f)),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White, contentColor = Ink),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                if (isBusy) {
-                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = MirageInk)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Đang xử lý...", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                } else {
-                    Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(15.dp))
+                Button(
+                    onClick = onChooseImage,
+                    enabled = !anyBusy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(34.dp),
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(1.5.dp, MirageInk),
+                    colors = ButtonDefaults.buttonColors(containerColor = MirageSage, contentColor = MirageInk),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                ) {
+                    Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("Khôi phục mặc định", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Chọn ảnh", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
                 }
             }
         }
@@ -535,16 +451,16 @@ private fun SlotIconBadge(slot: VehicleSignalSlot) {
     }
     Box(
         modifier = Modifier
-            .size(34.dp)
-            .background(bg, RoundedCornerShape(8.dp))
-            .border(1.5.dp, MirageInk, RoundedCornerShape(8.dp)),
+            .size(28.dp)
+            .background(bg, RoundedCornerShape(6.dp))
+            .border(1.5.dp, MirageInk, RoundedCornerShape(6.dp)),
         contentAlignment = Alignment.Center
     ) {
         when (slot) {
-            VehicleSignalSlot.HAZARD -> Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFD97706), modifier = Modifier.size(18.dp))
-            VehicleSignalSlot.REVERSE -> Text("R", fontWeight = FontWeight.Black, fontSize = 15.sp, color = Ink)
-            VehicleSignalSlot.LEFT -> Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Ink, modifier = Modifier.size(18.dp))
-            VehicleSignalSlot.RIGHT -> Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = Ink, modifier = Modifier.size(18.dp))
+            VehicleSignalSlot.HAZARD -> Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFD97706), modifier = Modifier.size(16.dp))
+            VehicleSignalSlot.REVERSE -> Text("R", fontWeight = FontWeight.Black, fontSize = 13.sp, color = Ink)
+            VehicleSignalSlot.LEFT -> Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Ink, modifier = Modifier.size(16.dp))
+            VehicleSignalSlot.RIGHT -> Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = Ink, modifier = Modifier.size(16.dp))
         }
     }
 }
@@ -562,118 +478,316 @@ private fun defaultArrowColor(slot: VehicleSignalSlot): Color = when (slot) {
 }
 
 @Composable
-private fun GalleryCharacterPickerDialog(
+private fun VehicleSourcePickerDialog(
     slot: VehicleSignalSlot,
-    isLoading: Boolean,
+    isLoadingWeb: Boolean,
     characters: List<CustomerOwnedCharacterResponse>,
-    error: String?,
-    onRetry: () -> Unit,
-    onSelect: (CustomerOwnedCharacterResponse) -> Unit,
+    webError: String?,
+    onRetryWeb: () -> Unit,
+    onSelectDraft: (PixelDraft) -> Unit,
+    onSelectWebCharacter: (CustomerOwnedCharacterResponse) -> Unit,
+    onPickPhone: () -> Unit,
+    onSelectTextProfile: (TextProfile) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    var currentTab by remember { mutableStateOf(VehicleSourceTab.MENU) }
+
+    val drafts = remember(currentTab) {
+        if (currentTab == VehicleSourceTab.DIY) {
+            runCatching { PixelDraftStore(context, ServiceLocator.diyDesignPlanProvider).drafts() }
+                .getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+    }
+
+    val currentUser by ServiceLocator.authRepository.getCurrentUser().collectAsState(initial = null)
+    var textProfiles by remember { mutableStateOf<List<TextProfile>>(emptyList()) }
+    var loadingProfiles by remember { mutableStateOf(false) }
+
+    LaunchedEffect(currentTab, currentUser?.id) {
+        if (currentTab == VehicleSourceTab.TEXT_PROFILE) {
+            val uid = currentUser?.id
+            if (uid.isNullOrBlank()) {
+                textProfiles = emptyList()
+            } else {
+                loadingProfiles = true
+                textProfiles = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val store = TextProfileStore(context, uid, ServiceLocator.textProfilePlanProvider)
+                        store.list().take(store.plan().limit.coerceAtLeast(0))
+                    }.getOrDefault(emptyList())
+                }
+                loadingProfiles = false
+            }
+        }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        MirageCard(
-            color = Cream,
+        WindowFrame(
+            title = when (currentTab) {
+                VehicleSourceTab.MENU -> "Chọn ảnh · ${slot.label}"
+                VehicleSourceTab.DIY -> "Kho DIY · ${slot.label}"
+                VehicleSourceTab.WEB -> "Kho Web · ${slot.label}"
+                VehicleSourceTab.TEXT_PROFILE -> "Kho mẫu chữ · ${slot.label}"
+            },
+            onClose = onDismiss,
+            compact = true,
+            scrollable = false,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 24.dp)
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 420.dp)
+                .heightIn(max = 520.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Chọn từ Kho ảnh",
-                        fontWeight = FontWeight.Black,
-                        fontSize = 16.sp,
-                        color = Ink
+            if (currentTab != VehicleSourceTab.MENU) {
+                Row(
+                    modifier = Modifier
+                        .flatSurface(color = Cream, borderWidth = 1.5.dp)
+                        .clickable { currentTab = VehicleSourceTab.MENU }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Quay lại",
+                        tint = Ink,
+                        modifier = Modifier.size(16.dp)
                     )
-                    Text(
-                        text = "Gán cho: ${slot.label}",
-                        fontSize = 12.sp,
-                        color = MirageMuted
-                    )
-                }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Đóng", tint = Ink)
+                    Text("Quay lại", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 180.dp, max = 420.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                when {
-                    isLoading -> CircularProgressIndicator(color = MirageInk)
-                    error != null -> Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+            when (currentTab) {
+                VehicleSourceTab.MENU -> {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(error, color = ErrorRed, fontSize = 13.sp, textAlign = TextAlign.Center)
-                        MirageButton(text = "Thử lại", onClick = onRetry, secondary = true)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            SourceOptionTile(
+                                title = "Kho DIY",
+                                subtitle = "Bản vẽ tự tạo",
+                                icon = { Icon(Icons.Default.Brush, null, tint = Ink, modifier = Modifier.size(26.dp)) },
+                                onClick = { currentTab = VehicleSourceTab.DIY },
+                                modifier = Modifier.weight(1f)
+                            )
+                            SourceOptionTile(
+                                title = "Kho Web",
+                                subtitle = "Ảnh đã sở hữu",
+                                icon = { Icon(Icons.Default.Storefront, null, tint = Ink, modifier = Modifier.size(26.dp)) },
+                                onClick = { currentTab = VehicleSourceTab.WEB },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            SourceOptionTile(
+                                title = "Kho điện thoại",
+                                subtitle = "Ảnh / GIF từ máy",
+                                icon = { Icon(Icons.Default.PhotoLibrary, null, tint = Ink, modifier = Modifier.size(26.dp)) },
+                                onClick = onPickPhone,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SourceOptionTile(
+                                title = "Kho mẫu chữ",
+                                subtitle = "Mẫu chữ đã lưu",
+                                icon = { Icon(Icons.Default.TextFields, null, tint = Ink, modifier = Modifier.size(26.dp)) },
+                                onClick = { currentTab = VehicleSourceTab.TEXT_PROFILE },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
-                    characters.isEmpty() -> Text(
-                        text = "Kho ảnh của bạn chưa có nhân vật nào đã mua. Bạn có thể chọn \"Ảnh máy\" để tải ảnh/GIF từ điện thoại.",
-                        fontSize = 13.sp,
-                        color = MirageMuted,
-                        textAlign = TextAlign.Center
-                    )
-                    else -> LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        items(characters, key = { it.characterId }) { ch ->
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(Color.White, RoundedCornerShape(10.dp))
-                                    .border(1.5.dp, MirageInk, RoundedCornerShape(10.dp))
-                                    .clickable { onSelect(ch) }
-                                    .padding(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                AsyncImage(
-                                    model = ch.previewGifUrl,
-                                    contentDescription = ch.characterName,
-                                    contentScale = ContentScale.Fit,
+                }
+
+                VehicleSourceTab.DIY -> {
+                    if (drafts.isEmpty()) {
+                        EmptyRow("Chưa có bản vẽ DIY nào.")
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 380.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(drafts, key = { it.id }) { draft ->
+                                Column(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(2f)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0xFF121417))
-                                )
-                                Text(
-                                    text = ch.characterName,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    color = Ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (ch.frameCount > VehicleSignalSlot.MAX_FRAMES) {
-                                        "${ch.frameCount} khung hình → rút gọn còn ${VehicleSignalSlot.MAX_FRAMES}"
-                                    } else {
-                                        "${ch.frameCount} khung hình"
-                                    },
-                                    fontSize = 10.sp,
-                                    color = MirageMuted
-                                )
+                                        .hardSurface(color = Cream, offset = 2.dp, borderWidth = 2.dp)
+                                        .clickable { onSelectDraft(draft) }
+                                        .padding(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .aspectRatio(1f)
+                                            .background(MirageInk),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        PixelPreview(
+                                            document = draft.document,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .aspectRatio(draft.document.width.toFloat() / draft.document.height.toFloat())
+                                        )
+                                    }
+                                    Text(
+                                        text = draft.name,
+                                        color = Ink,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                VehicleSourceTab.WEB -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 180.dp, max = 380.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        when {
+                            isLoadingWeb -> CircularProgressIndicator(color = MirageInk)
+                            webError != null -> Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(webError, color = ErrorRed, fontSize = 13.sp, textAlign = TextAlign.Center)
+                                MirageButton(text = "Thử lại", onClick = onRetryWeb, secondary = true)
+                            }
+                            characters.isEmpty() -> EmptyRow("Kho Web của bạn chưa có ảnh nào.")
+                            else -> LazyVerticalGrid(
+                                columns = GridCells.Fixed(2),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                items(characters, key = { it.characterId }) { ch ->
+                                    Column(
+                                        modifier = Modifier
+                                            .hardSurface(color = Cream, offset = 2.dp, borderWidth = 2.dp)
+                                            .clickable { onSelectWebCharacter(ch) }
+                                            .padding(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        AsyncImage(
+                                            model = ch.previewGifUrl,
+                                            contentDescription = ch.characterName,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .aspectRatio(1f)
+                                                .background(MirageInk)
+                                        )
+                                        Text(
+                                            text = ch.characterName,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            color = Ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = if (ch.frameCount > VehicleSignalSlot.MAX_FRAMES) {
+                                                "${ch.frameCount} khung → ${VehicleSignalSlot.MAX_FRAMES} khung"
+                                            } else if (ch.frameCount > 1) {
+                                                "${ch.frameCount} khung hình"
+                                            } else {
+                                                ownedCharacterSourceLabel(ch.sourceType)
+                                            },
+                                            fontSize = 10.sp,
+                                            color = MirageMuted
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                VehicleSourceTab.TEXT_PROFILE -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 180.dp, max = 380.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        when {
+                            loadingProfiles -> CircularProgressIndicator(color = MirageInk)
+                            textProfiles.isEmpty() -> EmptyRow("Chưa có mẫu chữ nào.")
+                            else -> LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(textProfiles, key = { it.id }) { profile ->
+                                    TextProfilePreviewCard(
+                                        profile = profile,
+                                        onSelect = { onSelectTextProfile(profile) }
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SourceOptionTile(
+    title: String,
+    subtitle: String,
+    icon: @Composable () -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .height(98.dp)
+            .hardSurface(color = GreenLight, offset = 3.dp, borderWidth = 2.dp)
+            .clickable(onClick = onClick)
+            .padding(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        icon()
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = title,
+            color = Ink,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = subtitle,
+            color = MirageMuted,
+            fontSize = 11.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -747,11 +861,11 @@ private fun SlotDraftConfirmDialog(
 
             val sizeKb = draft.frameCount * 4
             val frameInfo = if (draft.originalFrameCount > VehicleSignalSlot.MAX_FRAMES) {
-                "GIF ${draft.originalFrameCount} khung hình → tự rút gọn còn ${draft.frameCount} (${draft.frameDelayMs} ms) · ~${sizeKb} KB bộ nhớ LED"
+                "GIF ${draft.originalFrameCount} khung hình → rút gọn còn ${draft.frameCount} (${draft.frameDelayMs} ms) · ~${sizeKb} KB"
             } else if (draft.frameCount > 1) {
-                "GIF động ${draft.frameCount} khung hình (${draft.frameDelayMs} ms) · ~${sizeKb} KB bộ nhớ LED"
+                "GIF động ${draft.frameCount} khung hình (${draft.frameDelayMs} ms) · ~${sizeKb} KB"
             } else {
-                "Ảnh tĩnh 64×32 · ~${sizeKb} KB bộ nhớ LED"
+                "Ảnh tĩnh 64×32 · ~${sizeKb} KB"
             }
             Text(
                 text = frameInfo,
@@ -761,7 +875,6 @@ private fun SlotDraftConfirmDialog(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Fit mode selector (Contain vs Cover)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -797,8 +910,6 @@ private fun SlotDraftConfirmDialog(
                     fontWeight = FontWeight.SemiBold
                 )
             }
-
-            Spacer(Modifier.height(2.dp))
 
             MirageButton(
                 text = when {

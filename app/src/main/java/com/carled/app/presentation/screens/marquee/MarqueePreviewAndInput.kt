@@ -312,7 +312,7 @@ internal fun MarqueeProfilesSection(
 }
 
 @Composable
-private fun CrispMatrixCanvas(
+internal fun CrispMatrixCanvas(
     document: PixelDocument,
     modifier: Modifier = Modifier
 ) {

@@ -7,15 +7,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Cast
-import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,15 +30,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.carled.app.R
 import com.carled.app.core.di.ServiceLocator
 import com.carled.app.presentation.components.EmptyRow
 import com.carled.app.presentation.components.HardButton
@@ -53,13 +51,14 @@ import com.carled.app.presentation.screens.canvas.ImageExportHelper
 import com.carled.app.presentation.screens.main.PixelDraft
 import com.carled.app.presentation.screens.main.PixelDraftStore
 import com.carled.app.presentation.theme.Cream
+import com.carled.app.presentation.theme.ErrorRed
 import com.carled.app.presentation.theme.GreenLight
 import com.carled.app.presentation.theme.Ink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val DraftsPageSize = 3
+private const val DraftsPageSize = 4
 
 @Composable
 internal fun CreateDesignContent(
@@ -71,13 +70,15 @@ internal fun CreateDesignContent(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var refreshKey by remember { mutableStateOf(0) }
-    val draftStore = remember(context) {
-        PixelDraftStore(context, ServiceLocator.diyDesignPlanProvider)
+    val activeAccountId = ServiceLocator.userPreferences.getUserId()
+    val draftStore = remember(context, activeAccountId) {
+        PixelDraftStore(context, ServiceLocator.diyDesignPlanProvider, activeAccountId)
     }
-    val diyPlan = remember(refreshKey, externalRefreshKey) { draftStore.plan() }
-    val draftsResult = remember(refreshKey, externalRefreshKey) { runCatching { draftStore.drafts() } }
+    val diyPlan = remember(refreshKey, externalRefreshKey, activeAccountId) { draftStore.plan() }
+    val draftsResult = remember(refreshKey, externalRefreshKey, activeAccountId) { runCatching { draftStore.drafts() } }
     val drafts = draftsResult.getOrDefault(emptyList())
 
+    var detailDraft by remember { mutableStateOf<PixelDraft?>(null) }
     var draftPendingAction by remember { mutableStateOf<PixelDraft?>(null) }
     var showExportFormatDialog by remember { mutableStateOf(false) }
     var isWorking by remember { mutableStateOf(false) }
@@ -101,98 +102,185 @@ internal fun CreateDesignContent(
         val toIndex = (fromIndex + DraftsPageSize).coerceAtMost(drafts.size)
         drafts.subList(fromIndex, toIndex)
     }
+    val rows = remember(pagedDrafts) { pagedDrafts.chunked(2) }
 
     Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        HardButton(
-            text = "+ Tạo thiết kế",
-            onClick = { openCanvas(null) },
-            shadowOffset = HardStyle.CardOffset,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-        )
-
-        Column(
+        // Header pills matching the exact compact size of "Tải lại" in Kho ảnh Web
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Bản nháp đã lưu · ${drafts.size}/${diyPlan.limit}",
-                color = Ink,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.ExtraBold
-            )
-            Text(
-                text = "Gói ${diyPlan.title} · Lưu trên điện thoại",
-                color = MirageMuted,
-                fontSize = 12.sp
-            )
-            when {
-                draftsResult.isFailure -> EmptyRow("Không đọc được bản nháp.")
-                drafts.isEmpty() -> EmptyRow("Chưa có thiết kế nào. Vẽ DIY rồi chọn Lưu nháp để thêm vào đây.")
-                else -> {
-                    pagedDrafts.forEach { draft ->
-                        SavedDraftCard(
-                            draft = draft,
-                            onOpen = { openCanvas(draft.id) },
-                            onDelete = {
-                                isWorking = false
-                                showExportFormatDialog = false
-                                draftPendingAction = draft
-                            },
-                            onProject = { onProject(draft) }
-                        )
-                    }
+            Row(
+                modifier = Modifier
+                    .flatSurface(color = Cream, borderWidth = HardStyle.Border * 2)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "Bản vẽ: ${drafts.size}/${diyPlan.limit} · ${diyPlan.title}",
+                    color = Ink,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    maxLines = 1
+                )
+            }
 
-                    if (totalDraftPages > 1) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            HardButton(
-                                text = "Trước",
-                                onClick = { draftPage = (draftPage - 1).coerceAtLeast(0) },
-                                enabled = draftPage > 0,
-                                filled = false,
-                                shadowOffset = HardStyle.SmallOffset,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .flatSurface(color = GreenLight, borderWidth = HardStyle.Border * 2)
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "${draftPage + 1} / $totalDraftPages",
-                                    color = Ink,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                            HardButton(
-                                text = "Sau",
-                                onClick = { draftPage = (draftPage + 1).coerceAtMost(totalDraftPages - 1) },
-                                enabled = draftPage < totalDraftPages - 1,
-                                filled = true,
-                                shadowOffset = HardStyle.SmallOffset,
-                                modifier = Modifier.weight(1f)
-                            )
+            Row(
+                modifier = Modifier
+                    .flatSurface(color = GreenLight, borderWidth = HardStyle.Border * 2)
+                    .clickable {
+                        if (drafts.size >= diyPlan.limit) {
+                            feedback = "Đã đủ ${diyPlan.limit} bản DIY của gói ${diyPlan.title}. Xóa bớt bản cũ hoặc nâng cấp gói."
+                        } else {
+                            feedback = null
+                            openCanvas(null)
                         }
                     }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = "Tạo thiết kế",
+                    tint = Ink,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "Tạo thiết kế",
+                    color = Ink,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    maxLines = 1
+                )
+            }
+        }
+
+        when {
+            draftsResult.isFailure -> Box(Modifier.fillMaxWidth().weight(1f)) {
+                EmptyRow("Không đọc được bản nháp.")
+            }
+            drafts.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f)) {
+                EmptyRow("Chưa có thiết kế nào. Vẽ DIY rồi chọn Lưu nháp để thêm vào đây.")
+            }
+            else -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Uniform 2x2 grid mirroring Kho ảnh Web so all 4 items fit in 1 viewport
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        for (rowIndex in 0 until 2) {
+                            val rowItems = rows.getOrNull(rowIndex).orEmpty()
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if (rowItems.isNotEmpty()) {
+                                    rowItems.forEach { draft ->
+                                        SavedDraftCell(
+                                            draft = draft,
+                                            onClick = { detailDraft = draft },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                        )
+                                    }
+                                    if (rowItems.size == 1) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                } else {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(0.dp))
                 }
             }
         }
 
-        feedback?.let {
-            Text(it, color = MirageMuted, fontSize = 12.sp)
+        // Always render pagination bar so "Trước | 1 / 1 | Sau" shows even on a single page
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            HardButton(
+                text = "Trước",
+                onClick = { draftPage = (draftPage - 1).coerceAtLeast(0) },
+                enabled = draftPage > 0,
+                filled = false,
+                shadowOffset = HardStyle.SmallOffset,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp)
+            )
+            Box(
+                modifier = Modifier
+                    .flatSurface(color = Cream, borderWidth = HardStyle.Border * 2)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "${draftPage + 1} / $totalDraftPages",
+                    color = Ink,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 12.sp,
+                    maxLines = 1
+                )
+            }
+            HardButton(
+                text = "Sau",
+                onClick = { draftPage = (draftPage + 1).coerceAtMost(totalDraftPages - 1) },
+                enabled = draftPage < totalDraftPages - 1,
+                filled = true,
+                shadowOffset = HardStyle.SmallOffset,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp)
+            )
         }
+
+        feedback?.let {
+            Text(it, color = MirageMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+
+    detailDraft?.let { draft ->
+        DraftDetailModal(
+            draft = draft,
+            onDismiss = { detailDraft = null },
+            onContinueDrawing = {
+                detailDraft = null
+                openCanvas(draft.id)
+            },
+            onProject = {
+                detailDraft = null
+                onProject(draft)
+            },
+            onDelete = {
+                detailDraft = null
+                isWorking = false
+                showExportFormatDialog = false
+                draftPendingAction = draft
+            }
+        )
     }
 
     draftPendingAction?.let { draft ->
@@ -206,7 +294,7 @@ internal fun CreateDesignContent(
                     isWorking = true
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) {
-                            runCatching { PixelDraftStore(context).delete(draft.id) }.isSuccess
+                            runCatching { draftStore.delete(draft.id) }.isSuccess
                         }
                         feedback = if (ok) "Đã xóa bản nháp." else "Không thể xóa bản nháp."
                         isWorking = false
@@ -231,7 +319,7 @@ internal fun CreateDesignContent(
                         }
                         val deleted = if (exported) {
                             withContext(Dispatchers.IO) {
-                                runCatching { PixelDraftStore(context).delete(draft.id) }.isSuccess
+                                runCatching { draftStore.delete(draft.id) }.isSuccess
                             }
                         } else false
                         feedback = when {
@@ -251,102 +339,163 @@ internal fun CreateDesignContent(
 }
 
 @Composable
-private fun SavedDraftCard(
+internal fun SavedDraftCell(
     draft: PixelDraft,
-    onOpen: () -> Unit,
-    onDelete: () -> Unit,
-    onProject: () -> Unit,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
+) {
+    Column(
+        modifier
+            .hardSurface(color = Cream, borderWidth = 2.dp, shadowColor = Ink)
+            .clickable(onClick = onClick)
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        PixelPreview(
+            document = draft.document,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        )
+        Text(
+            text = draft.name,
+            color = Ink,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = "${draft.document.width}×${draft.document.height} · DIY",
+            color = MirageMuted,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun DraftDetailModal(
+    draft: PixelDraft,
+    onDismiss: () -> Unit,
+    onContinueDrawing: () -> Unit,
+    onProject: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val safeHeight = draft.document.height.coerceAtLeast(1).toFloat()
     val safeWidth = draft.document.width.coerceAtLeast(1).toFloat()
-    val ratio = (safeWidth / safeHeight).coerceIn(0.5f, 3f)
+    val docAspect = (safeWidth / safeHeight).coerceIn(0.6f, 2.2f)
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .hardSurface(color = Cream, borderWidth = HardStyle.Border * 2, shadowColor = Ink)
-            .clickable(onClick = onOpen)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Box(
+        WindowFrame(
+            title = "Chi tiết bản vẽ",
+            onClose = onDismiss,
+            compact = true,
             modifier = Modifier
-                .fillMaxWidth()
-                .flatSurface(color = Cream, borderWidth = HardStyle.Border)
-                .padding(6.dp)
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 420.dp)
         ) {
-            PixelPreview(
-                draft.document,
-                Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(ratio)
-            )
-        }
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Full preview image on Cream container matching Kho ảnh Web modal
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1.35f)
+                        .flatSurface(color = Cream, borderWidth = 2.dp)
+                        .padding(8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    PixelPreview(
+                        document = draft.document,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(docAspect)
+                    )
+                }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = draft.name,
-                    color = Ink,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    style = MaterialTheme.typography.titleMedium
+                // Detail info card
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .flatSurface(color = Cream, borderWidth = 2.dp)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = draft.name,
+                            color = Ink,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .flatSurface(color = GreenLight, borderWidth = 1.5.dp)
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "Tự thiết kế",
+                                color = Ink,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Kích thước: ${draft.document.width}×${draft.document.height}",
+                        color = MirageMuted,
+                        fontSize = 12.sp
+                    )
+                }
+
+                // 3 actions: Vẽ tiếp, Chiếu ảnh, Xóa ảnh
+                HardButton(
+                    text = "Chiếu ảnh",
+                    onClick = onProject,
+                    filled = true,
+                    shadowOffset = HardStyle.CardOffset,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
                 )
-                Text(
-                    text = "${draft.document.width}×${draft.document.height} · Bản nháp DIY",
-                    color = MirageMuted,
-                    fontSize = 12.sp
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .flatSurface(color = Cream, borderWidth = HardStyle.Border)
-                    .clickable(onClick = onOpen),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_edit),
-                    contentDescription = "Sửa bản nháp",
-                    tint = Color.Unspecified,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .flatSurface(color = GreenLight, borderWidth = HardStyle.Border)
-                    .clickable(onClick = onProject),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Default.Cast,
-                    contentDescription = "Chiếu lên LED",
-                    tint = Ink,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .flatSurface(color = Cream, borderWidth = HardStyle.Border)
-                    .clickable(onClick = onDelete),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Default.DeleteOutline,
-                    contentDescription = "Xóa bản nháp",
-                    tint = Ink,
-                    modifier = Modifier.size(22.dp)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    HardButton(
+                        text = "Vẽ tiếp",
+                        onClick = onContinueDrawing,
+                        filled = false,
+                        shadowOffset = HardStyle.SmallOffset,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                    )
+                    HardButton(
+                        text = "Xóa ảnh",
+                        onClick = onDelete,
+                        filled = false,
+                        textColor = ErrorRed,
+                        shadowOffset = HardStyle.SmallOffset,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                    )
+                }
             }
         }
     }

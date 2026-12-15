@@ -30,9 +30,8 @@ private enum class NavTab(val label: String, @DrawableRes val icon: Int) {
 }
 
 private const val COMMISSION_ASPECT_RATIO = 52f / 28f
-private val SHADOW_OFFSET = 8.dp
-private val ICON_CORNER = RoundedCornerShape(10.dp)
-private val CARD_CORNER = RoundedCornerShape(HardStyle.CornerRadius)
+private val ICON_CORNER = RoundedCornerShape(6.dp)
+private val NAV_CORNER = RoundedCornerShape(4.dp)
 
 @Composable
 fun HardNavBar(
@@ -43,26 +42,26 @@ fun HardNavBar(
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
-            .padding(end = SHADOW_OFFSET, bottom = SHADOW_OFFSET)
+            .padding(bottom = 2.dp)
     ) {
         val sizing = remember(maxWidth) { sizingFor(maxWidth) }
 
-        Box(
-            Modifier
-                .matchParentSize()
-                .offset(x = SHADOW_OFFSET, y = SHADOW_OFFSET)
-                .background(GreenDark, CARD_CORNER)
-        )
-
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(GreenLight, CARD_CORNER)
-                .border(HardStyle.Border, Ink, CARD_CORNER)
-                .padding(horizontal = sizing.horizontalPadding, vertical = sizing.verticalPadding),
-            horizontalArrangement = Arrangement.spacedBy(sizing.rowSpacing),
-            verticalAlignment = Alignment.CenterVertically
+                .clip(NAV_CORNER)
+                .background(GreenLight, NAV_CORNER)
+                .border(1.5.dp, Ink, NAV_CORNER)
         ) {
+            // Crisp 2dp top accent edge — grounded with zero drop shadow
+            Box(Modifier.fillMaxWidth().height(2.dp).background(Ink))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = sizing.horizontalPadding, vertical = sizing.verticalPadding),
+                horizontalArrangement = Arrangement.spacedBy(sizing.rowSpacing),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
             NavTab.entries.forEachIndexed { index, tab ->
                 val selected = selectedIndex == index
                 val iconModifier = if (tab == NavTab.COMMISSION) {
@@ -111,6 +110,7 @@ fun HardNavBar(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
             }
         }
     }

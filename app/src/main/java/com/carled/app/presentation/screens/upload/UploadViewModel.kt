@@ -115,14 +115,60 @@ class UploadViewModel(
     }
 
     /**
-     * Loads an owned character's preview GIF from the backend (CustomerOwnedCharacterResponse.previewGifUrl).
-     * Only the first frame is decoded here, same convention as onImageSelected()'s GIF handling —
-     * this manual editor flow (fit/contrast controls, single still frame) is distinct from
-     * "Quick projection" in the Content Library (ContentLibraryViewModel), which sends the full animation.
+     * Loads a local DIY draft ([com.carled.app.presentation.screens.main.PixelDraft]) into the projection editor.
      */
-    fun loadRemoteCharacter(context: Context, imageUrl: String) {
-        if (original != null) return
-        _uiState.update { it.copy(isLoadingImage = true, fitMode = FitMode.CONTAIN) }
+    fun onDraftSelected(draft: com.carled.app.presentation.screens.main.PixelDraft) {
+        if (_uiState.value.isUploading) return
+        loadJob?.cancel(); processJob?.cancel(); previewJob?.cancel(); panThrottleJob?.cancel()
+        val doc = draft.document
+        val bmp = Bitmap.createBitmap(
+            doc.composite().toIntArray(),
+            doc.width,
+            doc.height,
+            Bitmap.Config.ARGB_8888
+        )
+        original = bmp
+        animation = listOf(bmp)
+        frameDelayMs = 200
+        _uiState.update {
+            it.copy(
+                selectedImageUri = "draft:${draft.id}",
+                isLoadingImage = false,
+                fitMode = FitMode.CONTAIN,
+                imageNote = "DIY · ${draft.name} (${doc.width}×${doc.height})",
+                panOffsetX = 0.5f,
+                panOffsetY = 0.5f,
+                canPan = computeCanPan(FitMode.CONTAIN, it.panelSize),
+                feedbackMessage = null,
+                uploadStatus = UploadStatus.Idle
+            )
+        }
+        process()
+    }
+
+    /**
+     * Loads an owned character's preview GIF/image from the backend (CustomerOwnedCharacterResponse.previewGifUrl).
+     */
+    fun loadRemoteCharacter(
+        context: Context,
+        imageUrl: String,
+        forceReload: Boolean = false,
+        label: String? = null
+    ) {
+        if (!forceReload && original != null) return
+        if (_uiState.value.isUploading) return
+        loadJob?.cancel(); processJob?.cancel(); previewJob?.cancel(); panThrottleJob?.cancel()
+        original = null; animation = emptyList(); preparedFrames = emptyList()
+        _uiState.update {
+            it.copy(
+                isLoadingImage = true,
+                previewBitmap = null,
+                previewDocument = null,
+                fitMode = FitMode.CONTAIN,
+                feedbackMessage = null,
+                uploadStatus = UploadStatus.Idle
+            )
+        }
         loadJob = viewModelScope.launch {
             try {
                 val bytes = withContext(Dispatchers.IO) {
@@ -133,22 +179,46 @@ class UploadViewModel(
                     }
                 }
                 ensureActive()
-                original = withContext(Dispatchers.Default) {
-                    requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size)) { "Định dạng ảnh chưa được hỗ trợ" }
+                val decoded = withContext(Dispatchers.Default) {
+                    if (GifTimeline.isGif(bytes)) {
+                        com.carled.app.data.media.GifFrameReader.read(bytes)
+                    } else {
+                        val bmp = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size)) {
+                            "Định dạng ảnh chưa được hỗ trợ"
+                        }
+                        listOf(bmp) to 200
+                    }
                 }
+                ensureActive()
+                animation = decoded.first
+                original = animation.first()
+                frameDelayMs = decoded.second
+                _uiState.update {
+                    it.copy(
+                        selectedImageUri = imageUrl,
+                        isLoadingImage = false,
+                        imageNote = if (animation.size > 1) {
+                            "${label?.let { n -> "$n · " } ?: ""}GIF động · ${animation.size} khung hình"
+                        } else {
+                            label
+                        },
+                        panOffsetX = 0.5f,
+                        panOffsetY = 0.5f,
+                        canPan = computeCanPan(FitMode.CONTAIN, it.panelSize)
+                    )
+                }
+                process()
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                original = null; animation = emptyList()
                 _uiState.update {
                     it.copy(
                         isLoadingImage = false,
-                        imageNote = "Character: chiếu khung hình đầu tiên. Dùng \"Quick projection\" ở Inventory để chiếu hoạt ảnh đầy đủ.",
-                        panOffsetX = 0.5f,
-                        panOffsetY = 0.5f,
-                        canPan = computeCanPan(it.fitMode, it.panelSize)
+                        isProcessing = false,
+                        feedbackMessage = "Không tải được ảnh: ${e.message}"
                     )
                 }
-                animation = emptyList(); frameDelayMs = 200
-                process()
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { _uiState.update { it.copy(isLoadingImage = false, feedbackMessage = "Không tải được ảnh Character: ${e.message}") } }
+            }
         }
     }
 

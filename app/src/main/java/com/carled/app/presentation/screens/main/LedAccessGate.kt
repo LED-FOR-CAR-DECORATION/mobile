@@ -16,7 +16,7 @@ import kotlinx.coroutines.withTimeout
 /** Tính năng cần LED: chiếu nội dung chỉ cần Bluetooth, CAN cần thêm firmware đủ mới. */
 enum class LedFeature(val title: String, val minFirmware: String?) {
     PROJECT("Chiếu lên LED", null),
-    CAN("Ảnh tín hiệu xe (CAN)", "1.1.0")
+    CAN("Ảnh tín hiệu xe", "1.1.0")
 }
 
 object FirmwareVersion {

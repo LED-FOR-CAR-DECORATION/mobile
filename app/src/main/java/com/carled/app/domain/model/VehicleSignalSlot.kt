@@ -52,7 +52,9 @@ enum class VehicleSignalSlot(
 
 enum class VehicleSlotSourceType {
     GALLERY,
-    PHONE
+    PHONE,
+    DIY,
+    TEXT_PROFILE
 }
 
 data class SavedVehicleSlotConfig(

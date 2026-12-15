@@ -13,14 +13,18 @@ import com.carled.app.data.media.GifFrameDecoder
 import com.carled.app.data.media.GifFrameReader
 import com.carled.app.domain.model.CustomerOwnedCharacterResponse
 import com.carled.app.domain.model.GifTimeline
+import com.carled.app.domain.model.MarqueeLayout
 import com.carled.app.domain.model.SavedVehicleSlotConfig
 import com.carled.app.domain.model.TelemetryEvent
+import com.carled.app.domain.model.TextProfile
 import com.carled.app.domain.model.VehicleSignalSlot
 import com.carled.app.domain.model.VehicleSlotMediaSampler
 import com.carled.app.domain.model.VehicleSlotSourceType
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.repository.CharacterRepository
 import com.carled.app.domain.usecase.ble.BleUseCases
+import com.carled.app.presentation.screens.main.PixelDraft
+import com.carled.app.presentation.screens.marquee.MarqueeViewModel
 import com.carled.app.presentation.screens.upload.PhotoFit
 import com.carled.app.presentation.screens.upload.PhotoRasterizer
 import com.carled.app.presentation.screens.upload.PixelDocument
@@ -320,6 +324,117 @@ class VehicleSlotsViewModel(
                 }
             }
         }
+    }
+
+    fun onDraftSelected(slot: VehicleSignalSlot, diyDraft: PixelDraft) {
+        decodeJob?.cancel()
+        previewAnimJob?.cancel()
+        rawDraftFrames = emptyList()
+        preparedDocuments = emptyList()
+
+        val doc = diyDraft.document
+        val bmp = Bitmap.createBitmap(
+            doc.composite().toIntArray(),
+            doc.width.coerceAtLeast(1),
+            doc.height.coerceAtLeast(1),
+            Bitmap.Config.ARGB_8888
+        )
+        rawDraftFrames = listOf(bmp)
+        rawDraftDelayMs = 200
+        rawDraftOriginalCount = 1
+
+        _uiState.update {
+            it.copy(
+                galleryPickerSlot = null,
+                bannerMessage = null,
+                draft = VehicleSlotDraft(
+                    slot = slot,
+                    sourceType = VehicleSlotSourceType.DIY,
+                    displayName = diyDraft.name,
+                    fit = PhotoFit.CONTAIN,
+                    originalFrameCount = 1,
+                    frameCount = 1,
+                    frameDelayMs = 200,
+                    previewBitmap = null,
+                    isProcessing = true
+                )
+            )
+        }
+        viewModelScope.launch { rasterizeDraft(PhotoFit.CONTAIN) }
+    }
+
+    fun onTextProfileSelected(slot: VehicleSignalSlot, profile: TextProfile) {
+        decodeJob?.cancel()
+        previewAnimJob?.cancel()
+        rawDraftFrames = emptyList()
+        preparedDocuments = emptyList()
+
+        val activeSize = profile.size.coerceIn(1, 2)
+        val layout = MarqueeLayout.fit(
+            profile.text,
+            activeSize,
+            width = VehicleSignalSlot.PANEL_WIDTH,
+            height = VehicleSignalSlot.PANEL_HEIGHT
+        )
+        val colorInt = if (profile.rainbow) {
+            android.graphics.Color.HSVToColor(floatArrayOf(120f, 1f, 1f))
+        } else {
+            android.graphics.Color.rgb(profile.r, profile.g, profile.b)
+        }
+
+        val (docs, delayMs) = when {
+            profile.mode == "blink" && layout.fits -> {
+                val lit = layout.render(colorInt)
+                val blank = PixelDocument(VehicleSignalSlot.PANEL_WIDTH, VehicleSignalSlot.PANEL_HEIGHT)
+                listOf(lit, blank) to MarqueeViewModel.blinkDelayMs(profile.blinkSpeed)
+            }
+            profile.mode == "scroll_left" || !layout.fits -> {
+                val stepCols = (6 * activeSize).coerceAtLeast(4)
+                val frames = List(VehicleSignalSlot.MAX_FRAMES) { idx ->
+                    MarqueeLayout.scrollingPreview(
+                        text = profile.text,
+                        size = activeSize,
+                        color = colorInt,
+                        offsetColumns = idx * stepCols,
+                        width = VehicleSignalSlot.PANEL_WIDTH,
+                        height = VehicleSignalSlot.PANEL_HEIGHT
+                    )
+                }
+                frames to (260 - profile.speed.coerceIn(1, 100) * 2).coerceIn(80, 320)
+            }
+            else -> listOf(layout.render(colorInt)) to 200
+        }
+
+        val bitmaps = docs.map { doc ->
+            Bitmap.createBitmap(
+                doc.pixels.toIntArray(),
+                VehicleSignalSlot.PANEL_WIDTH,
+                VehicleSignalSlot.PANEL_HEIGHT,
+                Bitmap.Config.ARGB_8888
+            )
+        }
+        rawDraftFrames = bitmaps
+        rawDraftDelayMs = delayMs
+        rawDraftOriginalCount = docs.size
+
+        _uiState.update {
+            it.copy(
+                galleryPickerSlot = null,
+                bannerMessage = null,
+                draft = VehicleSlotDraft(
+                    slot = slot,
+                    sourceType = VehicleSlotSourceType.TEXT_PROFILE,
+                    displayName = profile.name,
+                    fit = PhotoFit.CONTAIN,
+                    originalFrameCount = docs.size,
+                    frameCount = docs.size,
+                    frameDelayMs = delayMs,
+                    previewBitmap = null,
+                    isProcessing = true
+                )
+            )
+        }
+        viewModelScope.launch { rasterizeDraft(PhotoFit.CONTAIN) }
     }
 
     private suspend fun decodeBytesToBitmaps(

@@ -17,6 +17,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -37,9 +38,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.paint
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -66,34 +71,121 @@ import com.carled.app.presentation.theme.Ink
 data class GalleryThumb(val id: String, val hasContent: Boolean = true)
 object HardStyle {
     val Border = 1.5.dp
-    val CardOffset = 8.dp
-    val SmallOffset = 6.dp
-    val CornerRadius = 0.dp
+    val CardOffset = 4.dp
+    val SmallOffset = 3.dp
+    val CornerRadius = 2.dp
+    val InnerCornerRadius = 6.dp
+    val KeycapCornerRadius = 8.dp
 }
 
+/**
+ * Layer 1 — Large structural section frame (Retro OS style):
+ * Sharp 2dp corners, single crisp 2dp Ink border, NO inner double-border and NO drop shadow.
+ */
+fun Modifier.sectionSurface(
+    color: Color = Green,
+    borderWidth: Dp = 2.dp,
+    cornerRadius: Dp = HardStyle.CornerRadius
+): Modifier {
+    val shape = RoundedCornerShape(cornerRadius)
+    return this
+        .clip(shape)
+        .background(color, shape)
+        .border(borderWidth, Ink, shape)
+}
+
+/**
+ * Layer 3a — Primary interactive button / CTA (crisp retro hard offset shadow):
+ * Sharp 2dp corners with compact 3–4dp solid hard shadow. Reserved for interactive buttons/CTAs.
+ */
 fun Modifier.hardSurface(
     color: Color = Green,
     offset: Dp = HardStyle.CardOffset,
     verticalOffset: Dp = offset,
     borderWidth: Dp = HardStyle.Border,
-    shadowColor: Color = GreenDark
-): Modifier = this
-    .drawBehind {
-        drawRect(
-            color = shadowColor,
-            topLeft = Offset(offset.toPx(), verticalOffset.toPx())
+    shadowColor: Color = GreenDark,
+    cornerRadius: Dp = HardStyle.CornerRadius
+): Modifier {
+    val shape = RoundedCornerShape(cornerRadius)
+    return this
+        .then(
+            if (offset > 0.dp || verticalOffset > 0.dp) {
+                Modifier
+                    .drawBehind {
+                        val ox = offset.toPx()
+                        val oy = verticalOffset.toPx()
+                        val r = cornerRadius.toPx()
+                        drawRoundRect(
+                            color = shadowColor,
+                            topLeft = Offset(ox, oy),
+                            size = Size(
+                                (size.width - ox).coerceAtLeast(0f),
+                                (size.height - oy).coerceAtLeast(0f)
+                            ),
+                            cornerRadius = CornerRadius(r, r)
+                        )
+                    }
+                    .padding(end = offset, bottom = verticalOffset)
+            } else {
+                Modifier
+            }
         )
-    }
-    .padding(end = offset, bottom = verticalOffset)
-    .background(color)
-    .border(borderWidth, Ink)
+        .clip(shape)
+        .background(color, shape)
+        .border(borderWidth, Ink, shape)
+}
 
+/**
+ * Layer 3b — Tactile keycap tile (for the 6 Home feature buttons & quick action tiles):
+ * 8dp rounded corners, crisp 1.5dp Ink border, subtle top highlight + 3dp bottom keycap bevel, no drop shadow.
+ */
+fun Modifier.keycapSurface(
+    color: Color = Cream,
+    bevelColor: Color = GreenDark.copy(alpha = 0.35f),
+    borderWidth: Dp = 1.5.dp,
+    cornerRadius: Dp = HardStyle.KeycapCornerRadius,
+    bevelHeight: Dp = 3.dp
+): Modifier {
+    val shape = RoundedCornerShape(cornerRadius)
+    return this
+        .clip(shape)
+        .background(color, shape)
+        .drawWithContent {
+            drawContent()
+            val bevelPx = bevelHeight.toPx()
+            val inset = borderWidth.toPx()
+            // Tactile bottom keycap bevel inside the tile
+            drawRect(
+                color = bevelColor,
+                topLeft = Offset(inset, size.height - bevelPx - inset * 0.5f),
+                size = Size((size.width - inset * 2).coerceAtLeast(0f), bevelPx)
+            )
+            // Crisp subtle top inner highlight
+            drawLine(
+                color = Color.White.copy(alpha = 0.65f),
+                start = Offset(inset + 6.dp.toPx(), inset + 1.dp.toPx()),
+                end = Offset(size.width - inset - 6.dp.toPx(), inset + 1.dp.toPx()),
+                strokeWidth = 1.dp.toPx()
+            )
+        }
+        .border(borderWidth, Ink, shape)
+}
+
+/**
+ * Layer 2 — Inner content cards & list rows (device cards, text profile rows, gallery cells):
+ * Clean flat surface, 6dp corners, 1.5dp Ink border, zero shadow so buttons & keycaps stand out.
+ */
 fun Modifier.flatSurface(
     color: Color = Cream,
-    borderWidth: Dp = HardStyle.Border
-): Modifier = this
-    .background(color)
-    .border(borderWidth, Ink)
+    borderWidth: Dp = HardStyle.Border,
+    cornerRadius: Dp = HardStyle.InnerCornerRadius
+): Modifier {
+    val shape = RoundedCornerShape(cornerRadius)
+    return this
+        .clip(shape)
+        .background(color, shape)
+        .border(borderWidth, Ink, shape)
+}
 
 @Composable
 fun Modifier.imageSurface(
@@ -102,17 +194,27 @@ fun Modifier.imageSurface(
     verticalOffset: Dp = offset,
     borderWidth: Dp = HardStyle.Border,
     shadowColor: Color = GreenDark
-): Modifier = this
-    .drawBehind {
-        drawRect(
-            color = shadowColor,
-            topLeft = Offset(offset.toPx(), verticalOffset.toPx())
+): Modifier {
+    val shape = RoundedCornerShape(HardStyle.CornerRadius)
+    return this
+        .then(
+            if (offset > 0.dp || verticalOffset > 0.dp) {
+                Modifier
+                    .drawBehind {
+                        drawRect(
+                            color = shadowColor,
+                            topLeft = Offset(offset.toPx(), verticalOffset.toPx())
+                        )
+                    }
+                    .padding(end = offset, bottom = verticalOffset)
+            } else {
+                Modifier
+            }
         )
-    }
-    .padding(end = offset, bottom = verticalOffset)
-    .clipToBounds()
-    .paint(painterResource(imageRes), contentScale = ContentScale.Crop)
-    .border(borderWidth, Ink)
+        .clip(shape)
+        .paint(painterResource(imageRes), contentScale = ContentScale.Crop)
+        .border(borderWidth, Ink, shape)
+}
 
 @Composable
 fun HardButton(
@@ -219,7 +321,7 @@ fun HardTextField(
             )
             if (isPassword) {
                 Text(
-                    text = if (passwordVisible) "Hide" else "Show",
+                    text = if (passwordVisible) "Ẩn" else "Hiện",
                     color = GreenDark,
                     fontSize = 12.sp,
                     modifier = Modifier.clickable { passwordVisible = !passwordVisible }
@@ -240,13 +342,18 @@ fun SocialLoginBar(
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val wide = maxWidth >= 360.dp
 
-        Box(Modifier.fillMaxWidth()) {
-            LoginWithLabel(Modifier.align(Alignment.CenterStart))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            LoginWithLabel()
 
             Box(
                 Modifier
-                    .align(Alignment.Center)
-                    .padding(top = 10.dp)
+                    .weight(1f)
+                    .padding(top = 6.dp),
+                contentAlignment = Alignment.Center
             ) {
                 SocialButtons(
                     providers = providers,
@@ -279,7 +386,7 @@ private fun SocialButtons(
                         offset = HardStyle.SmallOffset,
                         shadowColor = Ink
                     )
-                    .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Login with $name") {
+                    .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Đăng nhập với $name") {
                         onProviderClick(name)
                     }
                     .padding(horizontal = 16.dp),
@@ -299,15 +406,16 @@ private fun SocialButtons(
 @Composable
 private fun LoginWithLabel(modifier: Modifier = Modifier) {
     Text(
-        "Login with",
+        "Đăng nhập với",
         color = Ink,
-        fontSize = 16.sp,
+        fontSize = 15.sp,
         fontWeight = FontWeight.Bold,
+        maxLines = 1,
         modifier = modifier.drawBehind {
             drawRect(
                 color = GreenDark,
-                topLeft = Offset(size.width * 0.13f, size.height * 0.51f),
-                size = Size(size.width * 1.07f, size.height * 0.79f)
+                topLeft = Offset(size.width * 0.08f, size.height * 0.54f),
+                size = Size(size.width * 0.96f, size.height * 0.68f)
             )
         }
     )
@@ -320,7 +428,7 @@ data class HardMenuItem(
 
 @Composable
 fun HardMenuList(items: List<HardMenuItem>, modifier: Modifier = Modifier) {
-    Column(modifier.hardSurface(color = Cream)) {
+    Column(modifier.sectionSurface(color = Cream)) {
         items.forEachIndexed { index, item ->
             Box(
                 Modifier

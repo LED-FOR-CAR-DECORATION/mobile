@@ -60,6 +60,7 @@ fun WindowFrame(
     compact: Boolean = false,
     scrollState: ScrollState = rememberScrollState(),
     fillContent: Boolean = false,
+    scrollable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     var showEditModal by remember { mutableStateOf(false) }
@@ -75,12 +76,12 @@ fun WindowFrame(
         Divider()
         Column(
             Modifier
-                .weight(1f, fill = fillContent)
+                .weight(1f, fill = fillContent || !scrollable)
                 .fillMaxWidth()
-                .verticalScroll(scrollState)
+                .then(if (scrollable) Modifier.verticalScroll(scrollState) else Modifier)
                 .padding(
-                    horizontal = if (compact) 16.dp else 20.dp,
-                    vertical = if (compact) 12.dp else 20.dp
+                    horizontal = if (compact) 14.dp else 20.dp,
+                    vertical = if (compact) 10.dp else 20.dp
                 ),
             verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
             content = content

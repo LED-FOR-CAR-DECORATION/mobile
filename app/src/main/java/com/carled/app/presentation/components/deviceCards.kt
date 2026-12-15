@@ -1,7 +1,10 @@
 package com.carled.app.presentation.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.HelpOutline
@@ -18,32 +21,34 @@ import androidx.compose.ui.unit.sp
 import com.carled.app.domain.model.device.FirmwareRelease
 import com.carled.app.domain.model.device.FirmwareTag
 import com.carled.app.presentation.theme.Cream
+import com.carled.app.presentation.theme.ErrorRed
 import com.carled.app.presentation.theme.Green
 import com.carled.app.presentation.theme.GreenDark
 import com.carled.app.presentation.theme.Ink
-private val ThickBorder = 3.dp
-private val SectionTitleSize = 20.sp
+private val ThickBorder = 2.dp
+private val SectionTitleSize = 17.sp
 
 @Composable
 fun DeviceSection(
     title: String,
     onAdd: (() -> Unit)? = null,
     onNavigate: (() -> Unit)? = null,
+    showRedDot: Boolean = false,
+    badgeLabel: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    // With a blank title and no header actions, the header row would render nothing but
-    // still reserve its padding + text line height as blank space. Skip it entirely then,
-    // and give the content column the same edge inset so the card still looks balanced.
-    val showHeader = title.isNotBlank() || onAdd != null || onNavigate != null
+    val showHeader = title.isNotBlank() || onAdd != null || onNavigate != null || showRedDot || !badgeLabel.isNullOrBlank()
 
     Column(
         Modifier
             .fillMaxWidth()
-            .hardSurface(color = Green, borderWidth = ThickBorder)
+            .sectionSurface(color = Green, borderWidth = ThickBorder)
     ) {
         if (showHeader) {
             Row(
-                Modifier.fillMaxWidth().padding(12.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -56,20 +61,45 @@ fun DeviceSection(
                             fontWeight = FontWeight.ExtraBold
                         )
                     }
+                    if (showRedDot) {
+                        Spacer(Modifier.width(7.dp))
+                        Box(
+                            Modifier
+                                .size(10.dp)
+                                .background(ErrorRed, CircleShape)
+                                .border(1.5.dp, Ink, CircleShape)
+                        )
+                    }
+                    if (!badgeLabel.isNullOrBlank()) {
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            Modifier
+                                .background(ErrorRed)
+                                .border(1.dp, Ink)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = badgeLabel,
+                                color = Cream,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
                     if (onNavigate != null) {
                         Spacer(Modifier.width(6.dp))
                         Box(
                             Modifier
-                                .flatSurface(color = Cream, borderWidth = ThickBorder)
+                                .flatSurface(color = Cream, borderWidth = 1.5.dp)
                                 .clickable(onClick = onNavigate)
-                                .padding(10.dp),
+                                .padding(8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowForward,
                                 contentDescription = null,
                                 tint = Ink,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -77,9 +107,9 @@ fun DeviceSection(
                 if (onAdd != null) {
                     Box(
                         Modifier
-                            .flatSurface(color = Cream, borderWidth = ThickBorder)
+                            .flatSurface(color = Cream, borderWidth = 1.5.dp)
                             .clickable(onClick = onAdd)
-                            .padding(12.dp),
+                            .padding(8.dp),
                         contentAlignment = Alignment.Center
                     ) { PlusGlyph(color = Ink) }
                 }
@@ -92,6 +122,7 @@ fun DeviceSection(
                 top = if (showHeader) 0.dp else 12.dp,
                 bottom = 12.dp
             ),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             content = content
         )
     }
@@ -144,7 +175,6 @@ fun ConnectedPanelCard(
             Text("Firmware version: Chưa báo cáo", color = MirageMuted, fontSize = 13.sp)
             Text("Nhấn để điều khiển", color = GreenDark, fontSize = 11.sp)
         }
-        ChevronGlyph()
     }
 }
 

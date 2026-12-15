@@ -84,7 +84,7 @@ fun ClaimDeviceScreen(
             .systemBarsPadding()
             .padding(8.dp)
     ) {
-        WindowFrame(title = "Scan device", onClose = back, modifier = Modifier.fillMaxSize()) {
+        WindowFrame(title = "Quét thiết bị", onClose = back, modifier = Modifier.fillMaxSize()) {
             // Removed verticalScroll to prevent infinite max height constraint crashes
             Column(
                 Modifier

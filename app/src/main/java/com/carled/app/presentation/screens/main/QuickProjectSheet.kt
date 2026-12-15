@@ -117,7 +117,7 @@ internal fun QuickProjectSheet(
                     modifier = Modifier.weight(1f).testTag("quickTimed")
                 )
                 DurationChoice(
-                    title = "Vĩnh viễn",
+                    title = "Không giới hạn",
                     subtitle = "Đến khi bấm Dừng",
                     selected = forever,
                     onClick = { forever = true },
@@ -152,14 +152,14 @@ internal fun QuickProjectSheet(
             }
 
             if (!connected) {
-                Text("Chưa kết nối LED. Kết nối thiết bị để chiếu.", color = Ink, fontSize = 13.sp,
+                Text("Chưa kết nối LED. Nhấn Chiếu để chọn thiết bị LED kết nối.", color = Ink, fontSize = 13.sp,
                     modifier = Modifier.fillMaxWidth().flatSurface(color = Color(0xFFFFF1C2)).padding(10.dp))
             }
 
             HardButton(
-                text = if (forever) "Chiếu vĩnh viễn" else "Chiếu ${seconds} giây",
+                text = if (forever) "Chiếu không giới hạn" else "Chiếu ${seconds} giây",
                 onClick = { onProject(if (forever) null else seconds) },
-                enabled = connected,
+                enabled = true,
                 shadowOffset = 3.dp,
                 modifier = Modifier.fillMaxWidth().height(52.dp).testTag("quickProjectButton")
             )

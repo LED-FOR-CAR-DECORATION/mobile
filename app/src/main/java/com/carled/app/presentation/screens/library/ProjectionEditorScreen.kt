@@ -8,17 +8,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,10 +37,11 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import com.carled.app.presentation.components.DeviceSection
+import androidx.compose.ui.unit.sp
 import com.carled.app.presentation.components.HardButton
 import com.carled.app.presentation.components.HardSlider
 import com.carled.app.presentation.components.HardStyle
@@ -51,9 +51,12 @@ import com.carled.app.presentation.components.MirageMuted
 import com.carled.app.presentation.components.PixelPreview
 import com.carled.app.presentation.components.WindowFrame
 import com.carled.app.presentation.components.flatSurface
+import com.carled.app.presentation.components.hardSurface
+import com.carled.app.presentation.components.sectionSurface
 import com.carled.app.presentation.screens.upload.FitMode
 import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.Green
+import com.carled.app.presentation.theme.GreenLight
 import com.carled.app.presentation.theme.Ink
 
 private val ConsumeAllDragConnection = object : NestedScrollConnection {
@@ -93,47 +96,187 @@ internal fun ProjectionEditorScreen(
         WindowFrame(
             title = item.title,
             modifier = Modifier.fillMaxSize(),
-            onClose = if (!busy) onClose else null
+            onClose = if (!busy) onClose else null,
+            compact = true,
+            fillContent = true,
+            scrollable = false
         ) {
-            // 1. Preview (panel size is auto-detected from the connected LED)
-            DeviceSection(title = "Xem trước LED · ${state.panelSize.label}") {
-                PreviewArea(
-                    state = state,
-                    enabled = !busy,
-                    onPan = viewModel::pan
-                )
+            // Combined Xem trước LED + Khung hình + Độ tương phản (Retro OS frame, no scroll needed)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .sectionSurface(color = Green, borderWidth = 2.dp)
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Xem trước LED · ${state.panelSize.label}",
+                        color = Ink,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    if (state.canPan) {
+                        Text(
+                            text = "Kéo để chỉnh vùng",
+                            color = Ink.copy(alpha = 0.8f),
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .flatSurface(color = Cream)
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val panelAspect = state.panelSize.width.toFloat() / state.panelSize.height.toFloat()
+                        if (state.previewDocument != null) {
+                            var previewSizePx by remember { mutableStateOf(IntSize.Zero) }
+                            val currentPreviewSizePx by rememberUpdatedState(previewSizePx)
+                            val currentCanPan by rememberUpdatedState(!busy && state.canPan)
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .aspectRatio(panelAspect, matchHeightConstraintsFirst = false)
+                                    .widthIn(max = 500.dp)
+                                    .onSizeChanged { previewSizePx = it }
+                                    .nestedScroll(ConsumeAllDragConnection)
+                                    .pointerInput(Unit) {
+                                        detectDragGestures { _, dragAmount ->
+                                            if (!currentCanPan) return@detectDragGestures
+                                            val size = currentPreviewSizePx
+                                            val widthPx = size.width.takeIf { it > 0 } ?: return@detectDragGestures
+                                            val heightPx = size.height.takeIf { it > 0 } ?: return@detectDragGestures
+                                            viewModel.pan(dragAmount.x / widthPx, dragAmount.y / heightPx)
+                                        }
+                                    }
+                            ) {
+                                PixelPreview(
+                                    document = state.previewDocument,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(panelAspect)
+                                    .background(MirageInk)
+                                    .padding(12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (state.isPreparing) {
+                                    CircularProgressIndicator(
+                                        color = Color.White,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                } else {
+                                    Text("Chưa có ảnh xem trước", color = Color.White, fontSize = 13.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    // Compact Khung hình selector
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Khung hình",
+                            color = Ink,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            FitMode.entries.forEach { mode ->
+                                val selected = state.fitMode == mode
+                                val shortLabel = when (mode) {
+                                    FitMode.STRETCH -> "Kéo dãn"
+                                    FitMode.COVER -> "Vừa khung"
+                                    FitMode.CONTAIN -> "Giữ tỉ lệ"
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .then(
+                                            if (selected) {
+                                                Modifier.hardSurface(color = GreenLight, offset = 2.dp, borderWidth = 2.dp)
+                                            } else {
+                                                Modifier.flatSurface(color = Cream, borderWidth = 1.5.dp)
+                                            }
+                                        )
+                                        .clickable(enabled = !busy) { viewModel.setFitMode(mode) }
+                                        .padding(vertical = 7.dp, horizontal = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = shortLabel,
+                                        color = Ink,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Compact Độ tương phản slider
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Độ tương phản",
+                            color = Ink,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        HardSlider(
+                            value = state.contrastPercent.toFloat(),
+                            onValueChange = { viewModel.setContrast(it.toInt()) },
+                            valueRange = 40f..220f,
+                            enabled = !busy && state.previewDocument != null
+                        )
+                    }
+                }
             }
 
-            // 2. Displays (cover, stretch, etc.)
-            DeviceSection(title = "Khung hình") {
-                FitModeList(
-                    selected = state.fitMode,
-                    enabled = !busy,
-                    onSelect = viewModel::setFitMode
-                )
-            }
-
-            // 3. Độ tương phản ảnh
-            DeviceSection(title = "Độ tương phản ảnh") {
-                ContrastSlider(
-                    percent = state.contrastPercent,
-                    enabled = !busy && state.previewDocument != null,
-                    onChange = viewModel::setContrast
-                )
-            }
-
-            // 4. Chiếu lên LED
+            // Bottom action: status + Chiếu lên LED
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = "Chỉnh ảnh trước khi chiếu lên LED",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = Ink
-                )
-                ItemSummary(item, state)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                ) {
+                    if (busy) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxSize(),
+                            color = Green,
+                            trackColor = Cream
+                        )
+                    }
+                }
+
+                QuickProjectionStatusRow(state.status)
 
                 HardButton(
                     text = when {
@@ -145,143 +288,10 @@ internal fun ProjectionEditorScreen(
                     enabled = !busy && state.previewDocument != null,
                     filled = true,
                     shadowOffset = HardStyle.CardOffset,
-                    modifier = Modifier.fillMaxWidth().height(56.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
                 )
-
-                if (busy) {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = Green,
-                        trackColor = Cream
-                    )
-                }
-
-                QuickProjectionStatusRow(state.status)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ItemSummary(item: PictureDetailItem, state: LibraryProjectionEditorState) {
-    val text = when (item) {
-        is PictureDetailItem.OwnedCharacter ->
-            (if (item.character.isCommission) "Tranh đặt vẽ #${item.character.commissionId}" else "ID: #${item.character.characterId}") + " · Số khung hình: ${state.frameCount.coerceAtLeast(1)} · Delay: ${state.frameDelayMs} ms"
-        is PictureDetailItem.LocalDraft ->
-            "Resolution gốc: ${item.draft.document.width}×${item.draft.document.height} · Số khung hình: ${state.frameCount.coerceAtLeast(1)} · Delay: ${state.frameDelayMs} ms"
-    }
-    Text(text = text, color = MirageMuted, style = MaterialTheme.typography.bodySmall)
-}
-
-@Composable
-private fun FitModeList(selected: FitMode, enabled: Boolean, onSelect: (FitMode) -> Unit) {
-    val radioColors = RadioButtonDefaults.colors(
-        selectedColor = Green,
-        unselectedColor = Ink,
-        disabledSelectedColor = Ink.copy(alpha = 0.4f),
-        disabledUnselectedColor = Ink.copy(alpha = 0.4f)
-    )
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .flatSurface(color = Cream)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        FitMode.entries.forEach { mode ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = enabled) { onSelect(mode) },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RadioButton(
-                    selected = selected == mode,
-                    onClick = { onSelect(mode) },
-                    enabled = enabled,
-                    colors = radioColors
-                )
-                Text(mode.displayName, color = Ink)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ContrastSlider(percent: Int, enabled: Boolean, onChange: (Int) -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .flatSurface(color = Cream)
-            .padding(horizontal = 8.dp, vertical = 8.dp)
-    ) {
-        HardSlider(
-            value = percent.toFloat(),
-            onValueChange = { onChange(it.toInt()) },
-            valueRange = 40f..220f,
-            enabled = enabled
-        )
-    }
-}
-
-@Composable
-private fun PreviewArea(
-    state: LibraryProjectionEditorState,
-    enabled: Boolean,
-    onPan: (Float, Float) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .flatSurface(color = Cream)
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        val safeHeight = state.panelSize.height.coerceAtLeast(1).toFloat()
-        val panelAspect = state.panelSize.width.coerceAtLeast(1).toFloat() / safeHeight
-
-        if (state.previewDocument != null) {
-            var previewSizePx by remember { mutableStateOf(IntSize.Zero) }
-            val currentPreviewSizePx by rememberUpdatedState(previewSizePx)
-            val currentCanPan by rememberUpdatedState(enabled && state.canPan)
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 260.dp)
-                    .aspectRatio(panelAspect)
-                    .onSizeChanged { previewSizePx = it }
-                    .nestedScroll(ConsumeAllDragConnection)
-                    .pointerInput(Unit) {
-                        detectDragGestures { _, dragAmount ->
-                            if (!currentCanPan) return@detectDragGestures
-                            val size = currentPreviewSizePx
-                            val widthPx = size.width.takeIf { it > 0 } ?: return@detectDragGestures
-                            val heightPx = size.height.takeIf { it > 0 } ?: return@detectDragGestures
-                            onPan(dragAmount.x / widthPx, dragAmount.y / heightPx)
-                        }
-                    }
-            ) {
-                PixelPreview(document = state.previewDocument, modifier = Modifier.fillMaxSize())
-            }
-
-            if (state.canPan) {
-                Text(
-                    text = "Kéo trên ảnh để chọn vùng hiển thị",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MirageMuted
-                )
-            }
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 260.dp)
-                    .aspectRatio(panelAspect)
-                    .background(MirageInk),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(color = Color.White)
             }
         }
     }
@@ -289,28 +299,21 @@ private fun PreviewArea(
 
 @Composable
 private fun QuickProjectionStatusRow(status: QuickProjectionStatus) {
-    val label = when (status) {
-        QuickProjectionStatus.Idle -> null
-        QuickProjectionStatus.Connecting -> "Đang kiểm tra kết nối LED…"
-        QuickProjectionStatus.Downloading -> "Đang tải ảnh động…"
-        QuickProjectionStatus.Decoding -> "Đang xử lý khung hình…"
-        QuickProjectionStatus.Sending -> "Đang gửi lên LED…"
-        QuickProjectionStatus.WaitingAck -> "Đang chờ LED xác nhận…"
-        QuickProjectionStatus.Success -> "LED đã xác nhận chiếu thành công!"
-        is QuickProjectionStatus.Error -> status.message
-    } ?: return
-
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (status.isBusy) {
-            CircularProgressIndicator(Modifier.size(16.dp), color = Ink, strokeWidth = 2.dp)
-        }
-        Text(
-            text = label,
-            color = when (status) {
-                is QuickProjectionStatus.Error -> MaterialTheme.colorScheme.error
-                QuickProjectionStatus.Success -> MaterialTheme.colorScheme.primary
-                else -> MirageMuted
-            }
-        )
+    val (text, isError) = when (status) {
+        QuickProjectionStatus.Idle -> return
+        QuickProjectionStatus.Connecting -> "Đang kết nối LED…" to false
+        QuickProjectionStatus.Downloading -> "Đang tải ảnh…" to false
+        QuickProjectionStatus.Decoding -> "Đang xử lý khung hình…" to false
+        QuickProjectionStatus.Sending -> "Đang gửi lên LED…" to false
+        QuickProjectionStatus.WaitingAck -> "Đang chờ LED xác nhận…" to false
+        QuickProjectionStatus.Success -> "LED đã xác nhận hiển thị ảnh." to false
+        is QuickProjectionStatus.Error -> status.message to true
     }
+    Text(
+        text = text,
+        fontSize = 12.sp,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        color = if (isError) MaterialTheme.colorScheme.error else Ink
+    )
 }

@@ -36,7 +36,7 @@ fun HomeSection(
     Column(
         modifier
             .fillMaxWidth()
-            .hardSurface(color = Green, shadowColor = GreenDark)
+            .sectionSurface(color = Green, borderWidth = 2.dp)
             .padding(12.dp)
     ) {
         Row(

@@ -28,7 +28,12 @@ import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.Ink
 
 @Composable
-fun RemoteThumbnail(url: String?, label: String, modifier: Modifier = Modifier) {
+fun RemoteThumbnail(
+    url: String?,
+    label: String,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop
+) {
     val context = LocalContext.current
     val gifImageLoader = remember(context) {
         ImageLoader.Builder(context)
@@ -66,7 +71,7 @@ fun RemoteThumbnail(url: String?, label: String, modifier: Modifier = Modifier) 
                 model = request,
                 imageLoader = gifImageLoader,
                 contentDescription = label,
-                contentScale = ContentScale.Crop,
+                contentScale = contentScale,
                 modifier = Modifier.fillMaxSize(),
                 loading = {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

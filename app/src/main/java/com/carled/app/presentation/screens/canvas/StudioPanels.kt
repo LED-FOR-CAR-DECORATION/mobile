@@ -35,7 +35,7 @@ fun CreateCanvasDialog(onDismiss: () -> Unit, onCreate: (Int, Int) -> Unit) {
         Column(
             Modifier
                 .padding(24.dp)
-                .widthIn(max = 420.dp)
+                .widthIn(max = 380.dp)
                 .background(Cream)
                 .border(2.dp, Ink)
         ) {
@@ -55,13 +55,7 @@ fun CreateCanvasDialog(onDismiss: () -> Unit, onCreate: (Int, Int) -> Unit) {
                         .background(Green)
                         .border(1.5.dp, Ink, CircleShape)
                 )
-                Text(
-                    "Create a canvas",
-                    color = Ink,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 8.dp).weight(1f)
-                )
+                Spacer(Modifier.weight(1f))
                 Box(
                     Modifier
                         .fillMaxHeight()
@@ -74,51 +68,34 @@ fun CreateCanvasDialog(onDismiss: () -> Unit, onCreate: (Int, Int) -> Unit) {
                     Text("X", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
             }
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PixelDocument.sizes.forEach { (w, h) ->
-                    val divisor = gcd(w, h)
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .background(Green)
                             .border(2.dp, Ink)
                             .clickable { onCreate(w, h) }
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
                     ) {
-                        // Fixed aspect ratio box so rectangular configurations (e.g., 64x32) show up properly as rectangles
                         Box(
                             Modifier
-                                .width(64.dp)
+                                .width(58.dp)
                                 .aspectRatio(w.toFloat() / h)
                                 .background(Cream)
                                 .border(2.dp, Ink)
-                        ) {
-                            Text("$w", Modifier.align(Alignment.TopStart).padding(2.dp), fontSize = 10.sp, color = Ink)
-                            Text("$h", Modifier.align(Alignment.BottomEnd).padding(2.dp), fontSize = 10.sp, color = Ink)
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("$w×$h", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Ink)
-                            Text(
-                                if (w == h) "Canvas vuông" else "Canvas chữ nhật ${w / divisor}:${h / divisor}",
-                                color = Ink,
-                                fontSize = 13.sp
-                            )
-                        }
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = null,
-                            tint = Ink,
-                            modifier = Modifier.size(28.dp)
+                        )
+                        Spacer(Modifier.width(16.dp))
+                        Text(
+                            text = "${w}×${h}",
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Ink
                         )
                     }
                 }
-                Text(
-                    "For the best display quality: Please choose the appropriate canvas size for your panel.",
-                    color = MirageMuted,
-                    fontSize = 12.sp
-                )
             }
         }
     }

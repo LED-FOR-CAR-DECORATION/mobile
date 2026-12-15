@@ -1,27 +1,46 @@
 package com.carled.app.presentation.screens.main
 
+import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.DirectionsCar
-import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.ui.platform.testTag
+import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -29,9 +48,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,38 +68,59 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.carled.app.R
 import com.carled.app.core.di.ServiceLocator
-import com.carled.app.data.repository.DeviceGalleryRepositoryImpl
+import com.carled.app.data.ble.bleScanPermissions
+import com.carled.app.domain.model.MarqueeLayout
+import com.carled.app.domain.model.TextProfile
 import com.carled.app.domain.model.User
+import com.carled.app.presentation.screens.marquee.CrispMatrixCanvas
+import com.carled.app.presentation.screens.upload.PixelDocument
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.model.device.isValidDeviceName
 import com.carled.app.presentation.components.ChevronGlyph
-import com.carled.app.presentation.components.ConnectedPanelCard
 import com.carled.app.presentation.components.DeviceSection
 import com.carled.app.presentation.components.EmptyRow
+import com.carled.app.presentation.components.GuideRow
+import com.carled.app.presentation.components.HardButton
 import com.carled.app.presentation.components.HardNavBar
 import com.carled.app.presentation.components.HardStyle
 import com.carled.app.presentation.components.MirageBackground
+import com.carled.app.presentation.components.MirageInk
 import com.carled.app.presentation.components.MirageMuted
+import com.carled.app.presentation.components.PixelPreview
 import com.carled.app.presentation.components.WindowFrame
 import com.carled.app.presentation.components.flatSurface
 import com.carled.app.presentation.components.hardSurface
+import com.carled.app.presentation.components.keycapSurface
+import com.carled.app.presentation.components.sectionSurface
 import com.carled.app.presentation.screens.commission.CommissionScreen
 import com.carled.app.presentation.screens.control.ControlViewModel
+import com.carled.app.presentation.screens.control.FirmwareUpdateNotice
 import com.carled.app.presentation.screens.control.MirageControlScreen
+import com.carled.app.presentation.screens.control.OwnedDevicesUiState
 import com.carled.app.presentation.screens.control.OwnedDevicesViewModel
 import com.carled.app.presentation.screens.library.ContentLibraryScreen as LibraryContentLibraryScreen
 import com.carled.app.presentation.screens.library.ContentLibraryViewModel as LibraryContentLibraryViewModel
+import com.carled.app.presentation.screens.library.SavedDraftCell
+import com.carled.app.presentation.screens.marquee.MarqueeUiState
 import com.carled.app.presentation.screens.marquee.MarqueeViewModel
 import com.carled.app.presentation.screens.marquee.TextProfilesState
 import com.carled.app.presentation.screens.profile.ChangePasswordViewModel
@@ -88,9 +130,13 @@ import com.carled.app.presentation.screens.profile.MirageEditProfileScreen
 import com.carled.app.presentation.screens.profile.MirageProfileScreen
 import com.carled.app.presentation.screens.scan.ScanViewModel
 import com.carled.app.presentation.theme.Cream
+import com.carled.app.presentation.theme.ErrorRed
+import com.carled.app.presentation.theme.Green
+import com.carled.app.presentation.theme.GreenDark
 import com.carled.app.presentation.theme.GreenLight
 import com.carled.app.presentation.theme.Ink
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -100,8 +146,6 @@ const val HOME_TAB_LIBRARY = 1
 const val HOME_TAB_CONTROL = 2
 const val HOME_TAB_COMMISSION = 3
 const val HOME_TAB_ACCOUNT = 4
-
-private const val PROFILE_PAGE_SIZE = 3
 
 @Composable
 fun MirageHomeScreen(
@@ -123,7 +167,9 @@ fun MirageHomeScreen(
     openDeviceInfo: (String) -> Unit = {},
     initialTab: Int = HOME_TAB_HOME,
     selectedTab: Int? = null,
-    onTabSelected: ((Int) -> Unit)? = null
+    onTabSelected: ((Int) -> Unit)? = null,
+    quotaRefreshKey: Int = 0,
+    firmwareUpdatesByDeviceId: Map<String, FirmwareUpdateNotice> = emptyMap()
 ) {
     var localTab by rememberSaveable { mutableIntStateOf(initialTab) }
     val tab = selectedTab ?: localTab
@@ -137,6 +183,42 @@ fun MirageHomeScreen(
     BackHandler(enabled = showChangePassword) { showChangePassword = false }
     var showEditProfile by remember { mutableStateOf(false) }
     BackHandler(enabled = showEditProfile) { showEditProfile = false }
+
+    var showDeviceDrawer by remember { mutableStateOf(false) }
+    var deviceDrawerPrompt by remember { mutableStateOf<String?>(null) }
+    var pendingLedAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    var showTextProfiles by remember { mutableStateOf(false) }
+    var showDesignDrafts by remember { mutableStateOf(false) }
+    var draftsRefreshKey by remember { mutableIntStateOf(0) }
+
+    fun dismissDeviceDrawer() {
+        showDeviceDrawer = false
+        deviceDrawerPrompt = null
+        pendingLedAction = null
+    }
+
+    BackHandler(enabled = showDeviceDrawer) { dismissDeviceDrawer() }
+    BackHandler(enabled = showTextProfiles && !showDeviceDrawer) { showTextProfiles = false }
+
+    LaunchedEffect(tab) {
+        if (tab != HOME_TAB_HOME) {
+            showTextProfiles = false
+            showDesignDrafts = false
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                draftsRefreshKey++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     var confirmDisconnect by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
     var help by remember { mutableStateOf(false) }
@@ -147,9 +229,95 @@ fun MirageHomeScreen(
     val connectionState by control.connectionState.collectAsState()
     val ledState by control.ledState.collectAsState()
     val feedbackMessage by control.feedbackMessage.collectAsState()
+    val devicesState by ownedDevices.uiState.collectAsState()
     val device = connectionState as? ConnectionState.Connected
     val alias = device?.deviceName ?: "CarLED-Ambient"
     var draftName by remember { mutableStateOf(alias) }
+
+    // Direct BLE connect handler with runtime permission check for the slide-in device drawer
+    val blePermissions = remember { bleScanPermissions() }
+    var pendingPermissionMac by remember { mutableStateOf<String?>(null) }
+    var connectingMac by remember { mutableStateOf<String?>(null) }
+    var connectError by remember { mutableStateOf<String?>(null) }
+
+    fun dialMac(mac: String) {
+        connectError = null
+        connectingMac = mac
+        scanner.connectDevice(mac)
+    }
+
+    val blePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val mac = pendingPermissionMac
+        pendingPermissionMac = null
+        if (result.values.all { it } && mac != null) {
+            dialMac(mac)
+        } else {
+            connectError = "Cần cấp quyền Thiết bị ở gần (Bluetooth) để kết nối LED."
+        }
+    }
+
+    fun connectDirectly(mac: String) {
+        if (mac.isBlank()) {
+            connectError = "Thiết bị chưa có địa chỉ Bluetooth."
+            return
+        }
+        if (com.carled.app.data.repository.BleDeviceRepositoryImpl.isDemoMac(mac)) {
+            dialMac(mac)
+            return
+        }
+        val granted = blePermissions.all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        }
+        if (granted) {
+            dialMac(mac)
+        } else {
+            pendingPermissionMac = mac
+            blePermissionLauncher.launch(blePermissions)
+        }
+    }
+
+    // Track connection outcome & automatically resume pending LED-gated action upon connecting
+    LaunchedEffect(connectionState) {
+        when (val s = connectionState) {
+            is ConnectionState.Connected -> {
+                connectingMac = null
+                connectError = null
+                val pending = pendingLedAction
+                if (pending != null) {
+                    pendingLedAction = null
+                    deviceDrawerPrompt = null
+                    showDeviceDrawer = false
+                    pending()
+                }
+            }
+            is ConnectionState.Error -> {
+                connectingMac = null
+                connectError = s.message
+            }
+            ConnectionState.Disconnected -> {
+                connectingMac = null
+            }
+            ConnectionState.Connecting,
+            ConnectionState.Scanning -> Unit
+        }
+    }
+
+    /** Gate for LED-required actions: if disconnected, shows "Vui lòng kết nối LED trước" + device list. */
+    fun requireLedConnected(action: () -> Unit) {
+        if (connectionState is ConnectionState.Connected) {
+            action()
+        } else {
+            pendingLedAction = action
+            deviceDrawerPrompt = "Vui lòng kết nối LED trước"
+            connectError = null
+            if (devicesState !is OwnedDevicesUiState.Loaded) {
+                ownedDevices.refresh()
+            }
+            showDeviceDrawer = true
+        }
+    }
 
     val changePasswordViewModel: ChangePasswordViewModel? = remember(user?.email) {
         user?.email?.takeIf { it.isNotBlank() }?.let { email ->
@@ -176,444 +344,1332 @@ fun MirageHomeScreen(
 
     val profilesFlow = remember(marquee) { marquee?.profiles ?: MutableStateFlow(TextProfilesState()).asStateFlow() }
     val profilesState by profilesFlow.collectAsState()
+    val marqueeUiFlow = remember(marquee) { marquee?.uiState ?: MutableStateFlow(MarqueeUiState()).asStateFlow() }
+    val marqueeUiState by marqueeUiFlow.collectAsState()
 
     val allowedProfiles = remember(profilesState.entries, profilesState.plan.limit) {
         profilesState.entries.take(profilesState.plan.limit.coerceAtLeast(0))
     }
     val canCreateProfile = marquee != null && allowedProfiles.size < profilesState.plan.limit
 
-    var profilePage by rememberSaveable { mutableIntStateOf(0) }
-    val totalPages = ((allowedProfiles.size + PROFILE_PAGE_SIZE - 1) / PROFILE_PAGE_SIZE).coerceAtLeast(1)
-    LaunchedEffect(allowedProfiles.size) {
-        if (profilePage >= totalPages) {
-            profilePage = (totalPages - 1).coerceAtLeast(0)
-        }
-    }
-    val pagedProfiles = remember(allowedProfiles, profilePage) {
-        val fromIndex = (profilePage * PROFILE_PAGE_SIZE).coerceAtMost(allowedProfiles.size)
-        val toIndex = (fromIndex + PROFILE_PAGE_SIZE).coerceAtMost(allowedProfiles.size)
-        allowedProfiles.subList(fromIndex, toIndex)
-    }
-
-    Scaffold(
-        bottomBar = {
-            HardNavBar(
-                selectedIndex = tab,
-                onTabSelected = setTab,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-            )
-        },
-        containerColor = MirageBackground
-    ) { padding ->
-        when (tab) {
-            HOME_TAB_HOME -> {
-                Box(Modifier.padding(padding).fillMaxSize()) {
-                    WindowFrame(
-                        title = "Trang chủ",
-                        onClose = null,
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            DeviceSection(title = "Thiết bị đã kết nối", onNavigate = { setTab(HOME_TAB_CONTROL) }) {
-                                if (device == null) {
-                                    EmptyRow(
-                                        if (connectionState is ConnectionState.Connecting) "Đang kết nối…"
-                                        else "Chưa có thiết bị kết nối."
-                                    )
-                                } else {
-                                    ConnectedPanelCard(
-                                        name = device.deviceName,
-                                        powerOn = ledState.isPowerOn,
-                                        mode = ledState.currentMode.displayName,
-                                        address = device.deviceAddress,
-                                        onOpenControl = openControl
-                                    )
-                                }
-                            }
-
-                            DeviceSection(title = "Phím tắt các chức năng:") {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Row(
-                                        Modifier.fillMaxWidth().flatSurface(color = Cream)
-                                            .clickable(onClick = openUpload).padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Default.Slideshow,
-                                                contentDescription = null,
-                                                tint = Ink,
-                                                modifier = Modifier.size(30.dp)
-                                            )
-                                        }
-                                        Spacer(Modifier.width(12.dp))
-                                        Text(
-                                            "Chiếu ảnh: Chọn ảnh từ điện thoại và chiếu lên LED.",
-                                            color = Ink,
-                                            fontSize = 14.sp,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        ChevronGlyph()
-                                    }
-                                    Row(
-                                        Modifier.fillMaxWidth().flatSurface(color = Cream)
-                                            .clickable {
-                                                context.startActivity(
-                                                    android.content.Intent(
-                                                        context,
-                                                        com.carled.app.presentation.voice.VoiceCommandActivity::class.java
-                                                    )
-                                                )
-                                            }.padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                                            Image(painterResource(R.drawable.ic_mic_led), contentDescription = null, modifier = Modifier.size(30.dp))
-                                        }
-                                        Spacer(Modifier.width(12.dp))
-                                        Text("Ra lệnh giọng nói: Đổi nhanh mẫu chữ / Ảnh LED.", color = Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                                        ChevronGlyph()
-                                    }
-                                    Row(
-                                        Modifier.fillMaxWidth().flatSurface(color = Cream)
-                                            .clickable(onClick = openVehicleSlots).padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Default.DirectionsCar,
-                                                contentDescription = null,
-                                                tint = Ink,
-                                                modifier = Modifier.size(30.dp)
-                                            )
-                                        }
-                                        Spacer(Modifier.width(12.dp))
-                                        Text("Ảnh tín hiệu xe (CAN): Rẽ trái, phải, dừng, lùi.", color = Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                                        ChevronGlyph()
-                                    }
-                                    Row(
-                                        Modifier.fillMaxWidth().flatSurface(color = Cream)
-                                            .clickable(onClick = openEffect).padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(Modifier.width(78.dp).height(66.dp), contentAlignment = Alignment.Center) {
-                                            val ledScreenBitmap = ImageBitmap.imageResource(R.drawable.ic_pixelperfect_ledscreen)
-                                            Image(
-                                                painter = BitmapPainter(ledScreenBitmap, filterQuality = FilterQuality.None),
-                                                contentDescription = null,
-                                                contentScale = ContentScale.Fit,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        }
-                                        Spacer(Modifier.width(12.dp))
-                                        Text("Màu đơn sắc & hiệu ứng LED.", color = Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                                        ChevronGlyph()
-                                    }
-                                }
-                            }
-
-                            DeviceSection(title = "") {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "Mẫu chữ cá nhân (${allowedProfiles.size}/${profilesState.plan.limit})",
-                                            color = Ink,
-                                            fontSize = 23.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Box(
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .hardSurface(color = Cream, offset = 2.dp, borderWidth = 2.dp)
-                                                .clickable(
-                                                    enabled = marquee != null && !profilesState.busy,
-                                                    onClickLabel = "Làm mới mẫu chữ cá nhân"
-                                                ) { marquee?.refreshProfiles() }
-                                                .testTag("refreshProfiles"),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            if (profilesState.busy) {
-                                                CircularProgressIndicator(Modifier.size(16.dp), color = Ink, strokeWidth = 2.dp)
-                                            } else {
-                                                Icon(
-                                                    Icons.Default.Refresh,
-                                                    contentDescription = "Làm mới mẫu chữ cá nhân",
-                                                    tint = Ink,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                        }
-                                        Spacer(Modifier.width(8.dp))
-                                        Box(
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .alpha(if (canCreateProfile) 1f else 0.45f)
-                                                .hardSurface(
-                                                    color = if (canCreateProfile) Cream else MirageMuted.copy(alpha = 0.25f),
-                                                    offset = 2.dp,
-                                                    borderWidth = 2.dp
-                                                )
-                                                .clickable(enabled = canCreateProfile) {
-                                                    marquee?.prepareNewProfile()
-                                                    openMarquee(null, false)
-                                                },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = "+",
-                                                color = if (canCreateProfile) Ink else MirageMuted,
-                                                fontSize = 18.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                        }
-                                    }
-
-                                    when {
-                                        marquee == null -> EmptyRow("Đăng nhập để xem mẫu chữ đã lưu.")
-                                        allowedProfiles.isEmpty() -> EmptyRow("Chưa có bản lưu nào. Nhấn + để tạo profile mới.")
-                                        else -> {
-                                            pagedProfiles.forEach { profile ->
-                                                Row(
-                                                    Modifier.fillMaxWidth().flatSurface(color = Cream)
-                                                        .clickable {
-                                                            marquee.selectProfile(profile.id)
-                                                            marquee.sendMarquee()
-                                                        }
-                                                        .padding(12.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                                                        Image(
-                                                            painter = painterResource(R.drawable.ic_pixel_perfect_abc),
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(48.dp)
-                                                        )
-                                                    }
-                                                    Spacer(Modifier.width(12.dp))
-                                                    Column(Modifier.weight(1f).align(Alignment.Top)) {
-                                                        Text(profile.name, color = Ink, fontSize = 14.sp)
-                                                        Text(profile.text, color = MirageMuted, fontSize = 12.sp, maxLines = 1)
-                                                    }
-                                                    Spacer(Modifier.width(8.dp))
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(40.dp)
-                                                            .flatSurface(color = Cream, borderWidth = HardStyle.Border)
-                                                            .clickable {
-                                                                marquee.selectProfile(profile.id)
-                                                                openMarquee(profile.id, true)
-                                                            },
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(
-                                                            painter = painterResource(R.drawable.ic_edit),
-                                                            contentDescription = "Sửa profile",
-                                                            tint = Color.Unspecified,
-                                                            modifier = Modifier.size(20.dp)
-                                                        )
-                                                    }
-                                                    Spacer(Modifier.width(8.dp))
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(40.dp)
-                                                            .flatSurface(color = Cream, borderWidth = HardStyle.Border)
-                                                            .clickable { marquee.deleteProfile(profile.id) },
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Default.DeleteOutline,
-                                                            contentDescription = "Xóa profile",
-                                                            tint = Ink,
-                                                            modifier = Modifier.size(20.dp)
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            if (totalPages > 1) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    PagerButton(
-                                                        label = "< Trước",
-                                                        enabled = profilePage > 0,
-                                                        onClick = { profilePage = (profilePage - 1).coerceAtLeast(0) },
-                                                        modifier = Modifier.weight(1f).height(40.dp)
-                                                    )
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .flatSurface(color = GreenLight)
-                                                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = "Trang ${profilePage + 1}/$totalPages",
-                                                            color = Ink,
-                                                            fontSize = 12.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            maxLines = 1,
-                                                            softWrap = false
-                                                        )
-                                                    }
-                                                    PagerButton(
-                                                        label = "Sau >",
-                                                        enabled = profilePage < totalPages - 1,
-                                                        onClick = { profilePage = (profilePage + 1).coerceAtMost(totalPages - 1) },
-                                                        modifier = Modifier.weight(1f).height(40.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            feedbackMessage?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
-                        }
-                    }
-                }
-            }
-            HOME_TAB_LIBRARY -> {
-                val libraryKey = user?.id ?: ""
-                val libraryViewModel: LibraryContentLibraryViewModel = viewModel(
-                    key = "contentLibrary:$libraryKey",
-                    factory = remember {
-                        object : ViewModelProvider.Factory {
-                            @Suppress("UNCHECKED_CAST")
-                            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                                return LibraryContentLibraryViewModel() as T
-                            }
-                        }
-                    }
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            bottomBar = {
+                HardNavBar(
+                    selectedIndex = tab,
+                    onTabSelected = setTab,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
-                Box(Modifier.padding(padding).fillMaxSize()) {
-                    LibraryContentLibraryScreen(
-                        viewModel = libraryViewModel,
-                        openCanvas = openCanvas,
-                        back = { setTab(HOME_TAB_HOME) }
-                    )
-                }
-            }
-            HOME_TAB_CONTROL -> {
-                Box(Modifier.padding(padding).fillMaxSize()) {
-                    MirageControlScreen(
-                        vm = control,
-                        ownedDevices = ownedDevices,
-                        back = { setTab(HOME_TAB_HOME) },
-                        scanner = openScan,
-                        openClaimDevice = openClaimDevice,
-                        openDeviceInfo = openDeviceInfo
-                    )
-                }
-            }
-            HOME_TAB_ACCOUNT -> {
-                Box(Modifier.padding(padding).fillMaxSize()) {
-                    when {
-                        showChangePassword && changePasswordViewModel != null -> {
-                            MirageChangePasswordScreen(
-                                vm = changePasswordViewModel,
-                                back = { showChangePassword = false }
-                            )
-                        }
-                        showEditProfile && editProfileViewModel != null -> {
-                            MirageEditProfileScreen(
-                                vm = editProfileViewModel,
-                                back = { showEditProfile = false }
-                            )
-                        }
-                        else -> {
-                            MirageProfileScreen(
-                                user = user,
-                                back = { setTab(HOME_TAB_HOME) },
-                                onOpenLibraryTab = { setTab(HOME_TAB_LIBRARY) },
-                                onOpenAccountSecurity = {
-                                    if (changePasswordViewModel != null) showChangePassword = true
-                                },
-                                onOpenEditProfile = {
-                                    if (editProfileViewModel != null) {
-                                        showEditProfile = true
-                                    } else {
-                                        openEditProfile()
+            },
+            containerColor = MirageBackground
+        ) { padding ->
+            when (tab) {
+                HOME_TAB_HOME -> {
+                    Box(Modifier.padding(padding).fillMaxSize()) {
+                        WindowFrame(
+                            title = "Trang chủ",
+                            onClose = null,
+                            compact = true,
+                            fillContent = true,
+                            scrollable = false,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                // 1. Official Lumintra Logo (enlarged & high-contrast as first element on Home)
+                                HomeLogoHeader(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(0.26f)
+                                )
+
+                                // 2. Thiết bị của tôi (no "->" arrow, click box directly for drawer or control)
+                                DeviceSection(
+                                    title = "Thiết bị của tôi",
+                                    showRedDot = firmwareUpdatesByDeviceId.isNotEmpty(),
+                                    badgeLabel = if (firmwareUpdatesByDeviceId.isNotEmpty()) "Firmware mới" else null
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (device == null) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .flatSurface(color = Cream, borderWidth = 2.5.dp)
+                                                    .clickable {
+                                                        deviceDrawerPrompt = null
+                                                        pendingLedAction = null
+                                                        showDeviceDrawer = true
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(38.dp)
+                                                        .flatSurface(color = GreenLight, borderWidth = 2.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Devices,
+                                                        contentDescription = null,
+                                                        tint = Ink,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                                Spacer(Modifier.width(10.dp))
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "Thiết bị đã kết nối",
+                                                        color = Ink,
+                                                        fontSize = 15.sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        maxLines = 1
+                                                    )
+                                                    Text(
+                                                        text = if (connectionState is ConnectionState.Connecting) {
+                                                            "Đang kết nối…"
+                                                        } else {
+                                                            "Chưa kết nối · Nhấn để kết nối LED"
+                                                        },
+                                                        color = MirageMuted,
+                                                        fontSize = 11.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            // Connected: tap the box itself to open Control (no button needed)
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .flatSurface(color = Cream, borderWidth = 1.5.dp)
+                                                    .clickable(onClick = openControl)
+                                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(38.dp)
+                                                        .flatSurface(color = GreenLight, borderWidth = 1.5.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Devices,
+                                                        contentDescription = null,
+                                                        tint = Ink,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                                Spacer(Modifier.width(10.dp))
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = device.deviceName,
+                                                        color = Ink,
+                                                        fontSize = 15.sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = "● Đã kết nối · ${if (ledState.isPowerOn) "Đang bật" else "Đang tắt"} · Nhấn để điều khiển",
+                                                        color = GreenDark,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            HomeDeviceQuickAction(
+                                                label = "Thêm thiết bị",
+                                                icon = {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Add,
+                                                        contentDescription = null,
+                                                        tint = Ink,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                },
+                                                onClick = openClaimDevice,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            HomeDeviceQuickAction(
+                                                label = "Danh sách LED",
+                                                icon = {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Devices,
+                                                        contentDescription = null,
+                                                        tint = GreenDark,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                },
+                                                onClick = {
+                                                    deviceDrawerPrompt = null
+                                                    pendingLedAction = null
+                                                    showDeviceDrawer = true
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
                                     }
-                                },
-                                onLogout = { scanner.disconnectDevice(); logout() }
-                            )
+                                }
+
+                                // 3. Các chức năng của thiết bị (free-standing grid on Cream canvas — no outer box)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(0.74f)
+                                        .padding(top = 2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Các chức năng của thiết bị",
+                                        color = Ink,
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    val ledScreenBitmap = ImageBitmap.imageResource(R.drawable.ic_pixelperfect_ledscreen)
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(1f),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            HomeFeatureTile(
+                                                label = "Chiếu ảnh",
+                                                onClick = { requireLedConnected(openUpload) },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight()
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Slideshow,
+                                                    contentDescription = "Chiếu ảnh",
+                                                    tint = Ink,
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                            }
+                                            HomeFeatureTile(
+                                                label = "Thiết kế",
+                                                onClick = {
+                                                    draftsRefreshKey++
+                                                    showDesignDrafts = true
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight()
+                                            ) {
+                                                Image(
+                                                    painter = painterResource(R.drawable.ic_pen_mode),
+                                                    contentDescription = "Thiết kế",
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                            }
+                                            HomeFeatureTile(
+                                                label = "Mẫu chữ",
+                                                onClick = { showTextProfiles = true },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight()
+                                            ) {
+                                                Image(
+                                                    painter = painterResource(R.drawable.ic_pixel_perfect_abc),
+                                                    contentDescription = "Mẫu chữ",
+                                                    modifier = Modifier.size(30.dp)
+                                                )
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(1f),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            HomeFeatureTile(
+                                                label = "Đơn sắc",
+                                                onClick = { requireLedConnected(openEffect) },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight()
+                                            ) {
+                                                Image(
+                                                    painter = BitmapPainter(ledScreenBitmap, filterQuality = FilterQuality.None),
+                                                    contentDescription = "Đơn sắc",
+                                                    contentScale = ContentScale.Fit,
+                                                    modifier = Modifier.size(28.dp)
+                                                )
+                                            }
+                                            HomeFeatureTile(
+                                                label = "Tín hiệu xe",
+                                                onClick = { requireLedConnected(openVehicleSlots) },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight()
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.DirectionsCar,
+                                                    contentDescription = "Tín hiệu xe",
+                                                    tint = Ink,
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                            }
+                                            HomeFeatureTile(
+                                                label = "Giọng nói",
+                                                onClick = {
+                                                    context.startActivity(
+                                                        android.content.Intent(
+                                                            context,
+                                                            com.carled.app.presentation.voice.VoiceCommandActivity::class.java
+                                                        )
+                                                    )
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight()
+                                            ) {
+                                                Image(
+                                                    painter = painterResource(R.drawable.ic_mic_led),
+                                                    contentDescription = "Giọng nói",
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
+                HOME_TAB_LIBRARY -> {
+                    val libraryKey = user?.id ?: ""
+                    val libraryViewModel: LibraryContentLibraryViewModel = viewModel(
+                        key = "contentLibrary:$libraryKey",
+                        factory = remember {
+                            object : ViewModelProvider.Factory {
+                                @Suppress("UNCHECKED_CAST")
+                                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                                    return LibraryContentLibraryViewModel() as T
+                                }
+                            }
+                        }
+                    )
+                    Box(Modifier.padding(padding).fillMaxSize()) {
+                        LibraryContentLibraryScreen(
+                            viewModel = libraryViewModel,
+                            openCanvas = openCanvas,
+                            back = { setTab(HOME_TAB_HOME) },
+                            draftsRefreshKey = draftsRefreshKey + quotaRefreshKey,
+                            requireLed = { action -> requireLedConnected(action) }
+                        )
+                    }
+                }
+                HOME_TAB_CONTROL -> {
+                    Box(Modifier.padding(padding).fillMaxSize()) {
+                        MirageControlScreen(
+                            vm = control,
+                            ownedDevices = ownedDevices,
+                            back = { setTab(HOME_TAB_HOME) },
+                            scanner = openScan,
+                            openClaimDevice = openClaimDevice,
+                            openDeviceInfo = openDeviceInfo,
+                            firmwareUpdatesByDeviceId = firmwareUpdatesByDeviceId
+                        )
+                    }
+                }
+                HOME_TAB_ACCOUNT -> {
+                    Box(Modifier.padding(padding).fillMaxSize()) {
+                        when {
+                            showChangePassword && changePasswordViewModel != null -> {
+                                MirageChangePasswordScreen(
+                                    vm = changePasswordViewModel,
+                                    back = { showChangePassword = false }
+                                )
+                            }
+                            showEditProfile && editProfileViewModel != null -> {
+                                MirageEditProfileScreen(
+                                    vm = editProfileViewModel,
+                                    back = { showEditProfile = false }
+                                )
+                            }
+                            else -> {
+                                MirageProfileScreen(
+                                    user = user,
+                                    back = { setTab(HOME_TAB_HOME) },
+                                    onOpenLibraryTab = { setTab(HOME_TAB_LIBRARY) },
+                                    onOpenAccountSecurity = {
+                                        if (changePasswordViewModel != null) showChangePassword = true
+                                    },
+                                    onOpenEditProfile = {
+                                        if (editProfileViewModel != null) {
+                                            showEditProfile = true
+                                        } else {
+                                            openEditProfile()
+                                        }
+                                    },
+                                    onLogout = { scanner.disconnectDevice(); logout() }
+                                )
+                            }
+                        }
+                    }
+                }
+                HOME_TAB_COMMISSION -> {
+                    user?.let { CommissionScreen(it, Modifier.padding(padding), back = { setTab(HOME_TAB_HOME) }) }
+                }
             }
-            HOME_TAB_COMMISSION -> {
-                user?.let { CommissionScreen(it, Modifier.padding(padding), back = { setTab(HOME_TAB_HOME) }) }
-            }
+        }
+
+        // Modal Danh sách ảnh đã vẽ + nút Tạo mới (when tapping "Thiết kế" on Home)
+        if (showDesignDrafts) {
+            DesignDraftsModal(
+                refreshKey = draftsRefreshKey + quotaRefreshKey,
+                onClose = { showDesignDrafts = false },
+                onCreateNew = {
+                    showDesignDrafts = false
+                    openCanvas(null)
+                },
+                onOpenDraft = { draftId ->
+                    showDesignDrafts = false
+                    openCanvas(draftId)
+                }
+            )
+        }
+
+        // Slide-in Danh sách mẫu chữ (when tapping "Mẫu chữ" on Home)
+        AnimatedVisibility(
+            visible = showTextProfiles,
+            enter = slideInHorizontally(animationSpec = tween(240)) { it },
+            exit = slideOutHorizontally(animationSpec = tween(200)) { it },
+            modifier = Modifier.fillMaxSize()
+        ) {
+            TextProfilesSlideScreen(
+                marquee = marquee,
+                marqueeUiState = marqueeUiState,
+                profilesState = profilesState,
+                allowedProfiles = allowedProfiles,
+                canCreateProfile = canCreateProfile,
+                isConnected = device != null,
+                feedbackMessage = marqueeUiState.feedbackMessage ?: feedbackMessage,
+                onClose = { showTextProfiles = false },
+                onCreateProfile = {
+                    marquee?.prepareNewProfile()
+                    openMarquee(null, false)
+                },
+                onEditProfile = { profileId ->
+                    marquee?.selectProfile(profileId)
+                    openMarquee(profileId, true)
+                },
+                onProjectProfile = { profile, durationSeconds ->
+                    requireLedConnected {
+                        marquee?.projectProfile(profile.id, durationSeconds)
+                    }
+                }
+            )
+        }
+
+        // Right-to-left slide-in panel for Connected Devices + Direct Connect + "Thêm thiết bị"
+        AnimatedVisibility(
+            visible = showDeviceDrawer,
+            enter = fadeIn(animationSpec = tween(220)),
+            exit = fadeOut(animationSpec = tween(180)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { dismissDeviceDrawer() }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showDeviceDrawer,
+            enter = slideInHorizontally(animationSpec = tween(260)) { it },
+            exit = slideOutHorizontally(animationSpec = tween(220)) { it },
+            modifier = Modifier.align(Alignment.CenterEnd)
+        ) {
+            ConnectedDevicesSlidePanel(
+                promptMessage = deviceDrawerPrompt,
+                connectedDevice = device,
+                connectingMac = connectingMac,
+                connectError = connectError,
+                ledPowerOn = ledState.isPowerOn,
+                ledModeName = ledState.currentMode.displayName,
+                devicesState = devicesState,
+                firmwareUpdatesByDeviceId = firmwareUpdatesByDeviceId,
+                feedbackMessage = feedbackMessage,
+                onClose = ::dismissDeviceDrawer,
+                onAddDevice = {
+                    dismissDeviceDrawer()
+                    openClaimDevice()
+                },
+                onConnectDevice = ::connectDirectly,
+                onOpenControl = {
+                    dismissDeviceDrawer()
+                    openControl()
+                },
+                onOpenDeviceInfo = { deviceId ->
+                    dismissDeviceDrawer()
+                    openDeviceInfo(deviceId)
+                },
+                onOpenBluetoothHelp = { help = true }
+            )
         }
     }
-    if (confirmDisconnect) AlertDialog(onDismissRequest = { confirmDisconnect = false }, title = { Text("Ngắt kết nối LED?") },
-        confirmButton = { TextButton(onClick = { scanner.disconnectDevice(); confirmDisconnect = false }) { Text("Ngắt kết nối") } }, dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text("Hủy") } })
-    if (rename) AlertDialog(onDismissRequest = { if (!renaming) rename = false }, title = { Text("Tên Bluetooth của LED") }, text = {
-        Column {
-            OutlinedTextField(draftName, { draftName = it; renameError = null }, enabled = !renaming, singleLine = true,
-                label = { Text("Tên thiết bị") }, supportingText = { Text("Tối đa 29 byte UTF-8 · Lưu trực tiếp trên LED") })
-            renameError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        }
-    }, confirmButton = { TextButton(enabled = !renaming && device != null && isValidDeviceName(draftName), onClick = {
-        renaming = true
-        renameScope.launch {
-            try { control.renameDevice(draftName); rename = false }
-            catch (e: CancellationException) { if (e is kotlinx.coroutines.TimeoutCancellationException) renameError = "LED chưa xác nhận. Kiểm tra kết nối và cập nhật firmware LED." else throw e }
-            catch (e: Exception) { renameError = if (e is kotlinx.coroutines.TimeoutCancellationException) "LED chưa xác nhận. Kiểm tra kết nối và cập nhật firmware LED." else e.message ?: "Không đổi được tên" }
-            finally { renaming = false }
-        }
-    }) { Text(if (renaming) "Đang lưu…" else "Lưu trên LED") } }, dismissButton = { TextButton(enabled = !renaming, onClick = { rename = false }) { Text("Hủy") } })
-    if (help) AlertDialog(onDismissRequest = { help = false }, title = { Text("Kết nối Bluetooth") }, text = { Text("Bật nguồn LED và Bluetooth trên điện thoại. Android 12 trở lên cần quyền Thiết bị ở gần; Android cũ hơn cần quyền Vị trí để quét BLE. Đặt điện thoại gần LED rồi chọn Thêm thiết bị. Điều khiển BLE không cần Internet.") }, confirmButton = { TextButton(onClick = { help = false }) { Text("Đã hiểu") } })
+
+    if (confirmDisconnect) AlertDialog(
+        onDismissRequest = { confirmDisconnect = false },
+        title = { Text("Ngắt kết nối LED?") },
+        confirmButton = {
+            TextButton(onClick = { scanner.disconnectDevice(); confirmDisconnect = false }) { Text("Ngắt kết nối") }
+        },
+        dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text("Hủy") } }
+    )
+    if (rename) AlertDialog(
+        onDismissRequest = { if (!renaming) rename = false },
+        title = { Text("Tên Bluetooth của LED") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    draftName,
+                    { draftName = it; renameError = null },
+                    enabled = !renaming,
+                    singleLine = true,
+                    label = { Text("Tên thiết bị") },
+                    supportingText = { Text("Tối đa 29 byte UTF-8 · Lưu trực tiếp trên LED") }
+                )
+                renameError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !renaming && device != null && isValidDeviceName(draftName),
+                onClick = {
+                    renaming = true
+                    renameScope.launch {
+                        try {
+                            control.renameDevice(draftName); rename = false
+                        } catch (e: CancellationException) {
+                            if (e is kotlinx.coroutines.TimeoutCancellationException) {
+                                renameError = "LED chưa xác nhận. Kiểm tra kết nối và cập nhật firmware LED."
+                            } else {
+                                throw e
+                            }
+                        } catch (e: Exception) {
+                            renameError = if (e is kotlinx.coroutines.TimeoutCancellationException) {
+                                "LED chưa xác nhận. Kiểm tra kết nối và cập nhật firmware LED."
+                            } else {
+                                e.message ?: "Không đổi được tên"
+                            }
+                        } finally {
+                            renaming = false
+                        }
+                    }
+                }
+            ) { Text(if (renaming) "Đang lưu…" else "Lưu trên LED") }
+        },
+        dismissButton = { TextButton(enabled = !renaming, onClick = { rename = false }) { Text("Hủy") } }
+    )
+    if (help) AlertDialog(
+        onDismissRequest = { help = false },
+        title = { Text("Kết nối Bluetooth") },
+        text = {
+            Text("Bật nguồn LED và Bluetooth trên điện thoại. Android 12 trở lên cần quyền Thiết bị ở gần; Android cũ hơn cần quyền Vị trí để quét BLE. Đặt điện thoại gần LED rồi chọn Thêm thiết bị. Điều khiển BLE không cần Internet.")
+        },
+        confirmButton = { TextButton(onClick = { help = false }) { Text("Đã hiểu") } }
+    )
 }
 
 @Composable
-private fun PagerButton(
+private fun HomeLogoHeader(modifier: Modifier = Modifier) {
+    // Frameless official Lumintra logo directly on Cream canvas for maximum clarity & size
+    Box(
+        modifier = modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(R.drawable.ic_lumintra_logo),
+            contentDescription = "Lumintra",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+@Composable
+private fun HomeDeviceQuickAction(
     label: String,
-    enabled: Boolean,
+    icon: @Composable () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(
+    Row(
         modifier = modifier
-            .alpha(if (enabled) 1f else 0.45f)
-            .hardSurface(
-                color = Cream,
-                offset = HardStyle.CardOffset,
-                borderWidth = 2.dp
-            )
-            .clickable(enabled = enabled, onClick = onClick)
+            .height(42.dp)
+            .keycapSurface(color = Cream, cornerRadius = 8.dp, bevelHeight = 2.5.dp)
+            .clickable(onClick = onClick)
             .padding(horizontal = 8.dp),
-        contentAlignment = Alignment.Center
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
     ) {
+        icon()
+        Spacer(Modifier.width(5.dp))
         Text(
             text = label,
             color = Ink,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
-            softWrap = false,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+private fun HomeFeatureTile(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: @Composable () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .keycapSurface(color = Cream, cornerRadius = 8.dp, bevelHeight = 3.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .flatSurface(color = GreenLight, borderWidth = 1.5.dp, cornerRadius = 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            icon()
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = label,
+            color = Ink,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            lineHeight = 14.sp,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun ConnectedDevicesSlidePanel(
+    promptMessage: String?,
+    connectedDevice: ConnectionState.Connected?,
+    connectingMac: String?,
+    connectError: String?,
+    ledPowerOn: Boolean,
+    ledModeName: String,
+    devicesState: OwnedDevicesUiState,
+    firmwareUpdatesByDeviceId: Map<String, FirmwareUpdateNotice>,
+    feedbackMessage: String?,
+    onClose: () -> Unit,
+    onAddDevice: () -> Unit,
+    onConnectDevice: (String) -> Unit,
+    onOpenControl: () -> Unit,
+    onOpenDeviceInfo: (String) -> Unit,
+    onOpenBluetoothHelp: () -> Unit
+) {
+    val connectedMac = connectedDevice?.deviceAddress
+
+    Box(
+        modifier = Modifier
+            .fillMaxHeight()
+            .fillMaxWidth(0.88f)
+            .widthIn(max = 380.dp)
+            .background(MirageBackground)
+            .systemBarsPadding()
+    ) {
+        WindowFrame(
+            title = "Thiết bị đã kết nối",
+            onClose = onClose,
+            compact = true,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                promptMessage?.let { prompt ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .flatSurface(color = Color(0xFFFFF1C2), borderWidth = 2.dp)
+                            .padding(12.dp)
+                    ) {
+                        Text(
+                            text = prompt,
+                            color = Ink,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+
+                HardButton(
+                    text = "+ Thêm thiết bị",
+                    onClick = onAddDevice,
+                    shadowOffset = HardStyle.CardOffset,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                )
+
+                if (connectedDevice != null) {
+                    DeviceSection(title = "Đang kết nối") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .flatSurface(color = Cream, borderWidth = 2.5.dp)
+                                .clickable(onClick = onOpenControl)
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = connectedDevice.deviceName,
+                                    color = Ink,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    text = "● Đã kết nối · ${if (ledPowerOn) "Bật" else "Tắt"} · $ledModeName",
+                                    color = GreenDark,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Nhấn vào khung để điều khiển",
+                                    color = MirageMuted,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                DeviceSection(title = "Danh sách thiết bị") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        when (devicesState) {
+                            is OwnedDevicesUiState.Loading -> EmptyRow("Đang tải danh sách thiết bị…")
+                            is OwnedDevicesUiState.Error -> EmptyRow(devicesState.message)
+                            is OwnedDevicesUiState.Loaded -> {
+                                if (devicesState.devices.isEmpty()) {
+                                    EmptyRow("Chưa có thiết bị nào. Nhấn \"+ Thêm thiết bị\" để quét mã QR và thêm LED.")
+                                } else {
+                                    val orderedDevices = remember(devicesState.devices, connectedMac) {
+                                        if (connectedMac == null) {
+                                            devicesState.devices
+                                        } else {
+                                            val inUse = devicesState.devices.filter { it.macAddress == connectedMac }
+                                            val rest = devicesState.devices.filterNot { it.macAddress == connectedMac }
+                                            inUse + rest
+                                        }
+                                    }
+                                    orderedDevices.forEach { item ->
+                                        val isConnectedDevice = connectedMac != null && item.macAddress == connectedMac
+                                        val isConnectingThis = connectingMac != null && item.macAddress.equals(connectingMac, ignoreCase = true)
+                                        val canConnect = connectedMac == null && connectingMac == null && item.macAddress.isNotBlank()
+                                        val firmwareNotice = firmwareUpdatesByDeviceId[item.id]
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .flatSurface(color = Cream)
+                                                .clickable {
+                                                    if (isConnectedDevice && firmwareNotice == null) onOpenControl() else onOpenDeviceInfo(item.id)
+                                                }
+                                                .padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(Modifier.weight(1f)) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = item.deviceName,
+                                                        color = Ink,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 14.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
+                                                    if (firmwareNotice != null) {
+                                                        Box(
+                                                            Modifier
+                                                                .size(9.dp)
+                                                                .background(ErrorRed, CircleShape)
+                                                                .border(1.dp, Ink, CircleShape)
+                                                        )
+                                                    }
+                                                }
+                                                Text(
+                                                    text = when {
+                                                        firmwareNotice != null -> "Có firmware mới v${firmwareNotice.targetVersion} · Nhấn để cập nhật"
+                                                        isConnectedDevice -> "● Đã kết nối Bluetooth"
+                                                        isConnectingThis -> "Đang kết nối…"
+                                                        else -> "Nhấn để xem chi tiết"
+                                                    },
+                                                    color = when {
+                                                        firmwareNotice != null -> ErrorRed
+                                                        isConnectedDevice -> GreenDark
+                                                        else -> MirageMuted
+                                                    },
+                                                    fontSize = 12.sp,
+                                                    fontWeight = if (firmwareNotice != null) FontWeight.Bold else FontWeight.Normal,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Spacer(Modifier.width(8.dp))
+                                            if (isConnectedDevice) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .flatSurface(color = GreenLight, borderWidth = 1.5.dp)
+                                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = "Đã kết nối",
+                                                        color = GreenDark,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 12.sp
+                                                    )
+                                                }
+                                            } else {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .alpha(if (canConnect || isConnectingThis) 1f else 0.45f)
+                                                        .hardSurface(
+                                                            color = if (canConnect || isConnectingThis) GreenLight else MirageMuted.copy(alpha = 0.25f),
+                                                            offset = 3.dp,
+                                                            borderWidth = 2.dp
+                                                        )
+                                                        .clickable(enabled = canConnect) {
+                                                            onConnectDevice(item.macAddress)
+                                                        }
+                                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    if (isConnectingThis) {
+                                                        CircularProgressIndicator(
+                                                            modifier = Modifier.size(14.dp),
+                                                            color = Ink,
+                                                            strokeWidth = 2.dp
+                                                        )
+                                                    } else {
+                                                        Text(
+                                                            text = "Kết nối",
+                                                            color = Ink,
+                                                            fontWeight = FontWeight.Bold,
+                                                            fontSize = 12.sp
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                connectError?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                }
+
+                GuideRow(text = "Hướng dẫn Bluetooth", onClick = onOpenBluetoothHelp)
+
+                feedbackMessage?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesignDraftsModal(
+    refreshKey: Int,
+    onClose: () -> Unit,
+    onCreateNew: () -> Unit,
+    onOpenDraft: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val activeAccountId = ServiceLocator.userPreferences.getUserId()
+    val draftStore = remember(context, activeAccountId) {
+        PixelDraftStore(context, ServiceLocator.diyDesignPlanProvider, activeAccountId)
+    }
+    val diyPlan = remember(refreshKey, activeAccountId) { draftStore.plan() }
+    val drafts = remember(refreshKey, activeAccountId) {
+        runCatching { draftStore.drafts() }.getOrDefault(emptyList())
+    }
+    val atLimit = drafts.size >= diyPlan.limit
+    var limitError by remember(refreshKey) { mutableStateOf<String?>(null) }
+
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        WindowFrame(
+            title = "Thiết kế",
+            onClose = onClose,
+            compact = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .heightIn(max = 560.dp),
+            footer = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    limitError?.let { msg ->
+                        Text(
+                            text = msg,
+                            color = ErrorRed,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    HardButton(
+                        text = "+ Tạo mới",
+                        onClick = {
+                            if (atLimit) {
+                                limitError = "Đã đạt tối đa ${diyPlan.limit} ảnh DIY của gói ${diyPlan.title}. Xóa bớt ảnh cũ hoặc nâng cấp gói hội viên."
+                            } else {
+                                limitError = null
+                                onCreateNew()
+                            }
+                        },
+                        shadowOffset = HardStyle.SmallOffset,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                    )
+                }
+            }
+        ) {
+            Text(
+                text = "Ảnh đã vẽ (${drafts.size}/${diyPlan.limit}) · ${diyPlan.title}",
+                color = Ink,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+
+            if (drafts.isEmpty()) {
+                EmptyRow("Chưa có ảnh đã vẽ. Nhấn \"+ Tạo mới\" để bắt đầu.")
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    drafts.chunked(2).forEach { rowDrafts ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            rowDrafts.forEach { draft ->
+                                SavedDraftCell(
+                                    draft = draft,
+                                    onClick = { onOpenDraft(draft.id) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(0.95f)
+                                )
+                            }
+                            if (rowDrafts.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TextProfilesSlideScreen(
+    marquee: MarqueeViewModel?,
+    marqueeUiState: MarqueeUiState,
+    profilesState: TextProfilesState,
+    allowedProfiles: List<TextProfile>,
+    canCreateProfile: Boolean,
+    isConnected: Boolean,
+    feedbackMessage: String?,
+    onClose: () -> Unit,
+    onCreateProfile: () -> Unit,
+    onEditProfile: (String) -> Unit,
+    onProjectProfile: (TextProfile, Int?) -> Unit
+) {
+    var pickingProfile by remember { mutableStateOf<TextProfile?>(null) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MirageBackground)
+            .systemBarsPadding()
+    ) {
+        WindowFrame(
+            title = "Mẫu chữ cá nhân",
+            onClose = onClose,
+            compact = true,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (marqueeUiState.quickProfileId != null) {
+                    val activeName = allowedProfiles.firstOrNull { it.id == marqueeUiState.quickProfileId }?.name
+                        ?: "Mẫu chữ"
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .flatSurface(color = GreenLight, borderWidth = 2.dp)
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "Đang chiếu: $activeName",
+                                color = Ink,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = marqueeUiState.quickRemainingSeconds?.let { "Còn $it giây" }
+                                    ?: "Không giới hạn thời gian",
+                                color = GreenDark,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .hardSurface(color = Cream, offset = 2.dp, borderWidth = 2.dp)
+                                .clickable { marquee?.stopQuickProjection() }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text("Dừng", color = Ink, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+                }
+
+                DeviceSection(title = "") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Danh sách mẫu chữ (${allowedProfiles.size}/${profilesState.plan.limit})",
+                                color = Ink,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .hardSurface(color = Cream, offset = 2.dp, borderWidth = 2.dp)
+                                    .clickable(
+                                        enabled = marquee != null && !profilesState.busy,
+                                        onClickLabel = "Làm mới mẫu chữ cá nhân"
+                                    ) { marquee?.refreshProfiles() }
+                                    .testTag("refreshProfiles"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (profilesState.busy) {
+                                    CircularProgressIndicator(Modifier.size(16.dp), color = Ink, strokeWidth = 2.dp)
+                                } else {
+                                    Icon(
+                                        Icons.Default.Refresh,
+                                        contentDescription = "Làm mới mẫu chữ cá nhân",
+                                        tint = Ink,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .alpha(if (canCreateProfile) 1f else 0.45f)
+                                    .hardSurface(
+                                        color = if (canCreateProfile) Cream else MirageMuted.copy(alpha = 0.25f),
+                                        offset = 2.dp,
+                                        borderWidth = 2.dp
+                                    )
+                                    .clickable(enabled = canCreateProfile, onClick = onCreateProfile),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "+",
+                                    color = if (canCreateProfile) Ink else MirageMuted,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+
+                        when {
+                            marquee == null -> EmptyRow("Đăng nhập để xem mẫu chữ đã lưu.")
+                            allowedProfiles.isEmpty() -> EmptyRow("Chưa có mẫu chữ nào. Nhấn + để tạo mới.")
+                            else -> {
+                                allowedProfiles.forEach { profile ->
+                                    TextProfilePreviewCard(
+                                        profile = profile,
+                                        onSelect = { pickingProfile = profile },
+                                        onEdit = { onEditProfile(profile.id) },
+                                        onDelete = { marquee.deleteProfile(profile.id) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                feedbackMessage?.let {
+                    Text(it, color = Ink, fontSize = 13.sp)
+                }
+            }
+        }
+    }
+
+    pickingProfile?.let { profile ->
+        QuickProjectSheet(
+            profile = profile,
+            initialSeconds = marqueeUiState.quickSeconds,
+            initialForever = marqueeUiState.quickForever,
+            connected = isConnected,
+            onDismiss = { pickingProfile = null },
+            onProject = { durationSeconds ->
+                pickingProfile = null
+                onProjectProfile(profile, durationSeconds)
+            }
+        )
+    }
+}
+
+@Composable
+internal fun TextProfileLedPreview(
+    profile: TextProfile,
+    modifier: Modifier = Modifier
+        .fillMaxWidth()
+        .height(82.dp)
+) {
+    val effectiveSize = profile.size.coerceIn(1, 2)
+    val layout = remember(profile.text, effectiveSize) {
+        MarqueeLayout.fit(profile.text, effectiveSize, width = 64, height = 32)
+    }
+    var scrollOffset by remember(profile.id, profile.text, profile.mode, profile.speed) {
+        mutableIntStateOf(0)
+    }
+    var blinkLit by remember(profile.id, profile.mode, profile.blinkSpeed) {
+        mutableStateOf(true)
+    }
+    var rainbowHue by remember(profile.id, profile.rainbow) {
+        mutableFloatStateOf(0f)
+    }
+
+    LaunchedEffect(profile.id, profile.mode, profile.speed, profile.text) {
+        scrollOffset = 0
+        if (profile.mode == "scroll_left") {
+            while (true) {
+                delay((130L - (profile.speed.coerceIn(1, 100) * 1.1f).toLong()).coerceAtLeast(24L))
+                scrollOffset += 1
+            }
+        }
+    }
+
+    LaunchedEffect(profile.id, profile.mode, profile.blinkSpeed) {
+        blinkLit = true
+        if (profile.mode == "blink") {
+            val halfPeriod = (MarqueeViewModel.blinkDelayMs(profile.blinkSpeed) / 2).coerceAtLeast(90)
+            while (true) {
+                delay(halfPeriod.toLong())
+                blinkLit = !blinkLit
+            }
+        }
+    }
+
+    LaunchedEffect(profile.id, profile.rainbow) {
+        if (profile.rainbow) {
+            while (true) {
+                delay(50L)
+                rainbowHue = (rainbowHue + 6f) % 360f
+            }
+        } else {
+            rainbowHue = 0f
+        }
+    }
+
+    val activeColorInt = remember(profile.r, profile.g, profile.b, profile.rainbow, rainbowHue) {
+        if (profile.rainbow) android.graphics.Color.HSVToColor(floatArrayOf(rainbowHue, 1f, 1f))
+        else android.graphics.Color.rgb(profile.r, profile.g, profile.b)
+    }
+
+    val previewDoc = remember(profile.text, effectiveSize, profile.mode, activeColorInt, scrollOffset, blinkLit, layout) {
+        when (profile.mode) {
+            "scroll_left" -> MarqueeLayout.scrollingPreview(
+                text = profile.text,
+                size = effectiveSize,
+                color = activeColorInt,
+                offsetColumns = scrollOffset,
+                width = 64,
+                height = 32
+            )
+            "blink" -> if (blinkLit) layout.render(activeColorInt) else PixelDocument(64, 32)
+            else -> if (layout.fits) layout.render(activeColorInt) else MarqueeLayout.movingPreview(
+                text = profile.text,
+                size = effectiveSize,
+                color = activeColorInt,
+                width = 64,
+                height = 32
+            )
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .background(Color(0xFF050706))
+            .border(1.5.dp, Ink)
+            .padding(4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        CrispMatrixCanvas(
+            document = previewDoc,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+@Composable
+internal fun TextProfilePreviewCard(
+    profile: TextProfile,
+    onSelect: () -> Unit,
+    onEdit: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .flatSurface(color = Cream)
+            .clickable(onClick = onSelect)
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = profile.name,
+                    color = Ink,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 128.dp)
+                )
+                Text(
+                    text = "· ${profile.text.ifBlank { "(Trống)" }}",
+                    color = Ink.copy(alpha = 0.72f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (onEdit != null) {
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .flatSurface(color = Cream, borderWidth = HardStyle.Border)
+                        .clickable(onClick = onEdit),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_edit),
+                        contentDescription = "Sửa mẫu chữ",
+                        tint = Color.Unspecified,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            if (onDelete != null) {
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .flatSurface(color = Cream, borderWidth = HardStyle.Border)
+                        .clickable(onClick = onDelete),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.DeleteOutline,
+                        contentDescription = "Xóa mẫu chữ",
+                        tint = Ink,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        // Miniature LED Matrix screen preview showing the profile text directly as an icon
+        TextProfileLedPreview(profile = profile)
     }
 }
