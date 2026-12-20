@@ -1,6 +1,7 @@
 package com.carled.app.data.repository
 
 import com.carled.app.core.common.Resource
+import com.carled.app.core.di.ServiceLocator
 import com.carled.app.data.remote.ApiService
 import com.carled.app.data.remote.dto.ApiErrorResponse
 import com.carled.app.data.remote.dto.ApiResponse
@@ -104,7 +105,17 @@ class CommissionRepositoryImpl(
         return try {
             val response = api.approveDeliverableCard(authHeader, id)
             if (response.isSuccessful) {
-                response.body()?.let { Resource.Success(it) } ?: Resource.Error("Phản hồi từ máy chủ trống")
+                val body = response.body()
+                if (body != null) {
+                    // Approving the deliverable is what finalizes the commission
+                    // into the customer's owned-character library server-side,
+                    // so anything showing that library (e.g. ContentLibraryViewModel)
+                    // needs to know to re-fetch now.
+                    ServiceLocator.notifyCharacterLibraryChanged()
+                    Resource.Success(body)
+                } else {
+                    Resource.Error("Phản hồi từ máy chủ trống")
+                }
             } else {
                 Resource.Error(parseErrorBody(response, "Không thể duyệt bản xem trước (lỗi ${response.code()})."))
             }

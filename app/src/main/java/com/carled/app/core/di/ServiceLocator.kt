@@ -3,6 +3,7 @@ package com.carled.app.core.di
 import android.content.Context
 import com.carled.app.BuildConfig
 import com.carled.app.data.ble.CarLedBleManager
+import com.carled.app.data.firmware.FirmwareCheckScheduler
 import com.carled.app.data.local.UserPreferences
 import com.carled.app.data.remote.ApiService
 import com.carled.app.data.remote.CommissionChatSocket
@@ -43,6 +44,10 @@ import com.carled.app.domain.usecase.auth.UpdateProfileUseCase
 import com.carled.app.domain.usecase.auth.VerifyEmailUseCase
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.runBlocking
 import okhttp3.Authenticator
 import okhttp3.OkHttpClient
@@ -56,6 +61,7 @@ object ServiceLocator {
 
     fun initialize(context: Context) {
         appContext = context.applicationContext
+        FirmwareCheckScheduler.schedule(appContext!!)
     }
 
     private fun requireContext(): Context =
@@ -237,6 +243,30 @@ object ServiceLocator {
     }
     val characterRepository: CharacterRepository by lazy {
         CharacterRepositoryImpl(apiService, deviceAuthHeaderProvider)
+    }
+
+    // -------------------------------------------------------------------------
+    // Cross-feature signals — app-wide events that don't belong to one repo.
+    // -------------------------------------------------------------------------
+
+    private val _characterLibraryEvents = MutableSharedFlow<Unit>(
+        replay = 0,
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+
+    /**
+     * Emits whenever the owned-character library may have changed server-side
+     * (e.g. a commission was approved into the user's inventory). Any screen
+     * or ViewModel showing owned characters should collect this and re-fetch
+     * via [CharacterRepository.getOwnedCharacters] rather than poll.
+     */
+    val characterLibraryEvents: SharedFlow<Unit> = _characterLibraryEvents.asSharedFlow()
+
+    /** Call this right after any server action that can add/remove an owned
+     *  character — e.g. approving a commission's deliverable card. */
+    fun notifyCharacterLibraryChanged() {
+        _characterLibraryEvents.tryEmit(Unit)
     }
 
     // -------------------------------------------------------------------------

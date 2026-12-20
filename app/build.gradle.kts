@@ -96,4 +96,6 @@ dependencies {
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-gif:2.7.0")
+    // Background periodic firmware-update check (FirmwareCheckWorker / FirmwareCheckScheduler).
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
 }

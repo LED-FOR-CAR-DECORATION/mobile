@@ -28,6 +28,12 @@
         android:usesPermissionFlags="neverForLocation"
         tools:ignore="UnusedAttribute" />
 
+    <!-- Quyền hiển thị thông báo (API 33+) — dùng cho thông báo firmware mới
+         (FirmwareUpdateNotifier / FirmwareCheckWorker). No-op below 33, same
+         reasoning as BLUETOOTH_SCAN and NEARBY_WIFI_DEVICES above; the actual
+         runtime prompt is requested from MirageControlScreen. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <!-- Quyền dự phòng cho Android <= 30 & hỗ trợ quét BLE đầy đủ.
          ACCESS_FINE_LOCATION is NOT capped with maxSdkVersion here — unlike
          the BLE-scan-only use that originally justified capping it at 30,

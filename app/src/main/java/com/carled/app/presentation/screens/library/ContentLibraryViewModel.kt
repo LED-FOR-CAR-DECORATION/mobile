@@ -36,6 +36,16 @@ internal class ContentLibraryViewModel(
 
     init {
         loadOwnedCharacters()
+
+        // Re-fetch automatically whenever something elsewhere in the app
+        // (e.g. approving a commission's deliverable card) reports that the
+        // owned-character library may have changed, instead of relying on
+        // the user tapping "Tải lại" manually.
+        viewModelScope.launch {
+            ServiceLocator.characterLibraryEvents.collect {
+                loadOwnedCharacters()
+            }
+        }
     }
 
     fun loadOwnedCharacters() {

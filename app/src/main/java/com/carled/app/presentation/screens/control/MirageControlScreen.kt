@@ -1,5 +1,8 @@
 package com.carled.app.presentation.screens.control
 
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -9,10 +12,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.carled.app.data.firmware.hasNotificationPermission
+import com.carled.app.data.firmware.notificationPermissions
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.presentation.components.*
 import com.carled.app.presentation.theme.*
@@ -37,6 +43,21 @@ fun MirageControlScreen(
     // those rows out rather than let the user tap into a dead end.
     val connectedMac = (connectionState as? ConnectionState.Connected)?.deviceAddress
     var help by remember { mutableStateOf(false) }
+
+    // Background firmware-update notifications are scheduled once in
+    // ServiceLocator.initialize(); this screen just asks for the notification
+    // permission on API 33+ if it hasn't been granted yet.
+    val context = LocalContext.current
+    var notificationPermissionRequested by rememberSaveable { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { /* no explicit handling needed: notify() checks areNotificationsEnabled() before posting */ }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 && !hasNotificationPermission(context) && !notificationPermissionRequested) {
+            notificationPermissionRequested = true
+            notificationPermissionLauncher.launch(notificationPermissions())
+        }
+    }
 
     Box(
         Modifier

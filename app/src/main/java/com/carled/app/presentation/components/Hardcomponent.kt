@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -33,18 +32,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.paint
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -342,27 +337,23 @@ fun SocialLoginBar(
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val wide = maxWidth >= 360.dp
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            LoginWithLabel()
+        // Overlaid rather than placed side-by-side in a Row: a Row would center the
+        // buttons only within the space left over after the label, pushing them off
+        // to the right of the bar's true center. Overlaying lets the button row
+        // center on the full bar width regardless of how wide the label is.
+        Box(Modifier.fillMaxWidth()) {
+            LoginWithLabel(modifier = Modifier.align(Alignment.CenterStart))
 
-            Box(
-                Modifier
-                    .weight(1f)
-                    .padding(top = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                SocialButtons(
-                    providers = providers,
-                    size = if (wide) 40.dp else 38.dp,
-                    spacing = if (wide) 14.dp else 10.dp,
-                    enabled = enabled,
-                    onProviderClick = onProviderClick
-                )
-            }
+            SocialButtons(
+                providers = providers,
+                size = if (wide) 40.dp else 38.dp,
+                spacing = if (wide) 14.dp else 10.dp,
+                enabled = enabled,
+                onProviderClick = onProviderClick,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(top = 6.dp)
+            )
         }
     }
 }
