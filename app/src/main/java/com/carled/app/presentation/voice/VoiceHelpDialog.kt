@@ -3,23 +3,15 @@ package com.carled.app.presentation.voice
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -30,12 +22,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.carled.app.presentation.components.MirageButton
-import com.carled.app.presentation.components.MirageCard
+import com.carled.app.presentation.components.HardButton
+import com.carled.app.presentation.components.HardStyle
 import com.carled.app.presentation.components.MirageInk
 import com.carled.app.presentation.components.MirageMuted
 import com.carled.app.presentation.components.MirageSage
-import com.carled.app.presentation.theme.Cream
+import com.carled.app.presentation.components.WindowFrame
 import com.carled.app.presentation.theme.Ink
 
 private data class VoiceGuideItem(
@@ -44,29 +36,31 @@ private data class VoiceGuideItem(
 )
 
 private val OPEN_SCREEN_GUIDE_ITEMS = listOf(
-    VoiceGuideItem("\"Mở trang chủ\"", "Về màn hình chính của ứng dụng."),
-    VoiceGuideItem("\"Mở kho ảnh\" / \"Vào thư viện\"", "Mở danh sách hình ảnh đã mua."),
-    VoiceGuideItem("\"Mở hình <tên ảnh>\"", "Mở chi tiết ảnh tương ứng trong Kho ảnh."),
-    VoiceGuideItem("\"Mở profile\" / \"Mở profile chữ\"", "Mở màn hình quản lý Profile chữ."),
-    VoiceGuideItem("\"Mở profile số <số>\"", "Mở màn hình Profile chữ và chọn sẵn profile theo số."),
-    VoiceGuideItem("\"Mở thiết bị\"", "Mở màn hình kết nối & điều khiển bảng LED."),
-    VoiceGuideItem("\"Mở tải ảnh\"", "Mở màn hình tải ảnh cá nhân lên LED."),
-    VoiceGuideItem("\"Mở studio\"", "Mở Studio vẽ Pixel.")
+    VoiceGuideItem("\"Mở trang chủ\"", "Về màn hình chính."),
+    VoiceGuideItem("\"Mở kho ảnh\"", "Mở Kho ảnh (Tự thiết kế & Kho ảnh Web)."),
+    VoiceGuideItem("\"Mở mẫu chữ\" / \"Mở mẫu chữ số <số>\"", "Mở danh sách Mẫu chữ."),
+    VoiceGuideItem("\"Mở chiếu ảnh\"", "Mở màn hình Chiếu ảnh lên LED."),
+    VoiceGuideItem("\"Mở thiết kế\"", "Mở màn hình vẽ Pixel DIY."),
+    VoiceGuideItem("\"Mở cuộn ảnh\"", "Mở danh sách Cuộn ảnh."),
+    VoiceGuideItem("\"Mở đơn sắc\"", "Mở màn hình màu Đơn sắc."),
+    VoiceGuideItem("\"Mở tín hiệu xe\"", "Mở cài đặt Ảnh tín hiệu xe."),
+    VoiceGuideItem("\"Mở thiết bị\"", "Mở màn hình Quản lý thiết bị LED."),
+    VoiceGuideItem("\"Mở đặt vẽ\" / \"Mở hồ sơ\"", "Mở mục Đặt vẽ (Commission) hoặc Hồ sơ cá nhân.")
 )
 
 private val PROJECT_LED_GUIDE_ITEMS = listOf(
-    VoiceGuideItem("\"Chiếu profile số <số>\"", "Chiếu Profile chữ theo số thứ tự lên LED (VD: \"Chiếu profile số 3\", \"Đổi profile chữ số ba\")."),
-    VoiceGuideItem("\"Chiếu profile <tên>\"", "Tìm Profile chữ theo tên và chiếu lên LED (VD: \"Chiếu profile xin đường\")."),
-    VoiceGuideItem("\"Chiếu ảnh <tên ảnh>\"", "Tìm ảnh đã mua trong Kho ảnh và chiếu trực tiếp lên LED (VD: \"Chiếu ảnh Capybara lên LED\")."),
-    VoiceGuideItem("\"Chiếu hình <tên ảnh>\"", "Tương tự \"Chiếu ảnh\", hỗ trợ nhận diện gần đúng tên tiếng Việt."),
-    VoiceGuideItem("\"Mở <profile / ảnh> lên LED\"", "Thêm đuôi \"lên LED\" để chiếu trực tiếp thay vì chỉ mở màn hình.")
+    VoiceGuideItem("\"Chiếu mẫu chữ số <số>\"", "Chiếu Mẫu chữ theo số thứ tự lên LED (VD: \"Chiếu mẫu chữ số 1\")."),
+    VoiceGuideItem("\"Chiếu mẫu chữ <tên>\"", "Tìm Mẫu chữ theo tên và chiếu lên LED (VD: \"Chiếu mẫu chữ xin đường\")."),
+    VoiceGuideItem("\"Chiếu ảnh <tên ảnh>\"", "Tìm ảnh trong Kho ảnh mua hoặc Kho DIY và chiếu lên LED."),
+    VoiceGuideItem("\"Chiếu cuộn số <số>\" / \"Chiếu cuộn <tên>\"", "Chiếu Cuộn ảnh lặp liên tục lên LED (VD: \"Chiếu cuộn số 1\")."),
+    VoiceGuideItem("\"Mở <mẫu chữ / ảnh / cuộn> lên LED\"", "Thêm đuôi \"lên LED\" để chiếu trực tiếp.")
 )
 
 private val LED_CONTROL_GUIDE_ITEMS = listOf(
     VoiceGuideItem("\"Bật LED\" / \"Tắt LED\"", "Bật hoặc tắt nguồn bảng LED trực tiếp."),
-    VoiceGuideItem("\"Độ sáng <số>%\"", "Đặt độ sáng LED theo phần trăm (VD: \"Độ sáng 50%\", \"Độ sáng tối đa\", \"Độ sáng tối thiểu\")."),
+    VoiceGuideItem("\"Độ sáng <số>%\"", "Đặt độ sáng LED (VD: \"Độ sáng 50%\", \"Độ sáng tối đa\")."),
     VoiceGuideItem("\"Tăng độ sáng\" / \"Giảm độ sáng\"", "Tăng hoặc giảm độ sáng LED thêm 20%."),
-    VoiceGuideItem("\"Xóa màn hình\"", "Xóa sạch nội dung đang hiển thị trên bảng LED.")
+    VoiceGuideItem("\"Xóa màn hình\"", "Xóa nội dung đang chiếu trên bảng LED.")
 )
 
 @Composable
@@ -77,99 +71,77 @@ fun VoiceHelpDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        MirageCard(
-            color = Cream,
+        WindowFrame(
+            title = "Hướng dẫn giọng nói",
+            onClose = onDismiss,
+            compact = true,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 24.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Hướng dẫn lệnh giọng nói",
-                    fontWeight = FontWeight.Black,
-                    fontSize = 16.sp,
-                    color = Ink
-                )
-                IconButton(
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 420.dp)
+                .heightIn(max = 580.dp),
+            footer = {
+                HardButton(
+                    text = "Đã hiểu",
                     onClick = onDismiss,
-                    modifier = Modifier.size(30.dp)
-                ) {
-                    Icon(Icons.Default.Close, contentDescription = "Đóng", tint = Ink)
-                }
+                    filled = true,
+                    shadowOffset = HardStyle.SmallOffset,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                )
             }
-
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .background(Color.White, RoundedCornerShape(6.dp))
+                    .border(1.5.dp, MirageInk, RoundedCornerShape(6.dp))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color.White, RoundedCornerShape(8.dp))
-                        .border(1.5.dp, MirageInk, RoundedCornerShape(8.dp))
-                        .padding(10.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "Cách thao tác",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = Ink
-                        )
-                        Text(
-                            text = "• Nhấn giữ nút Micro để nói, thả tay ra để thực hiện lệnh.",
-                            fontSize = 12.sp,
-                            color = Ink
-                        )
-                        Text(
-                            text = "• Muốn hủy khi đang nói: trượt ngón tay ra khỏi vòng Micro rồi thả ra.",
-                            fontSize = 12.sp,
-                            color = Ink
-                        )
-                        Text(
-                            text = "• Câu nói phải bắt đầu bằng từ khóa hợp lệ. Nếu sai cú pháp, app báo \"Lệnh không hợp lệ\" (rung 2 nhịp).",
-                            fontSize = 12.sp,
-                            color = MirageMuted
-                        )
-                    }
-                }
-
-                GuideSection(
-                    badge = "MỞ",
-                    title = "Mở màn hình (không chiếu lên LED)",
-                    items = OPEN_SCREEN_GUIDE_ITEMS
+                Text(
+                    text = "Cách thao tác",
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 13.sp,
+                    color = Ink
                 )
-
-                HorizontalDivider(color = MirageInk.copy(alpha = 0.2f))
-
-                GuideSection(
-                    badge = "CHIẾU",
-                    title = "Chiếu trực tiếp lên bảng LED",
-                    items = PROJECT_LED_GUIDE_ITEMS
+                Text(
+                    text = "• Nhấn giữ nút Micro để nói, thả tay ra để thực hiện lệnh.",
+                    fontSize = 12.sp,
+                    color = Ink
                 )
-
-                HorizontalDivider(color = MirageInk.copy(alpha = 0.2f))
-
-                GuideSection(
-                    badge = "LED",
-                    title = "Điều khiển bảng LED trực tiếp",
-                    items = LED_CONTROL_GUIDE_ITEMS
+                Text(
+                    text = "• Trượt ngón tay ra khỏi vòng Micro rồi thả để hủy.",
+                    fontSize = 12.sp,
+                    color = Ink
+                )
+                Text(
+                    text = "• Bắt đầu bằng từ khóa hợp lệ (Mở, Chiếu, Bật, Tắt, Độ sáng...).",
+                    fontSize = 12.sp,
+                    color = MirageMuted
                 )
             }
 
-            Spacer(Modifier.height(4.dp))
+            GuideSection(
+                badge = "MỞ",
+                title = "Mở màn hình",
+                items = OPEN_SCREEN_GUIDE_ITEMS
+            )
 
-            MirageButton(
-                text = "Đã hiểu",
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth()
+            HorizontalDivider(color = MirageInk.copy(alpha = 0.2f))
+
+            GuideSection(
+                badge = "CHIẾU",
+                title = "Chiếu trực tiếp lên bảng LED",
+                items = PROJECT_LED_GUIDE_ITEMS
+            )
+
+            HorizontalDivider(color = MirageInk.copy(alpha = 0.2f))
+
+            GuideSection(
+                badge = "LED",
+                title = "Điều khiển LED trực tiếp",
+                items = LED_CONTROL_GUIDE_ITEMS
             )
         }
     }
@@ -181,7 +153,7 @@ private fun GuideSection(
     title: String,
     items: List<VoiceGuideItem>
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -216,12 +188,12 @@ private fun GuideSection(
                 Text(
                     text = item.command,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     color = Ink
                 )
                 Text(
                     text = item.description,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     color = MirageMuted
                 )
             }

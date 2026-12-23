@@ -4,6 +4,10 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import com.carled.app.core.common.Resource
+import com.carled.app.core.di.ServiceLocator
+import com.carled.app.data.local.ImageReel
+import com.carled.app.data.local.ImageReelSlide
+import com.carled.app.data.local.ImageReelStore
 import com.carled.app.data.local.TextProfileStore
 import com.carled.app.data.local.UserPreferences
 import com.carled.app.data.media.GifFrameDecoder
@@ -19,7 +23,10 @@ import com.carled.app.domain.model.voice.VoiceCommandParser
 import com.carled.app.domain.repository.CharacterRepository
 import com.carled.app.domain.repository.DeviceRepository
 import com.carled.app.domain.usecase.ble.BleUseCases
+import com.carled.app.presentation.screens.main.PixelDraft
+import com.carled.app.presentation.screens.main.PixelDraftStore
 import com.carled.app.presentation.screens.marquee.MarqueeViewModel
+import com.carled.app.presentation.screens.reel.ImageReelProjector
 import com.carled.app.presentation.screens.upload.PhotoFit
 import com.carled.app.presentation.screens.upload.PhotoRasterizer
 import kotlinx.coroutines.CancellationException
@@ -50,6 +57,11 @@ sealed interface VoiceNavigationTarget {
     data object Control : VoiceNavigationTarget
     data object PhotoUpload : VoiceNavigationTarget
     data object Studio : VoiceNavigationTarget
+    data object Effect : VoiceNavigationTarget
+    data object VehicleSlots : VoiceNavigationTarget
+    data object ImageReels : VoiceNavigationTarget
+    data object Commission : VoiceNavigationTarget
+    data object Account : VoiceNavigationTarget
 }
 
 sealed interface VoiceExecutionProgress {
@@ -183,10 +195,25 @@ class VoiceLedCommandExecutor(
                     VoiceExecutionResult.Navigate(VoiceNavigationTarget.Control, "Đang mở Thiết bị LED...", command.rawTranscript)
 
                 is VoiceCommand.OpenPhotoUploadScreen ->
-                    VoiceExecutionResult.Navigate(VoiceNavigationTarget.PhotoUpload, "Đang mở Tải ảnh...", command.rawTranscript)
+                    VoiceExecutionResult.Navigate(VoiceNavigationTarget.PhotoUpload, "Đang mở Chiếu ảnh...", command.rawTranscript)
 
                 is VoiceCommand.OpenStudioScreen ->
-                    VoiceExecutionResult.Navigate(VoiceNavigationTarget.Studio, "Đang mở Studio vẽ...", command.rawTranscript)
+                    VoiceExecutionResult.Navigate(VoiceNavigationTarget.Studio, "Đang mở Thiết kế...", command.rawTranscript)
+
+                is VoiceCommand.OpenEffectScreen ->
+                    VoiceExecutionResult.Navigate(VoiceNavigationTarget.Effect, "Đang mở Đơn sắc...", command.rawTranscript)
+
+                is VoiceCommand.OpenVehicleSlotsScreen ->
+                    VoiceExecutionResult.Navigate(VoiceNavigationTarget.VehicleSlots, "Đang mở Ảnh tín hiệu xe...", command.rawTranscript)
+
+                is VoiceCommand.OpenImageReelsScreen ->
+                    VoiceExecutionResult.Navigate(VoiceNavigationTarget.ImageReels, "Đang mở Cuộn ảnh...", command.rawTranscript)
+
+                is VoiceCommand.OpenCommissionScreen ->
+                    VoiceExecutionResult.Navigate(VoiceNavigationTarget.Commission, "Đang mở Đặt vẽ...", command.rawTranscript)
+
+                is VoiceCommand.OpenAccountScreen ->
+                    VoiceExecutionResult.Navigate(VoiceNavigationTarget.Account, "Đang mở Hồ sơ...", command.rawTranscript)
 
                 is VoiceCommand.OpenTextProfilesScreen ->
                     resolveOpenTextProfiles(
@@ -216,6 +243,16 @@ class VoiceLedCommandExecutor(
                     executeGalleryCharacter(
                         userId = userId,
                         commands = parsedCandidates.filterIsInstance<VoiceCommand.ProjectGalleryCharacter>(),
+                        onProgress = onProgress
+                    )
+
+                is VoiceCommand.ProjectImageReelByIndex ->
+                    executeImageReelByIndex(userId, command.index, command.rawTranscript, onProgress)
+
+                is VoiceCommand.ProjectImageReelByQuery ->
+                    executeImageReelByQuery(
+                        userId = userId,
+                        commands = parsedCandidates.filterIsInstance<VoiceCommand.ProjectImageReelByQuery>(),
                         onProgress = onProgress
                     )
 
@@ -255,26 +292,26 @@ class VoiceLedCommandExecutor(
         if (primary.selectedIndex == null && primary.selectedQuery == null) {
             return VoiceExecutionResult.Navigate(
                 target = VoiceNavigationTarget.TextProfiles(null),
-                title = "Đang mở Profile chữ...",
+                title = "Đang mở Mẫu chữ...",
                 resolvedTranscript = primary.rawTranscript
             )
         }
         val profiles = loadAllowedProfiles(userId)
         if (profiles.isEmpty()) {
-            return VoiceExecutionResult.Failure("Bạn chưa lưu Profile chữ nào trên điện thoại.", primary.rawTranscript)
+            return VoiceExecutionResult.Failure("Bạn chưa lưu Mẫu chữ nào trên điện thoại.", primary.rawTranscript)
         }
         if (primary.selectedIndex != null) {
             val idx = primary.selectedIndex
             if (idx !in 1..profiles.size) {
                 return VoiceExecutionResult.Failure(
-                    "Không tìm thấy Profile số $idx (hiện có ${profiles.size} Profile chữ).",
+                    "Không tìm thấy Mẫu chữ số $idx (hiện có ${profiles.size} Mẫu chữ).",
                     primary.rawTranscript
                 )
             }
             val profile = profiles[idx - 1]
             return VoiceExecutionResult.Navigate(
                 target = VoiceNavigationTarget.TextProfiles(profile.id),
-                title = "Đang mở Profile \"${profile.name}\"...",
+                title = "Đang mở Mẫu chữ \"${profile.name}\"...",
                 resolvedTranscript = primary.rawTranscript
             )
         }
@@ -283,13 +320,13 @@ class VoiceLedCommandExecutor(
             commands.mapNotNull { cmd -> cmd.selectedQuery?.let { q -> cmd.rawTranscript to q } },
             profiles
         ) ?: return VoiceExecutionResult.Failure(
-            "Không tìm thấy Profile chữ khớp với \"${primary.selectedQuery}\".",
+            "Không tìm thấy Mẫu chữ khớp với \"${primary.selectedQuery}\".",
             primary.rawTranscript
         )
 
         return VoiceExecutionResult.Navigate(
             target = VoiceNavigationTarget.TextProfiles(best.match.item.id),
-            title = "Đang mở Profile \"${best.match.item.name}\"...",
+            title = "Đang mở Mẫu chữ \"${best.match.item.name}\"...",
             resolvedTranscript = best.transcript
         )
     }
@@ -328,16 +365,16 @@ class VoiceLedCommandExecutor(
     ): VoiceExecutionResult {
         val profiles = loadAllowedProfiles(userId)
         if (profiles.isEmpty()) {
-            return VoiceExecutionResult.Failure("Bạn chưa lưu Profile chữ nào trên điện thoại.", transcript)
+            return VoiceExecutionResult.Failure("Bạn chưa lưu Mẫu chữ nào trên điện thoại.", transcript)
         }
         if (oneBasedIndex < 1 || oneBasedIndex > profiles.size) {
             return VoiceExecutionResult.Failure(
-                "Hiện bạn có ${profiles.size} Profile chữ, không tìm thấy Profile số $oneBasedIndex.",
+                "Hiện bạn có ${profiles.size} Mẫu chữ, không tìm thấy Mẫu chữ số $oneBasedIndex.",
                 transcript
             )
         }
         val profile = profiles[oneBasedIndex - 1]
-        return sendTextProfileToLed(profile, "Profile số $oneBasedIndex (${profile.name})", transcript, onProgress)
+        return sendTextProfileToLed(profile, "Mẫu chữ số $oneBasedIndex (${profile.name})", transcript, onProgress)
     }
 
     private suspend fun executeTextProfileByQuery(
@@ -348,16 +385,16 @@ class VoiceLedCommandExecutor(
         val primary = commands.first()
         val profiles = loadAllowedProfiles(userId)
         if (profiles.isEmpty()) {
-            return VoiceExecutionResult.Failure("Bạn chưa lưu Profile chữ nào trên điện thoại.", primary.rawTranscript)
+            return VoiceExecutionResult.Failure("Bạn chưa lưu Mẫu chữ nào trên điện thoại.", primary.rawTranscript)
         }
         val best = bestProfileAcrossCandidates(
             commands.map { it.rawTranscript to it.query },
             profiles
         ) ?: return VoiceExecutionResult.Failure(
-            "Không tìm thấy Profile chữ nào khớp với \"${primary.query}\".",
+            "Không tìm thấy Mẫu chữ nào khớp với \"${primary.query}\".",
             primary.rawTranscript
         )
-        return sendTextProfileToLed(best.match.item, "Profile \"${best.match.item.name}\"", best.transcript, onProgress)
+        return sendTextProfileToLed(best.match.item, "Mẫu chữ \"${best.match.item.name}\"", best.transcript, onProgress)
     }
 
     private suspend fun executeGalleryCharacter(
@@ -366,24 +403,123 @@ class VoiceLedCommandExecutor(
         onProgress: (VoiceExecutionProgress) -> Unit
     ): VoiceExecutionResult {
         val primary = commands.first()
-        onProgress(VoiceExecutionProgress.LoadingTarget("Đang tìm \"${primary.query}\" trong Kho ảnh..."))
-        val characters = loadOwnedCharacters(userId, allowStale = true)
-            ?: return VoiceExecutionResult.Failure(
-                "Không tải được danh sách hình trong Kho ảnh. Kiểm tra kết nối mạng.",
-                primary.rawTranscript
-            )
-        if (characters.isEmpty()) {
-            return VoiceExecutionResult.Failure("Kho ảnh của bạn chưa có nhân vật nào đã mua.", primary.rawTranscript)
+        onProgress(VoiceExecutionProgress.LoadingTarget("Đang tìm \"${primary.query}\" trong Kho ảnh & DIY..."))
+        val characters = loadOwnedCharacters(userId, allowStale = true).orEmpty()
+        val drafts = withContext(Dispatchers.IO) {
+            runCatching {
+                PixelDraftStore(context, ServiceLocator.diyDesignPlanProvider, userId).drafts()
+            }.getOrDefault(emptyList())
+        }
+        if (characters.isEmpty() && drafts.isEmpty()) {
+            return VoiceExecutionResult.Failure("Kho ảnh và Kho DIY của bạn hiện chưa có ảnh nào.", primary.rawTranscript)
         }
 
-        val best = bestCharacterAcrossCandidates(
-            commands.map { it.rawTranscript to it.query },
-            characters
-        ) ?: return VoiceExecutionResult.Failure(
-            "Không tìm thấy hình nào trong Kho ảnh khớp với \"${primary.query}\".",
+        val queryPairs = commands.map { it.rawTranscript to it.query }
+        val bestChar = bestCharacterAcrossCandidates(queryPairs, characters)
+        val bestDraft = queryPairs.mapNotNull { (transcript, query) ->
+            VoiceCommandParser.findBestDraft(query, drafts)?.let { CandidateMatch(transcript, it) }
+        }.maxByOrNull { it.match.score }
+
+        return when {
+            bestChar != null && (bestDraft == null || bestChar.match.score >= bestDraft.match.score) ->
+                sendCharacterToLed(bestChar.match.item, bestChar.transcript, onProgress)
+            bestDraft != null ->
+                sendDraftToLed(bestDraft.match.item, bestDraft.transcript, onProgress)
+            else -> VoiceExecutionResult.Failure(
+                "Không tìm thấy ảnh nào khớp với \"${primary.query}\".",
+                primary.rawTranscript
+            )
+        }
+    }
+
+    private suspend fun executeImageReelByIndex(
+        userId: String,
+        oneBasedIndex: Int,
+        transcript: String,
+        onProgress: (VoiceExecutionProgress) -> Unit
+    ): VoiceExecutionResult {
+        val reels = withContext(Dispatchers.IO) {
+            runCatching { ImageReelStore(context, userId).reels() }.getOrDefault(emptyList())
+        }
+        if (reels.isEmpty()) {
+            return VoiceExecutionResult.Failure("Bạn chưa tạo cuộn ảnh nào.", transcript)
+        }
+        if (oneBasedIndex !in 1..reels.size) {
+            return VoiceExecutionResult.Failure(
+                "Hiện bạn có ${reels.size} cuộn ảnh, không tìm thấy cuộn số $oneBasedIndex.",
+                transcript
+            )
+        }
+        return sendImageReelToLed(reels[oneBasedIndex - 1], transcript, onProgress)
+    }
+
+    private suspend fun executeImageReelByQuery(
+        userId: String,
+        commands: List<VoiceCommand.ProjectImageReelByQuery>,
+        onProgress: (VoiceExecutionProgress) -> Unit
+    ): VoiceExecutionResult {
+        val primary = commands.first()
+        val reels = withContext(Dispatchers.IO) {
+            runCatching { ImageReelStore(context, userId).reels() }.getOrDefault(emptyList())
+        }
+        if (reels.isEmpty()) {
+            return VoiceExecutionResult.Failure("Bạn chưa tạo cuộn ảnh nào.", primary.rawTranscript)
+        }
+        val best = commands.mapNotNull { cmd ->
+            VoiceCommandParser.findBestImageReel(cmd.query, reels)?.let { CandidateMatch(cmd.rawTranscript, it) }
+        }.maxByOrNull { it.match.score } ?: return VoiceExecutionResult.Failure(
+            "Không tìm thấy cuộn ảnh nào khớp với \"${primary.query}\".",
             primary.rawTranscript
         )
-        return sendCharacterToLed(best.match.item, best.transcript, onProgress)
+        return sendImageReelToLed(best.match.item, best.transcript, onProgress)
+    }
+
+    private suspend fun sendImageReelToLed(
+        reel: ImageReel,
+        transcript: String,
+        onProgress: (VoiceExecutionProgress) -> Unit
+    ): VoiceExecutionResult {
+        ensureBleConnected(onProgress)?.let { return it.copy(resolvedTranscript = transcript) }
+        onProgress(VoiceExecutionProgress.SendingToLed("Đang chiếu cuộn \"${reel.name}\" (${reel.slides.size} ảnh)..."))
+        return ImageReelProjector.project(reel, bleUseCases).fold(
+            onSuccess = {
+                VoiceExecutionResult.Success(
+                    title = "Đã chiếu cuộn \"${reel.name}\"",
+                    detail = "${reel.slides.size} ảnh · ${reel.intervalSeconds}s/ảnh",
+                    resolvedTranscript = transcript
+                )
+            },
+            onFailure = {
+                VoiceExecutionResult.Failure(it.message ?: "Không thể chiếu cuộn ảnh.", transcript)
+            }
+        )
+    }
+
+    private suspend fun sendDraftToLed(
+        draft: PixelDraft,
+        transcript: String,
+        onProgress: (VoiceExecutionProgress) -> Unit
+    ): VoiceExecutionResult {
+        ensureBleConnected(onProgress)?.let { return it.copy(resolvedTranscript = transcript) }
+        onProgress(VoiceExecutionProgress.SendingToLed("Đang chiếu bản vẽ \"${draft.name}\"..."))
+        val singleReel = ImageReel(
+            id = draft.id,
+            name = draft.name,
+            intervalSeconds = 3,
+            slides = listOf(ImageReelSlide(draft.id, draft.name, draft.document))
+        )
+        return ImageReelProjector.project(singleReel, bleUseCases).fold(
+            onSuccess = {
+                VoiceExecutionResult.Success(
+                    title = "Đã chiếu \"${draft.name}\"",
+                    detail = "Bản vẽ DIY (${draft.document.width}×${draft.document.height})",
+                    resolvedTranscript = transcript
+                )
+            },
+            onFailure = {
+                VoiceExecutionResult.Failure(it.message ?: "Không thể chiếu bản vẽ DIY.", transcript)
+            }
+        )
     }
 
     private suspend fun executeSetPower(

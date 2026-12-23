@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BurstMode
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.DirectionsCar
@@ -88,6 +89,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.carled.app.R
 import com.carled.app.core.di.ServiceLocator
 import com.carled.app.data.ble.bleScanPermissions
+import com.carled.app.data.local.ImageReel
+import com.carled.app.data.local.ImageReelStore
 import com.carled.app.domain.model.MarqueeLayout
 import com.carled.app.domain.model.TextProfile
 import com.carled.app.domain.model.User
@@ -128,6 +131,7 @@ import com.carled.app.presentation.screens.profile.EditProfileViewModel
 import com.carled.app.presentation.screens.profile.MirageChangePasswordScreen
 import com.carled.app.presentation.screens.profile.MirageEditProfileScreen
 import com.carled.app.presentation.screens.profile.MirageProfileScreen
+import com.carled.app.presentation.screens.reel.ImageReelProjector
 import com.carled.app.presentation.screens.scan.ScanViewModel
 import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.ErrorRed
@@ -161,6 +165,7 @@ fun MirageHomeScreen(
     logout: () -> Unit,
     openUpload: () -> Unit = {},
     openVehicleSlots: () -> Unit = {},
+    openImageReelEditor: (String?) -> Unit = {},
     openEffect: () -> Unit = {},
     openEditProfile: () -> Unit = {},
     openClaimDevice: () -> Unit = {},
@@ -169,7 +174,8 @@ fun MirageHomeScreen(
     selectedTab: Int? = null,
     onTabSelected: ((Int) -> Unit)? = null,
     quotaRefreshKey: Int = 0,
-    firmwareUpdatesByDeviceId: Map<String, FirmwareUpdateNotice> = emptyMap()
+    firmwareUpdatesByDeviceId: Map<String, FirmwareUpdateNotice> = emptyMap(),
+    openReelsTrigger: Int = 0
 ) {
     var localTab by rememberSaveable { mutableIntStateOf(initialTab) }
     val tab = selectedTab ?: localTab
@@ -190,7 +196,25 @@ fun MirageHomeScreen(
 
     var showTextProfiles by remember { mutableStateOf(false) }
     var showDesignDrafts by remember { mutableStateOf(false) }
+    var showImageReels by remember { mutableStateOf(false) }
     var draftsRefreshKey by remember { mutableIntStateOf(0) }
+    var projectingReelName by remember { mutableStateOf<String?>(null) }
+    var reelFeedback by remember { mutableStateOf<String?>(null) }
+    val reelScope = rememberCoroutineScope()
+
+    fun projectImageReel(reel: ImageReel) {
+        if (projectingReelName != null) return
+        projectingReelName = reel.name
+        reelFeedback = "Đang gửi cuộn \"${reel.name}\" (${reel.slides.size} ảnh)…"
+        reelScope.launch {
+            val result = ImageReelProjector.project(reel, ServiceLocator.bleUseCases)
+            projectingReelName = null
+            reelFeedback = result.fold(
+                onSuccess = { it },
+                onFailure = { it.message ?: "Không thể chiếu cuộn ảnh." }
+            )
+        }
+    }
 
     fun dismissDeviceDrawer() {
         showDeviceDrawer = false
@@ -205,6 +229,15 @@ fun MirageHomeScreen(
         if (tab != HOME_TAB_HOME) {
             showTextProfiles = false
             showDesignDrafts = false
+            showImageReels = false
+        }
+    }
+
+    LaunchedEffect(openReelsTrigger) {
+        if (openReelsTrigger > 0) {
+            draftsRefreshKey++
+            reelFeedback = null
+            showImageReels = true
         }
     }
 
@@ -596,14 +629,6 @@ fun MirageHomeScreen(
                                                     modifier = Modifier.size(30.dp)
                                                 )
                                             }
-                                        }
-
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .weight(1f),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
                                             HomeFeatureTile(
                                                 label = "Đơn sắc",
                                                 onClick = { requireLedConnected(openEffect) },
@@ -618,6 +643,14 @@ fun MirageHomeScreen(
                                                     modifier = Modifier.size(28.dp)
                                                 )
                                             }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(1f),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
                                             HomeFeatureTile(
                                                 label = "Tín hiệu xe",
                                                 onClick = { requireLedConnected(openVehicleSlots) },
@@ -652,6 +685,25 @@ fun MirageHomeScreen(
                                                     modifier = Modifier.size(24.dp)
                                                 )
                                             }
+                                            HomeFeatureTile(
+                                                label = "Cuộn ảnh",
+                                                onClick = {
+                                                    draftsRefreshKey++
+                                                    reelFeedback = null
+                                                    showImageReels = true
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight()
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.BurstMode,
+                                                    contentDescription = "Cuộn ảnh",
+                                                    tint = Ink,
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                            }
+                                            Spacer(Modifier.weight(1f))
                                         }
                                     }
                                 }
@@ -749,6 +801,32 @@ fun MirageHomeScreen(
                 onOpenDraft = { draftId ->
                     showDesignDrafts = false
                     openCanvas(draftId)
+                }
+            )
+        }
+
+        // Modal Danh sách cuộn ảnh + nút Tạo mới (copy style DesignDraftsModal)
+        if (showImageReels) {
+            ImageReelsModal(
+                refreshKey = draftsRefreshKey + quotaRefreshKey,
+                projectingReelName = projectingReelName,
+                feedbackMessage = reelFeedback,
+                onClose = { showImageReels = false },
+                onCreateNew = {
+                    showImageReels = false
+                    openImageReelEditor(null)
+                },
+                onEditReel = { reelId ->
+                    showImageReels = false
+                    openImageReelEditor(reelId)
+                },
+                onProjectReel = { reel ->
+                    if (device == null) {
+                        showImageReels = false
+                        requireLedConnected { projectImageReel(reel) }
+                    } else {
+                        projectImageReel(reel)
+                    }
                 }
             )
         }
@@ -1316,6 +1394,229 @@ private fun DesignDraftsModal(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImageReelsModal(
+    refreshKey: Int,
+    projectingReelName: String?,
+    feedbackMessage: String?,
+    onClose: () -> Unit,
+    onCreateNew: () -> Unit,
+    onEditReel: (String) -> Unit,
+    onProjectReel: (ImageReel) -> Unit
+) {
+    val context = LocalContext.current
+    val activeAccountId = ServiceLocator.userPreferences.getUserId()
+    val reelStore = remember(context, activeAccountId) {
+        ImageReelStore(context, activeAccountId)
+    }
+    var localRefresh by remember { mutableIntStateOf(0) }
+    val reels = remember(refreshKey, localRefresh, activeAccountId) {
+        runCatching { reelStore.reels() }.getOrDefault(emptyList())
+    }
+    val atLimit = reels.size >= ImageReelStore.MAX_REELS
+    var limitError by remember(refreshKey, localRefresh) { mutableStateOf<String?>(null) }
+
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        WindowFrame(
+            title = "Cuộn ảnh",
+            onClose = onClose,
+            compact = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .heightIn(max = 580.dp),
+            footer = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    limitError?.let { msg ->
+                        Text(
+                            text = msg,
+                            color = ErrorRed,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    HardButton(
+                        text = "+ Tạo mới",
+                        onClick = {
+                            if (atLimit) {
+                                limitError = "Đã đạt tối đa ${ImageReelStore.MAX_REELS} cuộn ảnh. Xóa bớt cuộn cũ để tạo mới."
+                            } else {
+                                limitError = null
+                                onCreateNew()
+                            }
+                        },
+                        enabled = projectingReelName == null,
+                        shadowOffset = HardStyle.SmallOffset,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                    )
+                }
+            }
+        ) {
+            Text(
+                text = "Cuộn ảnh đã tạo (${reels.size}/${ImageReelStore.MAX_REELS})",
+                color = Ink,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+
+            feedbackMessage?.let { msg ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .flatSurface(color = GreenLight, borderWidth = 1.5.dp)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (projectingReelName != null) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = Ink
+                        )
+                    }
+                    Text(
+                        text = msg,
+                        color = Ink,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            if (reels.isEmpty()) {
+                EmptyRow("Chưa có cuộn ảnh nào. Nhấn \"+ Tạo mới\" để bắt đầu.")
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    reels.chunked(2).forEach { rowReels ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            rowReels.forEach { reel ->
+                                ImageReelGridCell(
+                                    reel = reel,
+                                    busy = projectingReelName != null,
+                                    onProject = { onProjectReel(reel) },
+                                    onEdit = { onEditReel(reel.id) },
+                                    onDelete = {
+                                        reelStore.delete(reel.id)
+                                        limitError = null
+                                        localRefresh++
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(0.92f)
+                                )
+                            }
+                            if (rowReels.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImageReelGridCell(
+    reel: ImageReel,
+    busy: Boolean,
+    onProject: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var slideIndex by remember(reel.id, reel.slides.size) { mutableIntStateOf(0) }
+    LaunchedEffect(reel.id, reel.slides.size) {
+        slideIndex = 0
+        if (reel.slides.size > 1) {
+            while (true) {
+                delay(1_200L)
+                slideIndex = (slideIndex + 1) % reel.slides.size
+            }
+        }
+    }
+    val activeDoc = reel.slides.getOrNull(slideIndex)?.document
+
+    Column(
+        modifier = modifier
+            .hardSurface(color = Cream, borderWidth = 2.dp, shadowColor = Ink)
+            .clickable(enabled = !busy, onClick = onProject)
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        PixelPreview(
+            document = activeDoc,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        )
+        Text(
+            text = reel.name,
+            color = Ink,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "${reel.slides.size} ảnh · ${reel.intervalSeconds}s",
+                color = MirageMuted,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .flatSurface(color = GreenLight, borderWidth = 1.dp)
+                        .clickable(enabled = !busy, onClick = onEdit),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_edit),
+                        contentDescription = "Sửa cuộn ảnh",
+                        tint = Color.Unspecified,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .flatSurface(color = Cream, borderWidth = 1.dp)
+                        .clickable(enabled = !busy, onClick = onDelete),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = "Xóa cuộn ảnh",
+                        tint = ErrorRed,
+                        modifier = Modifier.size(14.dp)
+                    )
                 }
             }
         }

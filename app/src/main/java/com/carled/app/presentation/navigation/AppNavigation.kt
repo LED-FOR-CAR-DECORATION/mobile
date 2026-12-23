@@ -35,6 +35,7 @@ import com.carled.app.presentation.screens.canvas.Screen.StudioScreen
 import com.carled.app.presentation.screens.claim.ClaimDeviceScreen
 import com.carled.app.presentation.screens.claim.ClaimDeviceViewModel
 import com.carled.app.presentation.screens.control.*
+import com.carled.app.presentation.screens.main.HOME_TAB_ACCOUNT
 import com.carled.app.presentation.screens.main.HOME_TAB_COMMISSION
 import com.carled.app.presentation.screens.main.HOME_TAB_CONTROL
 import com.carled.app.presentation.screens.main.HOME_TAB_HOME
@@ -43,6 +44,8 @@ import com.carled.app.presentation.screens.main.MirageEffectScreen
 import com.carled.app.presentation.screens.main.MirageHomeScreen
 import com.carled.app.presentation.screens.main.PixelDraftStore
 import com.carled.app.presentation.screens.marquee.*
+import com.carled.app.presentation.screens.reel.ImageReelEditorScreen
+import com.carled.app.presentation.screens.reel.ImageReelEditorViewModel
 import com.carled.app.presentation.screens.scan.ScanViewModel
 import com.carled.app.presentation.screens.staff.StaffOrderFulfillmentScreen
 import com.carled.app.presentation.screens.staff.StaffOrderFulfillmentViewModel
@@ -150,6 +153,7 @@ fun AppNavigation(
 
     var homeTab by rememberSaveable { mutableIntStateOf(HOME_TAB_HOME) }
     var quotaRefreshTick by remember { mutableIntStateOf(0) }
+    var openReelsTick by remember { mutableIntStateOf(0) }
 
     val onQuotaVerified: () -> Unit = {
         marquee?.reloadProfiles()
@@ -282,6 +286,38 @@ fun AppNavigation(
                     launchSingleTop = true
                 }
             }
+            VoiceNavigationTarget.Effect -> {
+                navController.navigate(NavRoute.Effect.route) {
+                    launchSingleTop = true
+                }
+            }
+            VoiceNavigationTarget.VehicleSlots -> {
+                navController.navigate(NavRoute.VehicleSlots.route) {
+                    launchSingleTop = true
+                }
+            }
+            VoiceNavigationTarget.ImageReels -> {
+                homeTab = HOME_TAB_HOME
+                openReelsTick++
+                navController.navigate(NavRoute.Main.route) {
+                    popUpTo(NavRoute.Main.route) { inclusive = false }
+                    launchSingleTop = true
+                }
+            }
+            VoiceNavigationTarget.Commission -> {
+                homeTab = HOME_TAB_COMMISSION
+                navController.navigate(NavRoute.Main.route) {
+                    popUpTo(NavRoute.Main.route) { inclusive = false }
+                    launchSingleTop = true
+                }
+            }
+            VoiceNavigationTarget.Account -> {
+                homeTab = HOME_TAB_ACCOUNT
+                navController.navigate(NavRoute.Main.route) {
+                    popUpTo(NavRoute.Main.route) { inclusive = false }
+                    launchSingleTop = true
+                }
+            }
         }
         onVoiceTargetConsumed()
     }
@@ -337,7 +373,8 @@ fun AppNavigation(
                 onLogout = logout,
                 onOpenDeviceTab = goConnectDevice,
                 quotaRefreshKey = quotaRefreshTick,
-                firmwareUpdatesByDeviceId = firmwareUpdatesByDeviceId
+                firmwareUpdatesByDeviceId = firmwareUpdatesByDeviceId,
+                openReelsTrigger = openReelsTick
             )
         }
         composable(NavRoute.Library.route) {
@@ -380,6 +417,23 @@ fun AppNavigation(
                 factory = factory { StudioViewModel(ServiceLocator.bleUseCases, context, id) }
             )
             StudioScreen(vm, goBack)
+        }
+        composable(
+            route = NavRoute.ImageReelEditor.route,
+            arguments = listOf(navArgument("reelId") { type = NavType.StringType; nullable = true; defaultValue = "" })
+        ) { entry ->
+            val reelId = entry.arguments?.getString("reelId")?.takeIf { it.isNotBlank() }
+            val vm: ImageReelEditorViewModel = viewModel(
+                entry,
+                factory = factory {
+                    ImageReelEditorViewModel(
+                        context = context,
+                        reelId = reelId,
+                        accountId = accountId
+                    )
+                }
+            )
+            ImageReelEditorScreen(vm = vm, back = goBack)
         }
         composable(NavRoute.Photo.route) { entry ->
             val vm: UploadViewModel = viewModel(entry, factory = factory { UploadViewModel(ServiceLocator.bleUseCases) })
@@ -605,7 +659,8 @@ private fun HomeRoute(
     onLogout: () -> Unit,
     onOpenDeviceTab: () -> Unit,
     quotaRefreshKey: Int = 0,
-    firmwareUpdatesByDeviceId: Map<String, FirmwareUpdateNotice> = emptyMap()
+    firmwareUpdatesByDeviceId: Map<String, FirmwareUpdateNotice> = emptyMap(),
+    openReelsTrigger: Int = 0
 ) {
     val controlState by control.uiState.collectAsState()
     val connected = controlState.connectionState is ConnectionState.Connected
@@ -630,6 +685,7 @@ private fun HomeRoute(
         },
         openUpload = { navController.navigate(NavRoute.Photo.route) },
         openVehicleSlots = { navController.navigate(NavRoute.VehicleSlots.route) },
+        openImageReelEditor = { reelId -> navController.navigate(NavRoute.ImageReelEditor.create(reelId)) },
         logout = onLogout,
         openEffect = { navController.navigate(NavRoute.Effect.route) },
         openClaimDevice = { navController.navigate(NavRoute.ClaimDevice.route) },
@@ -637,7 +693,8 @@ private fun HomeRoute(
         selectedTab = tab,
         onTabSelected = onTabChange,
         quotaRefreshKey = quotaRefreshKey,
-        firmwareUpdatesByDeviceId = firmwareUpdatesByDeviceId
+        firmwareUpdatesByDeviceId = firmwareUpdatesByDeviceId,
+        openReelsTrigger = openReelsTrigger
     )
 }
 

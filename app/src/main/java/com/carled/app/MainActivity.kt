@@ -57,6 +57,11 @@ class MainActivity : ComponentActivity() {
         private const val ACTION_CONTROL = "CONTROL"
         private const val ACTION_PHOTO_UPLOAD = "PHOTO_UPLOAD"
         private const val ACTION_STUDIO = "STUDIO"
+        private const val ACTION_EFFECT = "EFFECT"
+        private const val ACTION_VEHICLE_SLOTS = "VEHICLE_SLOTS"
+        private const val ACTION_IMAGE_REELS = "IMAGE_REELS"
+        private const val ACTION_COMMISSION = "COMMISSION"
+        private const val ACTION_ACCOUNT = "ACCOUNT"
 
         fun createVoiceNavigationIntent(context: Context, target: VoiceNavigationTarget): Intent =
             Intent(context, MainActivity::class.java).apply {
@@ -75,6 +80,11 @@ class MainActivity : ComponentActivity() {
                     VoiceNavigationTarget.Control -> putExtra(EXTRA_VOICE_NAV_ACTION, ACTION_CONTROL)
                     VoiceNavigationTarget.PhotoUpload -> putExtra(EXTRA_VOICE_NAV_ACTION, ACTION_PHOTO_UPLOAD)
                     VoiceNavigationTarget.Studio -> putExtra(EXTRA_VOICE_NAV_ACTION, ACTION_STUDIO)
+                    VoiceNavigationTarget.Effect -> putExtra(EXTRA_VOICE_NAV_ACTION, ACTION_EFFECT)
+                    VoiceNavigationTarget.VehicleSlots -> putExtra(EXTRA_VOICE_NAV_ACTION, ACTION_VEHICLE_SLOTS)
+                    VoiceNavigationTarget.ImageReels -> putExtra(EXTRA_VOICE_NAV_ACTION, ACTION_IMAGE_REELS)
+                    VoiceNavigationTarget.Commission -> putExtra(EXTRA_VOICE_NAV_ACTION, ACTION_COMMISSION)
+                    VoiceNavigationTarget.Account -> putExtra(EXTRA_VOICE_NAV_ACTION, ACTION_ACCOUNT)
                 }
             }
 
@@ -93,6 +103,11 @@ class MainActivity : ComponentActivity() {
                 ACTION_CONTROL -> VoiceNavigationTarget.Control
                 ACTION_PHOTO_UPLOAD -> VoiceNavigationTarget.PhotoUpload
                 ACTION_STUDIO -> VoiceNavigationTarget.Studio
+                ACTION_EFFECT -> VoiceNavigationTarget.Effect
+                ACTION_VEHICLE_SLOTS -> VoiceNavigationTarget.VehicleSlots
+                ACTION_IMAGE_REELS -> VoiceNavigationTarget.ImageReels
+                ACTION_COMMISSION -> VoiceNavigationTarget.Commission
+                ACTION_ACCOUNT -> VoiceNavigationTarget.Account
                 else -> null
             }
         }

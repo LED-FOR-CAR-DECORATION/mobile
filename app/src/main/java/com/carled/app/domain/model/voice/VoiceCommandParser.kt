@@ -1,7 +1,9 @@
 package com.carled.app.domain.model.voice
 
+import com.carled.app.data.local.ImageReel
 import com.carled.app.domain.model.CustomerOwnedCharacterResponse
 import com.carled.app.domain.model.TextProfile
+import com.carled.app.presentation.screens.main.PixelDraft
 import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.max
@@ -43,6 +45,26 @@ sealed interface VoiceCommand {
         override val rawTranscript: String
     ) : VoiceCommand
 
+    data class OpenEffectScreen(
+        override val rawTranscript: String
+    ) : VoiceCommand
+
+    data class OpenVehicleSlotsScreen(
+        override val rawTranscript: String
+    ) : VoiceCommand
+
+    data class OpenImageReelsScreen(
+        override val rawTranscript: String
+    ) : VoiceCommand
+
+    data class OpenCommissionScreen(
+        override val rawTranscript: String
+    ) : VoiceCommand
+
+    data class OpenAccountScreen(
+        override val rawTranscript: String
+    ) : VoiceCommand
+
     // --- Project / Push directly to LED hardware ---
 
     data class ProjectTextProfileByIndex(
@@ -56,6 +78,16 @@ sealed interface VoiceCommand {
     ) : VoiceCommand
 
     data class ProjectGalleryCharacter(
+        val query: String,
+        override val rawTranscript: String
+    ) : VoiceCommand
+
+    data class ProjectImageReelByIndex(
+        val index: Int,
+        override val rawTranscript: String
+    ) : VoiceCommand
+
+    data class ProjectImageReelByQuery(
         val query: String,
         override val rawTranscript: String
     ) : VoiceCommand
@@ -117,8 +149,12 @@ object VoiceCommandParser {
         "^(?:(?:danh\\s+sach\\s+)?(?:ho\\s+so|profile|pro\\s*file|mau|van\\s+ban|chu|text)\\s*)+"
     )
 
+    private val REEL_PREFIX_REGEX = Regex(
+        "^(?:(?:danh\\s+sach\\s+)?(?:cuon\\s+anh|cuon\\s+hinh|cuon)\\s*)+"
+    )
+
     private val GALLERY_PREFIX_REGEX = Regex(
-        "^(?:(?:hinh\\s+anh|hinh\\s+nen|hinh|anh|nhan\\s+vat|character|kho\\s+anh|kho\\s+hinh|thu\\s+vien|gallery|bo\\s+suu\\s+tap|san\\s+pham)\\s*)+"
+        "^(?:(?:hinh\\s+anh|hinh\\s+nen|hinh|anh|nhan\\s+vat|character|kho\\s+anh|kho\\s+hinh|thu\\s+vien|gallery|bo\\s+suu\\s+tap|san\\s+pham|thiet\\s+ke|ban\\s+ve|diy)\\s*)+"
     )
 
     private val INDEX_NUMBER_REGEX = Regex("(?:^|\\s)(?:so|thu|no|#)?\\s*(\\d+)(?:\\s|$)")
@@ -147,15 +183,22 @@ object VoiceCommandParser {
         "kho anh", "kho hinh", "thu vien", "gallery", "bo suu tap", "kho nhan vat"
     )
     private val PROFILE_KEYWORDS = listOf(
-        "profile", "pro file", "ho so", "text", "van ban", "chu chay", "mau chu", "chu so"
+        "mau chu", "profile", "pro file", "text", "van ban", "chu chay", "chu so"
+    )
+    private val REEL_KEYWORDS = listOf(
+        "cuon anh", "cuon hinh", "cuon"
     )
     private val IMAGE_KEYWORDS = listOf(
-        "hinh anh", "hinh", "anh", "nhan vat", "character"
+        "hinh anh", "hinh", "anh", "nhan vat", "character", "thiet ke", "ban ve", "diy"
     )
     private val HOME_KEYWORDS = listOf("trang chu", "home", "man hinh chinh")
-    private val CONTROL_KEYWORDS = listOf("thiet bi", "dieu khien", "ket noi led", "ket noi")
-    private val PHOTO_UPLOAD_KEYWORDS = listOf("tai anh", "up anh", "upload anh", "anh ca nhan")
-    private val STUDIO_KEYWORDS = listOf("ve", "studio", "ve pixel", "tao anh")
+    private val CONTROL_KEYWORDS = listOf("thiet bi", "thiet bi cua toi", "quan ly thiet bi", "dieu khien", "ket noi led", "ket noi")
+    private val PHOTO_UPLOAD_KEYWORDS = listOf("chieu anh", "tai anh", "up anh", "upload anh", "anh ca nhan")
+    private val STUDIO_KEYWORDS = listOf("thiet ke", "tu thiet ke", "ve", "studio", "ve pixel", "tao anh", "diy")
+    private val EFFECT_KEYWORDS = listOf("don sac", "mau don sac", "hieu ung", "mau nen")
+    private val VEHICLE_SLOTS_KEYWORDS = listOf("tin hieu xe", "anh tin hieu xe", "xi nhan", "den xe", "can")
+    private val COMMISSION_KEYWORDS = listOf("dat ve", "commission", "dich vu", "thue ve")
+    private val ACCOUNT_KEYWORDS = listOf("ho so", "ho so ca nhan", "tai khoan", "ca nhan")
 
     private val VIETNAMESE_NUMBER_WORDS: List<Pair<String, Int>> = listOf(
         "mot tram" to 100,
@@ -282,6 +325,21 @@ object VoiceCommandParser {
             if (CONTROL_KEYWORDS.any { body == it }) {
                 return VoiceCommand.OpenControlScreen(rawTranscript)
             }
+            if (EFFECT_KEYWORDS.any { body == it }) {
+                return VoiceCommand.OpenEffectScreen(rawTranscript)
+            }
+            if (VEHICLE_SLOTS_KEYWORDS.any { body == it }) {
+                return VoiceCommand.OpenVehicleSlotsScreen(rawTranscript)
+            }
+            if (REEL_KEYWORDS.any { body == it } || body == "danh sach cuon anh") {
+                return VoiceCommand.OpenImageReelsScreen(rawTranscript)
+            }
+            if (COMMISSION_KEYWORDS.any { body == it }) {
+                return VoiceCommand.OpenCommissionScreen(rawTranscript)
+            }
+            if (ACCOUNT_KEYWORDS.any { body == it }) {
+                return VoiceCommand.OpenAccountScreen(rawTranscript)
+            }
 
             if (PROFILE_KEYWORDS.any { startsWithWholePhrase(body, it) }) {
                 val number = extractSpokenOrDigitNumber(body)
@@ -317,8 +375,25 @@ object VoiceCommandParser {
         }
 
         // --- 2. Projection commands (Chiếu / Hiển thị / Đổi / Bật / Mở ... lên LED) ---
+        val mentionsReel = REEL_KEYWORDS.any { containsWholePhrase(body, it) }
         val mentionsProfile = PROFILE_KEYWORDS.any { containsWholePhrase(body, it) }
         val mentionsImage = IMAGE_KEYWORDS.any { containsWholePhrase(body, it) }
+
+        if (mentionsReel) {
+            val number = extractSpokenOrDigitNumber(body)
+            if (number != null && number > 0) {
+                return VoiceCommand.ProjectImageReelByIndex(number, rawTranscript)
+            }
+            val cleanedQuery = body
+                .replace(REEL_PREFIX_REGEX, "")
+                .replace(Regex("^(?:ten\\s+|la\\s+|cua\\s+)+"), "")
+                .trim()
+            return if (cleanedQuery.isNotEmpty()) {
+                VoiceCommand.ProjectImageReelByQuery(cleanedQuery, rawTranscript)
+            } else {
+                null
+            }
+        }
 
         if (mentionsProfile && !mentionsImage) {
             val number = extractSpokenOrDigitNumber(body)
@@ -420,6 +495,34 @@ object VoiceCommandParser {
             val nameScore = similarityScore(normQuery, normalizeVietnamese(profile.name))
             val textScore = similarityScore(normQuery, normalizeVietnamese(profile.text)) * 0.9
             FuzzyMatchResult(profile, max(nameScore, textScore))
+        }.maxByOrNull { it.score }
+            ?.takeIf { it.score >= minScore }
+    }
+
+    fun findBestImageReel(
+        query: String,
+        reels: List<ImageReel>,
+        minScore: Double = 0.42
+    ): FuzzyMatchResult<ImageReel>? {
+        val normQuery = normalizeVietnamese(query)
+        if (normQuery.isEmpty() || reels.isEmpty()) return null
+
+        return reels.map { reel ->
+            FuzzyMatchResult(reel, similarityScore(normQuery, normalizeVietnamese(reel.name)))
+        }.maxByOrNull { it.score }
+            ?.takeIf { it.score >= minScore }
+    }
+
+    fun findBestDraft(
+        query: String,
+        drafts: List<PixelDraft>,
+        minScore: Double = 0.42
+    ): FuzzyMatchResult<PixelDraft>? {
+        val normQuery = normalizeVietnamese(query)
+        if (normQuery.isEmpty() || drafts.isEmpty()) return null
+
+        return drafts.map { draft ->
+            FuzzyMatchResult(draft, similarityScore(normQuery, normalizeVietnamese(draft.name)))
         }.maxByOrNull { it.score }
             ?.takeIf { it.score >= minScore }
     }

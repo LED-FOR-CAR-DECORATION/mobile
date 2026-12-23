@@ -70,7 +70,25 @@ class VoiceCommandParserTest {
         assertTrue(VoiceCommandParser.parse("Mở trang kho ảnh") is VoiceCommand.OpenGalleryScreen)
         assertTrue(VoiceCommandParser.parse("Vào thiết bị") is VoiceCommand.OpenControlScreen)
         assertTrue(VoiceCommandParser.parse("Mở tải ảnh") is VoiceCommand.OpenPhotoUploadScreen)
+        assertTrue(VoiceCommandParser.parse("Mở chiếu ảnh") is VoiceCommand.OpenPhotoUploadScreen)
         assertTrue(VoiceCommandParser.parse("Mở studio") is VoiceCommand.OpenStudioScreen)
+        assertTrue(VoiceCommandParser.parse("Mở thiết kế") is VoiceCommand.OpenStudioScreen)
+        assertTrue(VoiceCommandParser.parse("Mở đơn sắc") is VoiceCommand.OpenEffectScreen)
+        assertTrue(VoiceCommandParser.parse("Mở tín hiệu xe") is VoiceCommand.OpenVehicleSlotsScreen)
+        assertTrue(VoiceCommandParser.parse("Mở cuộn ảnh") is VoiceCommand.OpenImageReelsScreen)
+        assertTrue(VoiceCommandParser.parse("Mở đặt vẽ") is VoiceCommand.OpenCommissionScreen)
+        assertTrue(VoiceCommandParser.parse("Mở hồ sơ") is VoiceCommand.OpenAccountScreen)
+    }
+
+    @Test
+    fun parse_projectImageReelByIndexAndName() {
+        val byIndex = VoiceCommandParser.parse("Chiếu cuộn ảnh số 2")
+        assertTrue(byIndex is VoiceCommand.ProjectImageReelByIndex)
+        assertEquals(2, (byIndex as VoiceCommand.ProjectImageReelByIndex).index)
+
+        val byQuery = VoiceCommandParser.parse("Chiếu cuộn đi chơi")
+        assertTrue(byQuery is VoiceCommand.ProjectImageReelByQuery)
+        assertEquals("di choi", (byQuery as VoiceCommand.ProjectImageReelByQuery).query)
     }
 
     // --- Project to LED commands ---
