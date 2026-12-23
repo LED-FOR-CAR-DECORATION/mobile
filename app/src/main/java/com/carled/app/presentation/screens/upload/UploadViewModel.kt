@@ -147,6 +147,51 @@ class UploadViewModel(
     }
 
     /**
+     * Renders a saved [TextProfile] into a pixel bitmap so it can be previewed and projected
+     * through the photo projection screen.
+     */
+    fun onTextProfileSelected(profile: TextProfile) {
+        if (_uiState.value.isUploading) return
+        loadJob?.cancel(); processJob?.cancel(); previewJob?.cancel(); panThrottleJob?.cancel()
+        val panel = _uiState.value.panelSize
+        val size = profile.size.coerceIn(1, 2)
+        val colorInt = if (profile.rainbow) {
+            android.graphics.Color.HSVToColor(floatArrayOf(120f, 1f, 1f))
+        } else {
+            android.graphics.Color.rgb(profile.r, profile.g, profile.b)
+        }
+        val layout = MarqueeLayout.fit(profile.text, size, panel.width, panel.height)
+        val doc = if (layout.fits) {
+            layout.render(colorInt)
+        } else {
+            MarqueeLayout.movingPreview(profile.text, size, colorInt, panel.width, panel.height)
+        }
+        val bmp = Bitmap.createBitmap(
+            doc.composite().toIntArray(),
+            doc.width,
+            doc.height,
+            Bitmap.Config.ARGB_8888
+        )
+        original = bmp
+        animation = listOf(bmp)
+        frameDelayMs = 200
+        _uiState.update {
+            it.copy(
+                selectedImageUri = "text_profile:${profile.id}",
+                isLoadingImage = false,
+                fitMode = FitMode.CONTAIN,
+                imageNote = "Mẫu chữ · ${profile.name}",
+                panOffsetX = 0.5f,
+                panOffsetY = 0.5f,
+                canPan = computeCanPan(FitMode.CONTAIN, panel),
+                feedbackMessage = null,
+                uploadStatus = UploadStatus.Idle
+            )
+        }
+        process()
+    }
+
+    /**
      * Loads an owned character's preview GIF/image from the backend (CustomerOwnedCharacterResponse.previewGifUrl).
      */
     fun loadRemoteCharacter(

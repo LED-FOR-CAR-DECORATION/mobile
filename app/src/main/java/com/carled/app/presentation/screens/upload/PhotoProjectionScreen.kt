@@ -8,14 +8,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -40,15 +43,21 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.carled.app.core.common.Resource
 import com.carled.app.core.di.ServiceLocator
+import com.carled.app.data.local.TextProfileStore
 import com.carled.app.domain.model.CustomerOwnedCharacterResponse
+import com.carled.app.domain.model.TextProfile
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.presentation.components.*
+import com.carled.app.presentation.screens.library.SavedDraftCell
 import com.carled.app.presentation.screens.main.PixelDraft
 import com.carled.app.presentation.screens.main.PixelDraftStore
+import com.carled.app.presentation.screens.main.TextProfilePreviewCard
 import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.Green
 import com.carled.app.presentation.theme.GreenLight
 import com.carled.app.presentation.theme.Ink
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val ConsumeAllDragConnection = object : NestedScrollConnection {
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
@@ -67,7 +76,8 @@ private val ConsumeAllDragConnection = object : NestedScrollConnection {
 private enum class SourceDialogTab {
     MENU,
     DIY,
-    OWNED
+    OWNED,
+    TEXT_PROFILE
 }
 
 @Composable
@@ -389,6 +399,10 @@ fun PhotoProjectionScreen(
             onPickPhoneGallery = {
                 showSourceDialog = false
                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onSelectTextProfile = { profile ->
+                showSourceDialog = false
+                vm.onTextProfileSelected(profile)
             }
         )
     }
@@ -399,13 +413,15 @@ private fun ImageSourcePickerDialog(
     onDismiss: () -> Unit,
     onSelectDraft: (PixelDraft) -> Unit,
     onSelectOwnedCharacter: (CustomerOwnedCharacterResponse) -> Unit,
-    onPickPhoneGallery: () -> Unit
+    onPickPhoneGallery: () -> Unit,
+    onSelectTextProfile: (TextProfile) -> Unit
 ) {
     val context = LocalContext.current
     var currentTab by remember { mutableStateOf(SourceDialogTab.MENU) }
-    val drafts = remember(currentTab) {
+    val activeUserId = ServiceLocator.userPreferences.getUserId()
+    val drafts = remember(currentTab, activeUserId) {
         if (currentTab == SourceDialogTab.DIY) {
-            runCatching { PixelDraftStore(context, ServiceLocator.diyDesignPlanProvider).drafts() }
+            runCatching { PixelDraftStore(context, ServiceLocator.diyDesignPlanProvider, activeUserId).drafts() }
                 .getOrDefault(emptyList())
         } else {
             emptyList()
@@ -414,11 +430,27 @@ private fun ImageSourcePickerDialog(
     var ownedState by remember {
         mutableStateOf<Resource<List<CustomerOwnedCharacterResponse>>>(Resource.Loading)
     }
+    var textProfiles by remember { mutableStateOf<List<TextProfile>>(emptyList()) }
+    var loadingProfiles by remember { mutableStateOf(false) }
 
-    LaunchedEffect(currentTab) {
+    LaunchedEffect(currentTab, activeUserId) {
         if (currentTab == SourceDialogTab.OWNED) {
             ownedState = Resource.Loading
             ownedState = ServiceLocator.characterRepository.getOwnedCharacters()
+        } else if (currentTab == SourceDialogTab.TEXT_PROFILE) {
+            val uid = activeUserId?.takeIf { it.isNotBlank() }
+            if (uid == null) {
+                textProfiles = emptyList()
+            } else {
+                loadingProfiles = true
+                textProfiles = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val store = TextProfileStore(context, uid, ServiceLocator.textProfilePlanProvider)
+                        store.list().take(store.plan().limit.coerceAtLeast(1))
+                    }.getOrDefault(emptyList())
+                }
+                loadingProfiles = false
+            }
         }
     }
 
@@ -431,6 +463,7 @@ private fun ImageSourcePickerDialog(
                 SourceDialogTab.MENU -> "Chọn nguồn ảnh"
                 SourceDialogTab.DIY -> "Kho tự thiết kế (DIY)"
                 SourceDialogTab.OWNED -> "Kho ảnh đã mua"
+                SourceDialogTab.TEXT_PROFILE -> "Kho mẫu chữ"
             },
             onClose = onDismiss,
             compact = true,
@@ -467,100 +500,44 @@ private fun ImageSourcePickerDialog(
                 SourceDialogTab.MENU -> {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // 2 primary options: DIY & Kho ảnh mua
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(112.dp)
-                                    .hardSurface(color = GreenLight, offset = 3.dp, borderWidth = 2.dp)
-                                    .clickable { currentTab = SourceDialogTab.DIY }
-                                    .padding(12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Brush,
-                                    contentDescription = null,
-                                    tint = Ink,
-                                    modifier = Modifier.size(30.dp)
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    text = "Kho DIY",
-                                    color = Ink,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 14.sp,
-                                    textAlign = TextAlign.Center
-                                )
-                                Text(
-                                    text = "Bản vẽ tự tạo",
-                                    color = MirageMuted,
-                                    fontSize = 11.sp,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(112.dp)
-                                    .hardSurface(color = GreenLight, offset = 3.dp, borderWidth = 2.dp)
-                                    .clickable { currentTab = SourceDialogTab.OWNED }
-                                    .padding(12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Storefront,
-                                    contentDescription = null,
-                                    tint = Ink,
-                                    modifier = Modifier.size(30.dp)
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    text = "Kho ảnh mua",
-                                    color = Ink,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 14.sp,
-                                    textAlign = TextAlign.Center
-                                )
-                                Text(
-                                    text = "Ảnh đã sở hữu",
-                                    color = MirageMuted,
-                                    fontSize = 11.sp,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
-
-                        // Secondary option: Phone Gallery
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .flatSurface(color = Cream, borderWidth = 2.dp)
-                                .clickable(onClick = onPickPhoneGallery)
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.PhotoLibrary,
-                                contentDescription = null,
-                                tint = Ink,
-                                modifier = Modifier.size(20.dp)
+                            SourceOptionCard(
+                                title = "Kho DIY",
+                                subtitle = "Bản vẽ tự tạo",
+                                icon = { Icon(Icons.Default.Brush, null, tint = Ink, modifier = Modifier.size(28.dp)) },
+                                onClick = { currentTab = SourceDialogTab.DIY },
+                                modifier = Modifier.weight(1f)
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "Chọn ảnh từ thư viện điện thoại",
-                                color = Ink,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
+                            SourceOptionCard(
+                                title = "Kho ảnh mua",
+                                subtitle = "Ảnh đã sở hữu",
+                                icon = { Icon(Icons.Default.Storefront, null, tint = Ink, modifier = Modifier.size(28.dp)) },
+                                onClick = { currentTab = SourceDialogTab.OWNED },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            SourceOptionCard(
+                                title = "Thư viện điện thoại",
+                                subtitle = "Ảnh trên máy",
+                                icon = { Icon(Icons.Default.PhotoLibrary, null, tint = Ink, modifier = Modifier.size(28.dp)) },
+                                onClick = onPickPhoneGallery,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SourceOptionCard(
+                                title = "Mẫu chữ",
+                                subtitle = "Mẫu chữ đã lưu",
+                                icon = { Icon(Icons.Default.TextFields, null, tint = Ink, modifier = Modifier.size(28.dp)) },
+                                onClick = { currentTab = SourceDialogTab.TEXT_PROFILE },
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }
@@ -579,36 +556,11 @@ private fun ImageSourcePickerDialog(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             items(drafts, key = { it.id }) { draft ->
-                                Column(
-                                    modifier = Modifier
-                                        .hardSurface(color = Cream, offset = 2.dp, borderWidth = 2.dp)
-                                        .clickable { onSelectDraft(draft) }
-                                        .padding(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .aspectRatio(1f)
-                                            .background(MirageInk),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        PixelPreview(
-                                            document = draft.document,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .aspectRatio(draft.document.width.toFloat() / draft.document.height.toFloat())
-                                        )
-                                    }
-                                    Text(
-                                        text = draft.name,
-                                        color = Ink,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                SavedDraftCell(
+                                    draft = draft,
+                                    onClick = { onSelectDraft(draft) },
+                                    modifier = Modifier.aspectRatio(0.95f)
+                                )
                             }
                         }
                     }
@@ -669,7 +621,69 @@ private fun ImageSourcePickerDialog(
                         }
                     }
                 }
+
+                SourceDialogTab.TEXT_PROFILE -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 180.dp, max = 380.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        when {
+                            loadingProfiles -> CircularProgressIndicator(color = Ink)
+                            textProfiles.isEmpty() -> EmptyRow("Chưa có mẫu chữ nào.")
+                            else -> LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(textProfiles, key = { it.id }) { profile ->
+                                    TextProfilePreviewCard(
+                                        profile = profile,
+                                        onSelect = { onSelectTextProfile(profile) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun SourceOptionCard(
+    title: String,
+    subtitle: String,
+    icon: @Composable () -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .height(112.dp)
+            .hardSurface(color = GreenLight, offset = 3.dp, borderWidth = 2.dp)
+            .clickable(onClick = onClick)
+            .padding(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        icon()
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = title,
+            color = Ink,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 2
+        )
+        Text(
+            text = subtitle,
+            color = MirageMuted,
+            fontSize = 11.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 1
+        )
     }
 }
