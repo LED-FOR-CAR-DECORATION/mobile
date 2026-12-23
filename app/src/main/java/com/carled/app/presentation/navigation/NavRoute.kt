@@ -22,6 +22,10 @@ sealed class NavRoute(val route: String) {
         fun create(draftId: String? = null) = "studio?draft=${Uri.encode(draftId.orEmpty())}"
     }
 
+    object ImageReelEditor : NavRoute("image-reel?reelId={reelId}") {
+        fun create(reelId: String? = null) = "image-reel?reelId=${Uri.encode(reelId.orEmpty())}"
+    }
+
     object Character : NavRoute("character/{id}") {
         fun create(characterId: String) = "character/${Uri.encode(characterId)}"
     }
