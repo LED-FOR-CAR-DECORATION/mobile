@@ -10,8 +10,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.carled.app.R
@@ -43,6 +46,8 @@ fun MirageProfileScreen(
         if (user == null) {
             subscriptionsState = Resource.Success(emptyList())
         } else {
+            // Đồng bộ hồ sơ mới nhất từ server để ảnh đại diện / ảnh bìa đổi trên Web hiện ngay trên Mobile.
+            ServiceLocator.authRepository.getProfile()
             subscriptionsState = Resource.Loading
             subscriptionsState = ServiceLocator.subscriptionRepository.getActiveSubscriptions()
         }
@@ -203,34 +208,101 @@ private fun SubscriptionStatusCard(
 
 @Composable
 private fun AccountInfoRow(user: User?) {
-    Row(
-        Modifier
+    val coverUrl = user?.coverUrl
+    val avatarUrl = user?.avatarUrl
+    val initial = (user?.fullName?.trim()?.ifBlank { null } ?: user?.email?.trim()?.ifBlank { null } ?: "?")
+        .first()
+        .uppercase()
+
+    Column(
+        modifier = Modifier
             .fillMaxWidth()
             .flatSurface(color = Cream, borderWidth = 3.dp)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier
-                .size(72.dp)
-                .flatSurface(color = GreenLight, borderWidth = 2.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Image(
-                painter = painterResource(R.drawable.ic_user),
-                contentDescription = null,
-                modifier = Modifier.size(36.dp)
+        if (!coverUrl.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(104.dp)
+                    .background(GreenLight)
+            ) {
+                ProfileRemoteImage(
+                    url = coverUrl,
+                    contentDescription = "Ảnh bìa hồ sơ",
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.35f))
+                            )
+                        )
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(Ink)
             )
         }
-        Spacer(Modifier.width(12.dp))
-        Column {
-            Text(
-                user?.fullName?.ifBlank { "Nickname" } ?: "Nickname",
-                color = Ink,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.ExtraBold
-            )
-            Text(user?.email?.ifBlank { "Email" } ?: "Email", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier
+                    .size(72.dp)
+                    .flatSurface(color = GreenLight, borderWidth = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!avatarUrl.isNullOrBlank()) {
+                    ProfileRemoteImage(
+                        url = avatarUrl,
+                        contentDescription = "Ảnh đại diện",
+                        modifier = Modifier.fillMaxSize(),
+                        fallback = {
+                            Text(
+                                text = initial,
+                                color = Ink,
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+                    )
+                } else {
+                    Text(
+                        text = initial,
+                        color = Ink,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    user?.fullName?.ifBlank { "Nickname" } ?: "Nickname",
+                    color = Ink,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    user?.email?.ifBlank { "Email" } ?: "Email",
+                    color = Ink,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

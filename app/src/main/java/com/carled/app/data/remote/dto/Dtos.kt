@@ -54,6 +54,7 @@ data class UserProfileData(
     val email: String,
     val phone: String? = null,
     val avatar: String? = null,
+    val cover: String? = null,
     val roles: List<String> = emptyList()
 )
 
@@ -67,6 +68,13 @@ data class UpdateProfileRequest(
     val name: String,
     val phone: String? = null,
     val avatar: String? = null
+)
+
+/**
+ * PUT /api/users/me/cover body. Replaces only the cover image; null or blank removes it.
+ */
+data class UpdateProfileCoverRequest(
+    val cover: String? = null
 )
 
 data class RegisterResponse(

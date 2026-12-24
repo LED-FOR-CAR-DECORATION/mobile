@@ -40,6 +40,7 @@ import com.carled.app.domain.usecase.auth.LogoutUseCase
 import com.carled.app.domain.usecase.auth.RegisterUseCase
 import com.carled.app.domain.usecase.auth.ResendVerificationUseCase
 import com.carled.app.domain.usecase.auth.ResetPasswordUseCase
+import com.carled.app.domain.usecase.auth.UpdateProfileCoverUseCase
 import com.carled.app.domain.usecase.auth.UpdateProfileUseCase
 import com.carled.app.domain.usecase.auth.VerifyEmailUseCase
 import com.google.gson.Gson
@@ -351,6 +352,7 @@ object ServiceLocator {
     val forgotPasswordUseCase: ForgotPasswordUseCase by lazy { ForgotPasswordUseCase(authRepository) }
     val resetPasswordUseCase: ResetPasswordUseCase by lazy { ResetPasswordUseCase(authRepository) }
     val updateProfileUseCase: UpdateProfileUseCase by lazy { UpdateProfileUseCase(authRepository) }
+    val updateProfileCoverUseCase: UpdateProfileCoverUseCase by lazy { UpdateProfileCoverUseCase(authRepository) }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
