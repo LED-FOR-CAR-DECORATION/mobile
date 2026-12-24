@@ -652,6 +652,7 @@ fun MirageHomeScreen(
                                                 modifier = Modifier.weight(1f)
                                             )
                                         }
+                                        }
                                     }
                                 }
 
