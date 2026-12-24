@@ -52,6 +52,7 @@ import com.carled.app.presentation.screens.main.PixelDraft
 import com.carled.app.presentation.screens.main.PixelDraftStore
 import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.ErrorRed
+import com.carled.app.presentation.theme.GreenDark
 import com.carled.app.presentation.theme.GreenLight
 import com.carled.app.presentation.theme.Ink
 import kotlinx.coroutines.Dispatchers
@@ -108,15 +109,15 @@ internal fun CreateDesignContent(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Header pills matching the exact compact size of "Tải lại" in Kho ảnh Web
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Styled "Bản vẽ" summary pill
             Row(
                 modifier = Modifier
-                    .flatSurface(color = Cream, borderWidth = HardStyle.Border * 2)
+                    .flatSurface(color = Cream, borderWidth = HardStyle.Border)
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -130,9 +131,15 @@ internal fun CreateDesignContent(
                 )
             }
 
+            // Styled "+ Tạo thiết kế" button
             Row(
                 modifier = Modifier
-                    .flatSurface(color = GreenLight, borderWidth = HardStyle.Border * 2)
+                    .hardSurface(
+                        color = GreenLight,
+                        offset = HardStyle.SmallOffset,
+                        borderWidth = HardStyle.Border,
+                        shadowColor = GreenDark
+                    )
                     .clickable {
                         if (drafts.size >= diyPlan.limit) {
                             feedback = "Đã đủ ${diyPlan.limit} bản DIY của gói ${diyPlan.title}. Xóa bớt bản cũ hoặc nâng cấp gói."
@@ -175,7 +182,6 @@ internal fun CreateDesignContent(
                         .weight(1f),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Uniform 2x2 grid mirroring Kho ảnh Web so all 4 items fit in 1 viewport
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -215,7 +221,6 @@ internal fun CreateDesignContent(
             }
         }
 
-        // Always render pagination bar so "Trước | 1 / 1 | Sau" shows even on a single page
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -403,7 +408,6 @@ private fun DraftDetailModal(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Full preview image on Cream container matching Kho ảnh Web modal
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -420,7 +424,6 @@ private fun DraftDetailModal(
                     )
                 }
 
-                // Detail info card
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -462,7 +465,6 @@ private fun DraftDetailModal(
                     )
                 }
 
-                // 3 actions: Vẽ tiếp, Chiếu ảnh, Xóa ảnh
                 HardButton(
                     text = "Chiếu ảnh",
                     onClick = onProject,

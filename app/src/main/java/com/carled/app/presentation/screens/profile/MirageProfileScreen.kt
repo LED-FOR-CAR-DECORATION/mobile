@@ -10,11 +10,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.carled.app.R
@@ -27,6 +32,34 @@ import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.GreenDark
 import com.carled.app.presentation.theme.GreenLight
 import com.carled.app.presentation.theme.Ink
+
+private val OuterShadowOffset: Dp = 8.dp
+
+/**
+ * Draws the same hard-offset shadow as [hardSurface], without the background/border/clip —
+ * for outer cards built from a component (like [DeviceSection] or [HardMenuList]) that already
+ * paints its own sectionSurface. Keeps shadowing scoped to outer cards without editing shared components.
+ */
+private fun Modifier.outerCardShadow(
+    offset: Dp = OuterShadowOffset,
+    cornerRadius: Dp = HardStyle.CornerRadius,
+    shadowColor: Color = GreenDark
+): Modifier = this
+    .drawBehind {
+        val ox = offset.toPx()
+        val oy = offset.toPx()
+        val r = cornerRadius.toPx()
+        drawRoundRect(
+            color = shadowColor,
+            topLeft = Offset(ox, oy),
+            size = Size(
+                (size.width - ox).coerceAtLeast(0f),
+                (size.height - oy).coerceAtLeast(0f)
+            ),
+            cornerRadius = CornerRadius(r, r)
+        )
+    }
+    .padding(end = offset, bottom = offset)
 
 @Composable
 fun MirageProfileScreen(
@@ -64,12 +97,16 @@ fun MirageProfileScreen(
             onClose = back,
             modifier = Modifier.fillMaxSize()
         ) {
-            DeviceSection(title = "Thông tin tài khoản cá nhân") {
-                AccountInfoRow(user)
+            Box(modifier = Modifier.fillMaxWidth().outerCardShadow()) {
+                DeviceSection(title = "Thông tin tài khoản cá nhân") {
+                    AccountInfoRow(user)
+                }
             }
 
-            DeviceSection(title = "Gói đăng ký đã mua") {
-                SubscriptionStatusCard(subscriptionsState)
+            Box(modifier = Modifier.fillMaxWidth().outerCardShadow()) {
+                DeviceSection(title = "Gói đăng ký đã mua") {
+                    SubscriptionStatusCard(subscriptionsState)
+                }
             }
 
             HardMenuList(
@@ -77,7 +114,8 @@ fun MirageProfileScreen(
                     HardMenuItem("Đổi mật khẩu") { onOpenAccountSecurity() },
                     HardMenuItem("Chỉnh sửa thông tin cá nhân") { onOpenEditProfile() },
                     HardMenuItem("Đăng xuất") { confirmLogout = true }
-                )
+                ),
+                modifier = Modifier.outerCardShadow()
             )
         }
 
@@ -139,7 +177,7 @@ private fun SubscriptionStatusCard(
                     )
                     Text(
                         text = "Chưa có gói nâng cấp đang hoạt động.",
-                        color = MirageMuted,
+                        color = Ink,
                         fontSize = 12.sp
                     )
                 }
@@ -175,18 +213,11 @@ private fun SubscriptionStatusCard(
                                 ) {
                                     Text(
                                         text = if (sub.isLifetime) "Trọn đời" else "Đang hoạt động",
-                                        color = GreenDark,
+                                        color = Ink,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.ExtraBold
                                     )
                                 }
-                            }
-                            if (!sub.isLifetime && !sub.expiresAt.isNullOrBlank()) {
-                                Text(
-                                    text = "Hết hạn: ${sub.expiresAt.take(10)}",
-                                    color = MirageMuted,
-                                    fontSize = 12.sp
-                                )
                             }
                             val perks = buildList {
                                 add("${sub.maxMobileProfiles} mẫu chữ")
@@ -194,10 +225,18 @@ private fun SubscriptionStatusCard(
                                 if (sub.allAccessCharacters) add("Mở khóa kho ảnh")
                             }
                             Text(
-                                text = "Quyền lợi: ${perks.joinToString(" · ")}",
-                                color = Ink,
+                                text = "Quyền lợi: ${perks.joinToString(" | ")}",
+                                color = MirageMuted,
                                 fontSize = 12.sp
                             )
+                            if (!sub.isLifetime && !sub.expiresAt.isNullOrBlank()) {
+                                Text(
+                                    text = "Hết hạn: ${sub.expiresAt.take(10)}",
+                                    color = MirageMuted,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }

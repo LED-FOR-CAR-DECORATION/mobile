@@ -53,6 +53,12 @@ import com.carled.app.presentation.components.MirageInk
 import com.carled.app.presentation.components.MirageMuted
 import com.carled.app.presentation.components.MirageSage
 import com.carled.app.presentation.components.WindowFrame
+import com.carled.app.presentation.guide.GuidePassthroughId
+import com.carled.app.presentation.guide.GuideScreenContext
+import com.carled.app.presentation.guide.GuideTargetId
+import com.carled.app.presentation.guide.LocalUserGuideController
+import com.carled.app.presentation.guide.guidePassthrough
+import com.carled.app.presentation.guide.guideTarget
 import com.carled.app.presentation.components.miragePanel
 import com.carled.app.presentation.screens.canvas.CanvasBottomBar
 import com.carled.app.presentation.screens.canvas.CanvasSidebar
@@ -166,6 +172,20 @@ fun StudioScreen(
         }
     }
 
+    val guideController = LocalUserGuideController.current
+    val isStudioEditorSurface = doc != null &&
+        panel == null &&
+        !showNameDialog &&
+        !leave &&
+        !showMenu &&
+        !showExportDialog
+
+    LaunchedEffect(guideController, isStudioEditorSurface) {
+        guideController?.setActivityScreenContext(
+            if (isStudioEditorSurface) GuideScreenContext.STUDIO_EDITOR else GuideScreenContext.NONE
+        )
+    }
+
     Scaffold(
         containerColor = Cream,
         bottomBar = {
@@ -176,7 +196,8 @@ fun StudioScreen(
                     onImport = { if (!state.sending && !imageBusy) selectImage() },
                     onOpenMenu = { showMenu = true },
                     onSaveDraft = { requestSave(exitWhenDone = false) },
-                    onExportToGallery = { showExportDialog = true }
+                    onExportToGallery = { showExportDialog = true },
+                    modifier = Modifier.guideTarget(GuideTargetId.STUDIO_BOTTOM_BAR)
                 )
             }
         }
@@ -197,12 +218,14 @@ fun StudioScreen(
                     state = state, vm = viewModel,
                     onOptions = { panel = "options" },
                     onColor = { panel = "colors" },
-                    onText = { panel = "text" }
+                    onText = { panel = "text" },
+                    modifier = Modifier.guideTarget(GuideTargetId.STUDIO_SIDEBAR)
                 )
                 Column(
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .guidePassthrough(GuidePassthroughId.FREE_INTERACTION_ZONE)
                         .verticalScroll(rememberScrollState())
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
@@ -488,7 +511,8 @@ private fun LiveEditorTitleBar(title: String, syncing: Boolean, onClose: () -> U
                 .width(48.dp)
                 .background(Green)
                 .border(1.5.dp, Ink)
-                .clickable(onClick = onClose),
+                .clickable(onClick = onClose)
+                .guidePassthrough(GuidePassthroughId.WINDOW_CLOSE_BUTTON),
             contentAlignment = Alignment.Center
         ) {
             Text("X", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)

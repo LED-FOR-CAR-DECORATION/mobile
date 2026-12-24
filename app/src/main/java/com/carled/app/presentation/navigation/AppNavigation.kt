@@ -28,6 +28,11 @@ import com.carled.app.domain.model.CustomerOwnedCharacterResponse
 import com.carled.app.domain.model.User
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.voice.VoiceNavigationTarget
+import com.carled.app.presentation.guide.GuideOverlayHost
+import com.carled.app.presentation.guide.GuideScreenContext
+import com.carled.app.presentation.guide.LocalUserGuideController
+import com.carled.app.presentation.guide.UserGuideController
+import com.carled.app.presentation.guide.UserGuideHostContainer
 import com.carled.app.presentation.screens.auth.Model.LoginViewModel
 import com.carled.app.presentation.screens.auth.Screen.LoginScreen
 import com.carled.app.presentation.screens.canvas.Model.StudioViewModel
@@ -322,7 +327,34 @@ fun AppNavigation(
         onVoiceTargetConsumed()
     }
 
-    NavHost(navController, startDestination = start) {
+    val guideController = remember { UserGuideController() }
+    val activeNavRoute = currentBackStackEntry?.destination?.route
+
+    // Khi rời khỏi các màn hình có hướng dẫn (vd: sang Quét QR thêm thiết bị),
+    // bỏ lớp phủ tối để người dùng thao tác tự do, nhưng vẫn giữ chế độ Hướng dẫn đang bật.
+    LaunchedEffect(activeNavRoute) {
+        val guidedRoutes = setOf(
+            NavRoute.Main.route,
+            NavRoute.Photo.route,
+            NavRoute.Studio.route,
+            NavRoute.Marquee.route,
+            NavRoute.Effect.route,
+            NavRoute.ImageReelEditor.route,
+            NavRoute.VehicleSlots.route
+        )
+        if (activeNavRoute !in guidedRoutes) {
+            guideController.setActivityScreenContext(GuideScreenContext.NONE)
+            guideController.setDialogScreenContext(null)
+        }
+    }
+
+    CompositionLocalProvider(LocalUserGuideController provides guideController) {
+        UserGuideHostContainer(
+            controller = guideController,
+            host = GuideOverlayHost.ACTIVITY,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            NavHost(navController, startDestination = start) {
         composable(NavRoute.Login.route) { entry ->
             val vm: LoginViewModel = viewModel(
                 entry,
@@ -643,6 +675,8 @@ fun AppNavigation(
                 firmwareAutoCheckVm.dismissForLater(modalFirmwareNotice)
             }
         )
+    }
+        }
     }
 }
 

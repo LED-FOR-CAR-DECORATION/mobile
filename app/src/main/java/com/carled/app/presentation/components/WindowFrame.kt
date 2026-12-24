@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,6 +43,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.carled.app.R
+import com.carled.app.presentation.guide.GuideOverlayHost
+import com.carled.app.presentation.guide.GuidePassthroughId
+import com.carled.app.presentation.guide.guidePassthrough
 import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.Green
 import com.carled.app.presentation.theme.GreenDark
@@ -54,6 +58,8 @@ fun WindowFrame(
     modifier: Modifier = Modifier,
     onClose: (() -> Unit)? = null,
     onEdit: (() -> Unit)? = null,
+    trailingAction: (@Composable RowScope.() -> Unit)? = null,
+    guideHost: GuideOverlayHost = GuideOverlayHost.ACTIVITY,
     initialName: String = "",
     onSaveTitle: ((String) -> Unit)? = null,
     footer: (@Composable ColumnScope.() -> Unit)? = null,
@@ -72,7 +78,7 @@ fun WindowFrame(
     }
 
     Column(modifier.background(Cream).border(1.5.dp, Ink)) {
-        WindowTitleBar(title, editAction, onClose)
+        WindowTitleBar(title, editAction, onClose, trailingAction, guideHost)
         Divider()
         Column(
             Modifier
@@ -164,7 +170,13 @@ private fun Divider() {
 }
 
 @Composable
-private fun WindowTitleBar(title: String, onEdit: (() -> Unit)?, onClose: (() -> Unit)?) {
+private fun WindowTitleBar(
+    title: String,
+    onEdit: (() -> Unit)?,
+    onClose: (() -> Unit)?,
+    trailingAction: (@Composable RowScope.() -> Unit)? = null,
+    guideHost: GuideOverlayHost = GuideOverlayHost.ACTIVITY
+) {
     Row(
         Modifier.fillMaxWidth().height(32.dp).background(Color.White),
         verticalAlignment = Alignment.CenterVertically
@@ -183,11 +195,20 @@ private fun WindowTitleBar(title: String, onEdit: (() -> Unit)?, onClose: (() ->
             fontSize = 13.sp,
             modifier = Modifier.padding(start = 6.dp).weight(1f)
         )
+        if (trailingAction != null) {
+            trailingAction()
+        }
         if (onEdit != null) {
             WindowButton(GreenLight, "Edit profile name", width = 48.dp, onClick = onEdit, repeatable = true) { EditGlyph() }
         }
         if (onClose != null) {
-            WindowButton(GreenDark, "Close", width = 72.dp, onClick = onClose) { CloseGlyph() }
+            WindowButton(
+                color = GreenDark,
+                label = "Close",
+                width = 72.dp,
+                onClick = onClose,
+                modifier = Modifier.guidePassthrough(GuidePassthroughId.WINDOW_CLOSE_BUTTON, host = guideHost)
+            ) { CloseGlyph() }
         }
     }
 }
@@ -209,12 +230,13 @@ private fun WindowButton(
     width: Dp,
     onClick: (() -> Unit)?,
     repeatable: Boolean = false,
+    modifier: Modifier = Modifier,
     glyph: @Composable () -> Unit
 ) {
     var triggered by remember { mutableStateOf(false) }
 
     Box(
-        Modifier
+        modifier
             .width(width)
             .fillMaxHeight()
             .background(color)
