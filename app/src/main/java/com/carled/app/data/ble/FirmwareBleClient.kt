@@ -6,10 +6,14 @@ import com.carled.app.domain.model.ble.ConnectionState
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import java.util.UUID
+
+/** Android refused the write because another GATT operation is in flight; nothing was sent. */
+class BleBusyException(message: String) : IllegalStateException(message)
 
 class FirmwareBleClient(private val manager: CarLedBleManager) {
     val connectionState get() = manager.connectionState
@@ -17,6 +21,18 @@ class FirmwareBleClient(private val manager: CarLedBleManager) {
 
     fun isConnected(mac: String): Boolean =
         (connectionState.value as? ConnectionState.Connected)?.deviceAddress.equals(mac, ignoreCase = true)
+
+    /** Safe to repeat: a busy write never reached the device. */
+    private suspend fun send(json: String) {
+        repeat(20) {
+            try {
+                return manager.sendJson(json)
+            } catch (_: BleBusyException) {
+                delay(100)
+            }
+        }
+        manager.sendJson(json)
+    }
 
     suspend fun reconnect(mac: String) {
         check(connectionState.value !is ConnectionState.Connected) {
@@ -45,7 +61,7 @@ class FirmwareBleClient(private val manager: CarLedBleManager) {
         }
         try {
             // ESP32 dispatches the "command" field, including for OTA commands.
-            manager.sendJson(JSONObject().put("command", "get_ota_info").put("request_id", requestId).toString())
+            send(JSONObject().put("command", "get_ota_info").put("request_id", requestId).toString())
             response.await().also {
                 check(isConnected(mac)) { "Kết nối Bluetooth đã thay đổi." }
             }
@@ -54,19 +70,19 @@ class FirmwareBleClient(private val manager: CarLedBleManager) {
         }
     }
 
-    fun start(mac: String, token: String, requestId: String) {
+    suspend fun start(mac: String, token: String, requestId: String) {
         check(isConnected(mac)) { "Thiết bị đã mất kết nối Bluetooth." }
         require(token.matches(Regex("[0-9a-f]{64}"))) {
             userError("Không thể bắt đầu cập nhật. Hãy thử lại.", "Token cập nhật không hợp lệ.")
         }
-        manager.sendJson(
+        send(
             JSONObject().put("command", "ota_start").put("token", token).put("request_id", requestId).toString()
         )
     }
 
-    fun configureWifi(mac: String, ssid: String, password: String) {
+    suspend fun configureWifi(mac: String, ssid: String, password: String) {
         check(isConnected(mac)) { "Thiết bị đã mất kết nối Bluetooth." }
         require(ssid.isNotBlank()) { "Nhập tên mạng Wi-Fi." }
-        manager.sendJson(BleProtocolHelper.buildWifiConfigJson(ssid, password))
+        send(BleProtocolHelper.buildWifiConfigJson(ssid, password))
     }
 }

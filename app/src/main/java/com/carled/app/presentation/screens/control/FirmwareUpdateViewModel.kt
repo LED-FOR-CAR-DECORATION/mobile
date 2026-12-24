@@ -120,7 +120,7 @@ class FirmwareUpdateViewModel(
     private suspend fun monitor(
         pending: PendingFirmware,
         account: String,
-        start: (() -> Unit)? = null
+        start: (suspend () -> Unit)? = null
     ) = coroutineScope {
         var deviceError: String? = null
         var rebooting = false
@@ -148,7 +148,8 @@ class FirmwareUpdateViewModel(
         try {
             start?.invoke()
             _state.update { it.copy(message = "Đang xác minh firmware trên thiết bị…") }
-            withTimeout(7 * 60_000L) {
+            // Longer than the device's own 10-minute download limit (OtaManager.cpp), so its error arrives first.
+            withTimeout(12 * 60_000L) {
                 var attempts = 0
                 while (true) {
                     check(repository.accountId() == account) { "Tài khoản đã thay đổi." }

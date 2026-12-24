@@ -406,8 +406,9 @@ class CarLedBleManager(private val context: Context) {
         }
 
         override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
-            if (bluetoothGatt !== gatt) return
-            if (status == BluetoothGatt.GATT_SUCCESS && descriptor.uuid == Constants.BLE_CCCD_UUID) {
+            if (bluetoothGatt !== gatt || descriptor.uuid != Constants.BLE_CCCD_UUID) return
+            markConnected(gatt)
+            if (status == BluetoothGatt.GATT_SUCCESS) {
                 scope.launch {
                     delay(150)
                     if (bluetoothGatt === gatt && _connectionState.value is ConnectionState.Connected) {
@@ -427,28 +428,26 @@ class CarLedBleManager(private val context: Context) {
 
                     // Đăng ký nhận thông báo Telemetry (Status Notification)
                     val statusChar = service.getCharacteristic(Constants.BLE_STATUS_CHAR_UUID)
+                    var subscribing = false
                     if (statusChar != null) {
                         gatt.setCharacteristicNotification(statusChar, true)
                         val descriptor = statusChar.getDescriptor(Constants.BLE_CCCD_UUID)
                         descriptor?.let {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                gatt.writeDescriptor(it, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+                                subscribing = gatt.writeDescriptor(
+                                    it, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                                ) == android.bluetooth.BluetoothStatusCodes.SUCCESS
                             } else {
                                 @Suppress("DEPRECATION")
                                 it.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
                                 @Suppress("DEPRECATION")
-                                gatt.writeDescriptor(it)
+                                subscribing = gatt.writeDescriptor(it)
                             }
                         }
                     }
-
-                    val safeName = _scannedDevices.value.firstOrNull { it.macAddress == gatt.device.address }?.name
-                        ?: try { gatt.device.name } catch (e: SecurityException) { null }
-                    _connectionState.value = ConnectionState.Connected(
-                        deviceName = if (!safeName.isNullOrBlank()) safeName else "CarLED-Ambient",
-                        deviceAddress = gatt.device.address
-                    )
-                    Log.i(TAG, "Sẵn sàng điều khiển ESP32 LED Car!")
+                    // Android rejects commands while the subscription write is in flight, so
+                    // report Connected from onDescriptorWrite instead of here.
+                    if (!subscribing) markConnected(gatt)
                 } else {
                     pendingTargetMac = null
                     cleanupGatt(disconnectFirst = true)
@@ -471,6 +470,16 @@ class CarLedBleManager(private val context: Context) {
             if (bluetoothGatt !== gatt) return
             telemetryAssembler.accept(characteristic.value).forEach(::dispatchTelemetry)
         }
+    }
+
+    private fun markConnected(gatt: BluetoothGatt) {
+        val safeName = _scannedDevices.value.firstOrNull { it.macAddress == gatt.device.address }?.name
+            ?: try { gatt.device.name } catch (e: SecurityException) { null }
+        _connectionState.value = ConnectionState.Connected(
+            deviceName = if (!safeName.isNullOrBlank()) safeName else "CarLED-Ambient",
+            deviceAddress = gatt.device.address
+        )
+        Log.i(TAG, "Sẵn sàng điều khiển ESP32 LED Car!")
     }
 
     /**
@@ -648,6 +657,11 @@ class CarLedBleManager(private val context: Context) {
                 bytes,
                 BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
             )
+            if (result == android.bluetooth.BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY) {
+                throw BleBusyException(
+                    userError("LED chưa nhận được lệnh. Hãy thử lại.", "Bluetooth chưa nhận lệnh ($result). Hãy thử lại.")
+                )
+            }
             check(result == android.bluetooth.BluetoothStatusCodes.SUCCESS) {
                 userError("LED chưa nhận được lệnh. Hãy thử lại.", "Bluetooth chưa nhận lệnh ($result). Hãy thử lại.")
             }
@@ -657,8 +671,10 @@ class CarLedBleManager(private val context: Context) {
             @Suppress("DEPRECATION")
             char.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
             @Suppress("DEPRECATION")
-            check(gatt.writeCharacteristic(char)) {
-                userError("LED chưa nhận được lệnh. Hãy thử lại.", "Bluetooth chưa nhận lệnh. Hãy thử lại.")
+            if (!gatt.writeCharacteristic(char)) {
+                throw BleBusyException(
+                    userError("LED chưa nhận được lệnh. Hãy thử lại.", "Bluetooth chưa nhận lệnh. Hãy thử lại.")
+                )
             }
         }
     }
