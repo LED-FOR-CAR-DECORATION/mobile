@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BurstMode
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -60,6 +61,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.carled.app.presentation.guide.GuideScreenContext
+import com.carled.app.presentation.guide.GuideTargetId
+import com.carled.app.presentation.guide.LocalUserGuideController
+import com.carled.app.presentation.guide.guideTarget
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -386,6 +391,19 @@ fun MirageHomeScreen(
         profilesState.entries.take(profilesState.plan.limit.coerceAtLeast(0))
     }
     val canCreateProfile = marquee != null && allowedProfiles.size < profilesState.plan.limit
+    val guideController = LocalUserGuideController.current
+
+    val isHomeSurfaceVisible = tab == HOME_TAB_HOME &&
+        !showDeviceDrawer &&
+        !showDesignDrafts &&
+        !showTextProfiles &&
+        !showImageReels
+
+    LaunchedEffect(guideController, isHomeSurfaceVisible) {
+        guideController?.setActivityScreenContext(
+            if (isHomeSurfaceVisible) GuideScreenContext.HOME else GuideScreenContext.NONE
+        )
+    }
 
     Box(Modifier.fillMaxSize()) {
         Scaffold(
@@ -404,6 +422,36 @@ fun MirageHomeScreen(
                         WindowFrame(
                             title = "Trang chủ",
                             onClose = null,
+                            trailingAction = if (guideController != null) {
+                                {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxHeight()
+                                            .background(GreenLight)
+                                            .border(0.75.dp, Ink)
+                                            .clickable {
+                                                if (guideController.isActive) guideController.stop()
+                                                else guideController.start()
+                                            }
+                                            .padding(horizontal = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                                            contentDescription = "Hướng dẫn",
+                                            tint = Ink,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "Hướng dẫn",
+                                            color = Ink,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                }
+                            } else null,
                             compact = true,
                             fillContent = true,
                             scrollable = false,
@@ -538,7 +586,9 @@ fun MirageHomeScreen(
                                                     )
                                                 },
                                                 onClick = openClaimDevice,
-                                                modifier = Modifier.weight(1f)
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .guideTarget(GuideTargetId.HOME_ADD_DEVICE)
                                             )
                                             HomeDeviceQuickAction(
                                                 label = "Danh sách LED",
@@ -590,10 +640,17 @@ fun MirageHomeScreen(
                                         ) {
                                             HomeFeatureTile(
                                                 label = "Chiếu ảnh",
-                                                onClick = { requireLedConnected(openUpload) },
+                                                onClick = {
+                                                    if (guideController?.isActive == true) {
+                                                        openUpload()
+                                                    } else {
+                                                        requireLedConnected(openUpload)
+                                                    }
+                                                },
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .fillMaxHeight()
+                                                    .guideTarget(GuideTargetId.HOME_PHOTO_PROJECTION)
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.Slideshow,

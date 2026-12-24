@@ -48,6 +48,12 @@ import com.carled.app.domain.model.CustomerOwnedCharacterResponse
 import com.carled.app.domain.model.TextProfile
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.presentation.components.*
+import com.carled.app.presentation.guide.GuideOverlayHost
+import com.carled.app.presentation.guide.GuideScreenContext
+import com.carled.app.presentation.guide.GuideTargetId
+import com.carled.app.presentation.guide.LocalUserGuideController
+import com.carled.app.presentation.guide.UserGuideHostContainer
+import com.carled.app.presentation.guide.guideTarget
 import com.carled.app.presentation.screens.library.SavedDraftCell
 import com.carled.app.presentation.screens.main.PixelDraft
 import com.carled.app.presentation.screens.main.PixelDraftStore
@@ -95,6 +101,24 @@ fun PhotoProjectionScreen(
     ) { uri -> uri?.let { vm.onImageSelected(context, it) } }
 
     var showSourceDialog by remember { mutableStateOf(false) }
+    val guideController = LocalUserGuideController.current
+    val isGuideActive = guideController?.isActive == true
+
+    LaunchedEffect(guideController, showSourceDialog, state.previewDocument != null) {
+        if (showSourceDialog) {
+            guideController?.setActivityScreenContext(GuideScreenContext.NONE)
+        } else if (state.previewDocument == null) {
+            guideController?.setActivityScreenContext(GuideScreenContext.PHOTO_EMPTY)
+        } else {
+            guideController?.setActivityScreenContext(GuideScreenContext.PHOTO_READY_TO_PROJECT)
+        }
+    }
+
+    DisposableEffect(guideController) {
+        onDispose {
+            guideController?.setSourceDialogScreenContext(null)
+        }
+    }
 
     LaunchedEffect(character?.characterId) {
         character?.let {
@@ -141,6 +165,7 @@ fun PhotoProjectionScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
+                        .guideTarget(GuideTargetId.PHOTO_SELECT_IMAGE)
                 )
             } else if (character.frameCount > 1) {
                 Text(
@@ -268,7 +293,12 @@ fun PhotoProjectionScreen(
                     }
 
                     // Integrated Khung hình (compact 3-chip row)
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .guideTarget(GuideTargetId.PHOTO_FIT_MODES),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Text(
                             text = "Khung hình",
                             color = Ink,
@@ -368,13 +398,22 @@ fun PhotoProjectionScreen(
 
                 HardButton(
                     text = if (state.isUploading) "Đang chiếu…" else "Chiếu lên LED",
-                    onClick = vm::startUpload,
-                    enabled = canProject,
+                    onClick = {
+                        if (canProject) {
+                            vm.startUpload()
+                            if (isGuideActive) guideController?.stop()
+                        } else if (!isConnected && isGuideActive) {
+                            guideController?.stop()
+                            onConnectDevice()
+                        }
+                    },
+                    enabled = canProject || (isGuideActive && state.previewDocument != null && editable && !state.isProcessing),
                     filled = true,
                     shadowOffset = HardStyle.CardOffset,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
+                        .guideTarget(GuideTargetId.PHOTO_PROJECT_BUTTON)
                 )
             }
         }
@@ -454,54 +493,93 @@ private fun ImageSourcePickerDialog(
         }
     }
 
+    val guideController = LocalUserGuideController.current
+
+    LaunchedEffect(guideController, currentTab) {
+        guideController?.setSourceDialogScreenContext(
+            if (currentTab == SourceDialogTab.MENU) {
+                GuideScreenContext.PHOTO_SOURCE_MENU
+            } else {
+                GuideScreenContext.PHOTO_SOURCE_PICKING
+            }
+        )
+    }
+
+    DisposableEffect(guideController) {
+        onDispose {
+            guideController?.setSourceDialogScreenContext(null)
+        }
+    }
+
+    val isDialogGuideActive = guideController?.activeSpecFor(GuideOverlayHost.SOURCE_DIALOG) != null
+
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
-        WindowFrame(
-            title = when (currentTab) {
-                SourceDialogTab.MENU -> "Chọn nguồn ảnh"
-                SourceDialogTab.DIY -> "Kho tự thiết kế (DIY)"
-                SourceDialogTab.OWNED -> "Kho ảnh đã mua"
-                SourceDialogTab.TEXT_PROFILE -> "Kho mẫu chữ"
-            },
-            onClose = onDismiss,
-            compact = true,
-            scrollable = false,
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 420.dp)
-                .heightIn(max = 520.dp)
+        UserGuideHostContainer(
+            controller = guideController,
+            host = GuideOverlayHost.SOURCE_DIALOG,
+            modifier = Modifier.fillMaxSize()
         ) {
-            if (currentTab != SourceDialogTab.MENU) {
-                Row(
+            if (!isDialogGuideActive) {
+                Box(
                     modifier = Modifier
-                        .flatSurface(color = Cream, borderWidth = 1.5.dp)
-                        .clickable { currentTab = SourceDialogTab.MENU }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Quay lại",
-                        tint = Ink,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "Quay lại",
-                        color = Ink,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                        .fillMaxSize()
+                        .clickable(onClick = onDismiss)
+                )
             }
-            when (currentTab) {
-                SourceDialogTab.MENU -> {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+            WindowFrame(
+                title = when (currentTab) {
+                    SourceDialogTab.MENU -> "Chọn nguồn ảnh"
+                    SourceDialogTab.DIY -> "Kho tự thiết kế (DIY)"
+                    SourceDialogTab.OWNED -> "Kho ảnh đã mua"
+                    SourceDialogTab.TEXT_PROFILE -> "Kho mẫu chữ"
+                },
+                onClose = onDismiss,
+                guideHost = GuideOverlayHost.SOURCE_DIALOG,
+                compact = true,
+                scrollable = false,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth(0.92f)
+                    .widthIn(max = 420.dp)
+                    .heightIn(max = 520.dp)
+            ) {
+                if (currentTab != SourceDialogTab.MENU) {
+                    Row(
+                        modifier = Modifier
+                            .flatSurface(color = Cream, borderWidth = 1.5.dp)
+                            .clickable { currentTab = SourceDialogTab.MENU }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Quay lại",
+                            tint = Ink,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Quay lại",
+                            color = Ink,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                when (currentTab) {
+                    SourceDialogTab.MENU -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .guideTarget(GuideTargetId.PHOTO_SOURCE_GRID, host = GuideOverlayHost.SOURCE_DIALOG),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -647,6 +725,7 @@ private fun ImageSourcePickerDialog(
                     }
                 }
             }
+        }
         }
     }
 }
