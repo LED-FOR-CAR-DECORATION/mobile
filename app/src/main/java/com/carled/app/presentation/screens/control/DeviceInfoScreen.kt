@@ -9,17 +9,20 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.core.content.ContextCompat
-import com.carled.app.data.ble.bleScanPermissions
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.carled.app.domain.model.ble.ConnectionState
-import com.carled.app.core.di.ServiceLocator
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.carled.app.core.di.ServiceLocator
+import com.carled.app.data.ble.bleScanPermissions
+import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.model.device.isValidDeviceName
 import com.carled.app.presentation.components.*
 import com.carled.app.presentation.theme.*
@@ -120,21 +123,36 @@ fun DeviceInfoScreen(
     ) {
         WindowFrame(title = "Thông tin thiết bị", onClose = back, modifier = Modifier.fillMaxSize()) {
             if (deviceName == null) {
-                Text(
-                    if (detailState is DeviceDetailUiState.Error) detailState.message else "Đang tải thông tin thiết bị…",
-                    color = if (detailState is DeviceDetailUiState.Error) MaterialTheme.colorScheme.error else MirageMuted
-                )
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .flatSurface(color = Cream, borderWidth = HardStyle.Border)
+                        .padding(14.dp)
+                ) {
+                    Text(
+                        if (detailState is DeviceDetailUiState.Error) detailState.message else "Đang tải thông tin thiết bị…",
+                        color = if (detailState is DeviceDetailUiState.Error) MaterialTheme.colorScheme.error else MirageMuted,
+                        fontSize = 14.sp
+                    )
+                }
             } else {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Kết nối với thiết bị:", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Kết nối với thiết bị:", color = Ink, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
 
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.flatSurface(color = Cream).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Box(
+                            Modifier
+                                .flatSurface(color = Cream, borderWidth = HardStyle.Border)
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
                             Text("Trạng thái kết nối:", color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         }
                         Box(
                             Modifier
-                                .flatSurface(color = if (connectedToThis) GreenLight else Cream)
+                                .flatSurface(
+                                    color = if (connectedToThis) GreenLight else Cream,
+                                    borderWidth = HardStyle.Border
+                                )
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
                             Text(
@@ -143,44 +161,45 @@ fun DeviceInfoScreen(
                                     connectingToThis -> "Đang kết nối…"
                                     else -> "Chưa kết nối"
                                 },
-                                color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp
+                                color = if (connectedToThis) GreenDark else Ink,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 14.sp
                             )
                         }
                     }
 
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(2.dp))
 
                     when {
-                        connectedToThis -> HardButton(
+                        connectedToThis -> StyledDeviceActionButton(
                             text = "Ngắt kết nối",
                             enabled = !firmwareActive,
-                            onClick = disconnectDevice,
                             filled = false,
-                            shadowOffset = HardStyle.CardOffset,
-                            modifier = Modifier.fillMaxWidth().height(56.dp)
+                            onClick = disconnectDevice,
+                            modifier = Modifier.fillMaxWidth().height(52.dp)
                         )
-                        connectingToThis -> HardButton(
+                        connectingToThis -> StyledDeviceActionButton(
                             text = "Đang kết nối…",
-                            onClick = {},
                             enabled = false,
-                            shadowOffset = HardStyle.CardOffset,
-                            modifier = Modifier.fillMaxWidth().height(56.dp)
+                            filled = true,
+                            onClick = {},
+                            modifier = Modifier.fillMaxWidth().height(52.dp)
                         )
-                        else -> HardButton(
+                        else -> StyledDeviceActionButton(
                             text = "Kết nối với thiết bị",
+                            enabled = macAddress != null,
+                            filled = true,
                             onClick = {
                                 if (com.carled.app.data.repository.BleDeviceRepositoryImpl.isDemoMac(macAddress)) {
                                     startConnect()
-                                    return@HardButton
+                                    return@StyledDeviceActionButton
                                 }
                                 val granted = blePermissions.all {
                                     ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
                                 }
                                 if (granted) startConnect() else permissionLauncher.launch(blePermissions)
                             },
-                            enabled = macAddress != null,
-                            shadowOffset = HardStyle.CardOffset,
-                            modifier = Modifier.fillMaxWidth().height(56.dp)
+                            modifier = Modifier.fillMaxWidth().height(52.dp)
                         )
                     }
 
@@ -189,11 +208,11 @@ fun DeviceInfoScreen(
                     }
 
                     if (connectedToThis) {
-                        HardButton(
+                        StyledDeviceActionButton(
                             text = "Mở bảng điều khiển",
-                            onClick = { openPanelControl(panelId.orEmpty()) },
+                            enabled = true,
                             filled = false,
-                            shadowOffset = HardStyle.CardOffset,
+                            onClick = { openPanelControl(panelId.orEmpty()) },
                             modifier = Modifier.fillMaxWidth().height(48.dp)
                         )
                     }
@@ -207,13 +226,13 @@ fun DeviceInfoScreen(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .flatSurface(color = Cream)
+                            .flatSurface(color = Cream, borderWidth = HardStyle.Border)
                             .clickable { draftName = deviceName; rename = true }
                             .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(deviceName, color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(deviceName, color = Ink, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
                             modelName?.let { Text("Model: $it", color = MirageMuted, fontSize = 12.sp) }
                             Text("Mac Address: ${macAddress ?: "—"}", color = MirageMuted, fontSize = 12.sp)
                             Text("Serial number: ${serialNumber ?: "—"}", color = MirageMuted, fontSize = 12.sp)
@@ -279,4 +298,36 @@ fun DeviceInfoScreen(
         },
         dismissButton = { TextButton(enabled = !renaming, onClick = { rename = false }) { Text("Hủy") } }
     )
+}
+
+@Composable
+private fun StyledDeviceActionButton(
+    text: String,
+    enabled: Boolean,
+    filled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    shadowOffset: Dp = HardStyle.CardOffset
+) {
+    val containerColor: Color = if (filled) GreenLight else Cream
+    Box(
+        modifier = modifier
+            .alpha(if (enabled) 1f else 0.45f)
+            .hardSurface(
+                color = containerColor,
+                offset = shadowOffset,
+                borderWidth = HardStyle.Border,
+                shadowColor = GreenDark
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = Ink,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
 }
