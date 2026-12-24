@@ -14,7 +14,7 @@ enum class VehicleSignalSlot(
     HAZARD(
         slotId = 3,
         wireName = "hazard",
-        label = "Dừng xe",
+        label = "Hazard",
         subtitle = "Cảnh báo khẩn cấp 2 bên",
         priorityRank = 1
     ),
