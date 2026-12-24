@@ -49,6 +49,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +79,15 @@ import com.carled.app.presentation.components.MirageCard
 import com.carled.app.presentation.components.MirageInk
 import com.carled.app.presentation.components.MirageMuted
 import com.carled.app.presentation.components.MirageSage
+import com.carled.app.presentation.guide.GuideOverlayHost
+import com.carled.app.presentation.guide.GuidePassthroughId
+import com.carled.app.presentation.guide.GuideScreenContext
+import com.carled.app.presentation.guide.GuideTargetId
+import com.carled.app.presentation.guide.LocalUserGuideController
+import com.carled.app.presentation.guide.UserGuideController
+import com.carled.app.presentation.guide.UserGuideHostContainer
+import com.carled.app.presentation.guide.guidePassthrough
+import com.carled.app.presentation.guide.guideTarget
 import com.carled.app.presentation.theme.CarLedTheme
 import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.ErrorRed
@@ -166,21 +177,32 @@ class VoiceCommandActivity : ComponentActivity() {
         }
         ServiceLocator.voiceLedCommandExecutor.prewarm(lifecycleScope, canConnectBle = hasBlePermission())
 
+        val startInGuideMode = intent?.getBooleanExtra(EXTRA_GUIDE_MODE, false) == true
+
         setContent {
             CarLedTheme {
                 val state by uiState.collectAsState()
-                VoiceOverlaySheet(
-                    state = state,
-                    onMicPressStart = ::onMicPressStart,
-                    onMicCancelHoverChanged = ::onMicCancelHoverChanged,
-                    onMicRelease = ::onMicRelease,
-                    onMicCancel = ::onMicCancel,
-                    onDismiss = {
-                        if (state.phase !is VoiceOverlayPhase.Executing) {
-                            finish()
-                        }
+                val localGuideController = remember { UserGuideController(initialActive = startInGuideMode) }
+                CompositionLocalProvider(LocalUserGuideController provides localGuideController) {
+                    UserGuideHostContainer(
+                        controller = localGuideController,
+                        host = GuideOverlayHost.ACTIVITY,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        VoiceOverlaySheet(
+                            state = state,
+                            onMicPressStart = ::onMicPressStart,
+                            onMicCancelHoverChanged = ::onMicCancelHoverChanged,
+                            onMicRelease = ::onMicRelease,
+                            onMicCancel = ::onMicCancel,
+                            onDismiss = {
+                                if (state.phase !is VoiceOverlayPhase.Executing) {
+                                    finish()
+                                }
+                            }
+                        )
                     }
-                )
+                }
             }
         }
 
@@ -685,6 +707,7 @@ class VoiceCommandActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_VOICE_COMMAND = "extra_voice_command"
+        const val EXTRA_GUIDE_MODE = "extra_guide_mode"
         private const val EXTRA_UNSTABLE_TEXT = "android.speech.extra.UNSTABLE_TEXT"
         private const val MAX_HYPOTHESES = 5
         private const val HOLD_SILENCE_TIMEOUT_MS = 15_000L
@@ -709,6 +732,14 @@ private fun VoiceOverlaySheet(
     val isExecuting = phase is VoiceOverlayPhase.Executing
     val haptic = LocalHapticFeedback.current
     var showHelpDialog by remember { mutableStateOf(false) }
+    val guideController = LocalUserGuideController.current
+
+    LaunchedEffect(guideController, showHelpDialog, phase, isHolding) {
+        val showGuide = !showHelpDialog && phase is VoiceOverlayPhase.Idle && !isHolding
+        guideController?.setActivityScreenContext(
+            if (showGuide) GuideScreenContext.VOICE_OVERLAY else GuideScreenContext.NONE
+        )
+    }
 
     val currentIsExecuting by rememberUpdatedState(isExecuting)
     val currentOnMicPressStart by rememberUpdatedState(onMicPressStart)
@@ -886,6 +917,7 @@ private fun VoiceOverlaySheet(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .size(28.dp)
+                            .guidePassthrough(GuidePassthroughId.WINDOW_CLOSE_BUTTON)
                     ) {
                         Icon(Icons.Default.Close, contentDescription = "Đóng", tint = Ink)
                     }
@@ -914,6 +946,7 @@ private fun VoiceOverlaySheet(
                         Box(
                             modifier = Modifier
                                 .size(88.dp)
+                                .guideTarget(GuideTargetId.VOICE_MIC_BUTTON)
                                 .scale(holdScale)
                                 .background(
                                     color = when {
@@ -1023,6 +1056,7 @@ private fun VoiceOverlaySheet(
                                 .align(Alignment.Center)
                                 .offset(x = 92.dp)
                                 .size(44.dp)
+                                .guideTarget(GuideTargetId.VOICE_HELP_BUTTON)
                                 .background(Color.White, CircleShape)
                                 .border(1.5.dp, MirageInk, CircleShape)
                                 .clickable(enabled = !isExecuting) { showHelpDialog = true },
