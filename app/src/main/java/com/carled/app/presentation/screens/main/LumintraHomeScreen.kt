@@ -367,7 +367,9 @@ fun MirageHomeScreen(
             EditProfileViewModel(
                 user = it,
                 updateProfileUseCase = ServiceLocator.updateProfileUseCase,
-                userPreferences = ServiceLocator.userPreferences
+                userPreferences = ServiceLocator.userPreferences,
+                updateProfileCoverUseCase = ServiceLocator.updateProfileCoverUseCase,
+                mediaRepository = ServiceLocator.mediaRepository
             )
         }
     }

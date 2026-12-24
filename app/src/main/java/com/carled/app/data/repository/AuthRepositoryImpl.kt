@@ -15,6 +15,7 @@ import com.carled.app.data.remote.dto.RefreshTokenRequest
 import com.carled.app.data.remote.dto.RegisterRequest
 import com.carled.app.data.remote.dto.ResendVerificationRequest
 import com.carled.app.data.remote.dto.ResetPasswordRequest
+import com.carled.app.data.remote.dto.UpdateProfileCoverRequest
 import com.carled.app.data.remote.dto.UpdateProfileRequest
 import com.carled.app.data.remote.dto.UserProfileData
 import com.carled.app.data.remote.dto.VerifyEmailRequest
@@ -131,12 +132,14 @@ class AuthRepositoryImpl(
                 // resolving if it changed out from under them.
                 val id = _currentUser.value?.id ?: userPreferences.getUserId() ?: profile.accountId.toString()
                 val user = User(
-                    id       = id,
-                    email    = profile.email,
-                    fullName = profile.name ?: "New User",
-                    role     = profile.roles.firstOrNull()?.removePrefix("ROLE_") ?: "",
-                    token    = token,
-                    phone    = profile.phone
+                    id        = id,
+                    email     = profile.email,
+                    fullName  = profile.name ?: "New User",
+                    role      = profile.roles.firstOrNull()?.removePrefix("ROLE_") ?: "",
+                    token     = token,
+                    phone     = profile.phone,
+                    avatarUrl = profile.avatar,
+                    coverUrl  = profile.cover
                 )
                 _currentUser.value = user
                 userPreferences.saveUser(user.id, user.email)
@@ -149,35 +152,77 @@ class AuthRepositoryImpl(
         }
     }
 
-    override suspend fun updateProfile(name: String, phone: String?): Resource<User> {
+    override suspend fun updateProfile(name: String, phone: String?): Resource<User> =
+        updateProfile(name = name, phone = phone, avatar = _currentUser.value?.avatarUrl)
+
+    override suspend fun updateProfile(name: String, phone: String?, avatar: String?): Resource<User> {
         val token = userPreferences.getAuthToken()?.takeIf { it.isNotBlank() }
             ?: return Resource.Error("Chưa đăng nhập")
 
         return try {
+            val sanitizedAvatar = avatar?.trim()?.takeIf {
+                it.isNotEmpty() && it.length <= 255 && (it.startsWith("http://") || it.startsWith("https://"))
+            }
             val response = apiService.updateCurrentUserProfile(
                 "Bearer $token",
-                UpdateProfileRequest(name = name, phone = phone)
+                UpdateProfileRequest(name = name, phone = phone, avatar = sanitizedAvatar)
             )
             if (response.isSuccessful) {
                 val profile = response.body()?.data
                     ?: return Resource.Error("Phản hồi từ máy chủ trống")
-                // Same reasoning as getProfile(): don't let a save silently
-                // re-key the session's id, or per-user local data (birth
-                // date) saved under the old id becomes unreachable.
                 val id = _currentUser.value?.id ?: userPreferences.getUserId() ?: profile.accountId.toString()
                 val user = User(
-                    id       = id,
-                    email    = profile.email,
-                    fullName = profile.name ?: "New User",
-                    role     = profile.roles.firstOrNull()?.removePrefix("ROLE_") ?: "",
-                    token    = token,
-                    phone    = profile.phone
+                    id        = id,
+                    email     = profile.email,
+                    fullName  = profile.name ?: "New User",
+                    role      = profile.roles.firstOrNull()?.removePrefix("ROLE_") ?: "",
+                    token     = token,
+                    phone     = profile.phone,
+                    avatarUrl = profile.avatar,
+                    coverUrl  = profile.cover
                 )
                 _currentUser.value = user
                 userPreferences.saveUser(user.id, user.email)
                 Resource.Success(user)
             } else {
                 Resource.Error(parseErrorBody(response, "Không thể cập nhật thông tin tài khoản"))
+            }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            Resource.Error(e.localizedMessage ?: "Lỗi kết nối mạng", e)
+        }
+    }
+
+    override suspend fun updateProfileCover(cover: String?): Resource<User> {
+        val token = userPreferences.getAuthToken()?.takeIf { it.isNotBlank() }
+            ?: return Resource.Error("Chưa đăng nhập")
+
+        return try {
+            val sanitizedCover = cover?.trim()?.takeIf {
+                it.isNotEmpty() && it.length <= 255 && (it.startsWith("http://") || it.startsWith("https://"))
+            }
+            val response = apiService.updateCurrentUserCover(
+                "Bearer $token",
+                UpdateProfileCoverRequest(cover = sanitizedCover)
+            )
+            if (response.isSuccessful) {
+                val profile = response.body()?.data
+                    ?: return Resource.Error("Phản hồi từ máy chủ trống")
+                val id = _currentUser.value?.id ?: userPreferences.getUserId() ?: profile.accountId.toString()
+                val user = User(
+                    id        = id,
+                    email     = profile.email,
+                    fullName  = profile.name ?: "New User",
+                    role      = profile.roles.firstOrNull()?.removePrefix("ROLE_") ?: "",
+                    token     = token,
+                    phone     = profile.phone,
+                    avatarUrl = profile.avatar,
+                    coverUrl  = profile.cover
+                )
+                _currentUser.value = user
+                userPreferences.saveUser(user.id, user.email)
+                Resource.Success(user)
+            } else {
+                Resource.Error(parseErrorBody(response, "Không thể cập nhật ảnh bìa"))
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             Resource.Error(e.localizedMessage ?: "Lỗi kết nối mạng", e)
@@ -240,12 +285,14 @@ class AuthRepositoryImpl(
                 // rather than failing a login that already succeeded server-side.
                 val user = fetchProfile(data.accessToken)?.let { profile ->
                     User(
-                        id       = baseUser.id,
-                        email    = profile.email.ifBlank { baseUser.email },
-                        fullName = profile.name ?: "New User",
-                        role     = profile.roles.firstOrNull()?.removePrefix("ROLE_") ?: baseUser.role,
-                        token    = baseUser.token,
-                        phone    = profile.phone
+                        id        = baseUser.id,
+                        email     = profile.email.ifBlank { baseUser.email },
+                        fullName  = profile.name ?: "New User",
+                        role      = profile.roles.firstOrNull()?.removePrefix("ROLE_") ?: baseUser.role,
+                        token     = baseUser.token,
+                        phone     = profile.phone,
+                        avatarUrl = profile.avatar,
+                        coverUrl  = profile.cover
                     )
                 } ?: baseUser
 

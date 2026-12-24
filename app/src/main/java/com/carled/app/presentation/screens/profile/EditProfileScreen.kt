@@ -1,17 +1,33 @@
 package com.carled.app.presentation.screens.profile
 
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,6 +44,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -35,11 +56,18 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.ImageLoader
+import coil.compose.SubcomposeAsyncImage
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
+import coil.request.ImageRequest
 import com.carled.app.R
+import com.carled.app.core.di.ServiceLocator
 import com.carled.app.presentation.components.*
 import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.ErrorRed
 import com.carled.app.presentation.theme.GreenDark
+import com.carled.app.presentation.theme.GreenLight
 import com.carled.app.presentation.theme.Ink
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -55,11 +83,31 @@ fun EditProfileScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
+    val avatarPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.onAvatarPicked(uri)
+    }
+
+    val coverPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.onCoverPicked(uri)
+    }
+
     EditProfileScreenContent(
         state = uiState,
         onFullNameChange = viewModel::onFullNameChange,
         onPhoneChange = viewModel::onPhoneChange,
         onBirthDateChange = viewModel::onBirthDateChange,
+        onPickAvatar = {
+            avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        },
+        onRemoveAvatar = viewModel::onRemoveAvatar,
+        onPickCover = {
+            coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        },
+        onRemoveCover = viewModel::onRemoveCover,
         onSubmit = viewModel::submit,
         onClose = onClose,
         modifier = modifier
@@ -72,6 +120,10 @@ private fun EditProfileScreenContent(
     onFullNameChange: (String) -> Unit,
     onPhoneChange: (String) -> Unit,
     onBirthDateChange: (String) -> Unit,
+    onPickAvatar: () -> Unit,
+    onRemoveAvatar: () -> Unit,
+    onPickCover: () -> Unit,
+    onRemoveCover: () -> Unit,
     onSubmit: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
@@ -89,17 +141,28 @@ private fun EditProfileScreenContent(
             onClose = onClose,
             compact = true,
             modifier = Modifier
-                .widthIn(max = 360.dp)
+                .widthIn(max = 380.dp)
                 .wrapContentHeight()
         ) {
+            ProfileImagesEditorCard(
+                initial = (state.fullName.trim().ifBlank { state.email }.firstOrNull() ?: '?').uppercase(),
+                avatarUrl = state.avatarUrl,
+                coverUrl = state.coverUrl,
+                uploadingTarget = state.uploadingTarget,
+                enabled = !state.isBusy,
+                onPickAvatar = onPickAvatar,
+                onRemoveAvatar = onRemoveAvatar,
+                onPickCover = onPickCover,
+                onRemoveCover = onRemoveCover
+            )
+
             Text(
                 "Thông tin cá nhân",
                 color = Ink,
-                fontSize = 20.sp,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.ExtraBold
             )
 
-            // Email can't be changed from here, so it's a read-only row, not a text field.
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Email", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 Box(
@@ -112,13 +175,11 @@ private fun EditProfileScreenContent(
                 }
             }
 
-            // Required by PUT /api/users/me on every save — see
-            // EditProfileViewModel's doc for why this can't be left out.
             HardTextField(
                 value = state.fullName,
                 onValueChange = onFullNameChange,
                 label = "Họ và tên",
-                enabled = !state.isSaving,
+                enabled = !state.isBusy,
                 imeAction = ImeAction.Next,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -127,7 +188,7 @@ private fun EditProfileScreenContent(
                 value = state.phone,
                 onValueChange = onPhoneChange,
                 label = "Số điện thoại",
-                enabled = !state.isSaving,
+                enabled = !state.isBusy,
                 keyboardType = KeyboardType.Phone,
                 imeAction = ImeAction.Next,
                 modifier = Modifier.fillMaxWidth()
@@ -136,19 +197,19 @@ private fun EditProfileScreenContent(
             BirthDateField(
                 value = state.birthDate,
                 onValueChange = onBirthDateChange,
-                enabled = !state.isSaving,
+                enabled = !state.isBusy,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            state.errorMessage?.let { Text(it, color = ErrorRed, fontSize = 13.sp) }
+            state.errorMessage?.let { Text(it, color = ErrorRed, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
             state.successMessage?.let {
-                Text(it, color = GreenDark, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(it, color = GreenDark, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
 
             HardButton(
                 text = "Lưu thay đổi",
                 onClick = onSubmit,
-                enabled = !state.isSaving,
+                enabled = !state.isBusy,
                 loading = state.isSaving,
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
@@ -158,19 +219,280 @@ private fun EditProfileScreenContent(
     }
 }
 
-/** dd/MM/yyyy, interpreted in UTC — matches DatePickerState, which also works
- * in UTC millis. Using the same zone on both sides means the day the user
- * taps is exactly the day that gets formatted and stored, with no shift from
- * the device's local timezone. [EditProfileViewModel] parses with the same
- * zone, so the saved string and the validation agree. */
+@Composable
+private fun ProfileImagesEditorCard(
+    initial: String,
+    avatarUrl: String?,
+    coverUrl: String?,
+    uploadingTarget: String?,
+    enabled: Boolean,
+    onPickAvatar: () -> Unit,
+    onRemoveAvatar: () -> Unit,
+    onPickCover: () -> Unit,
+    onRemoveCover: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .flatSurface(color = Cream, borderWidth = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Cover banner + overlay actions
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(104.dp)
+                .background(GreenLight)
+                .border(0.dp, Color.Transparent)
+        ) {
+            if (!coverUrl.isNullOrBlank()) {
+                ProfileRemoteImage(
+                    url = coverUrl,
+                    contentDescription = "Ảnh bìa hồ sơ",
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.45f))
+                            )
+                        )
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(GreenLight.copy(alpha = 0.7f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Chưa có ảnh bìa",
+                        color = GreenDark,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CompactImageActionButton(
+                    label = if (coverUrl.isNullOrBlank()) "Thêm ảnh bìa" else "Đổi ảnh bìa",
+                    loading = uploadingTarget == "cover",
+                    enabled = enabled,
+                    icon = { Icon(Icons.Default.Image, contentDescription = null, tint = Ink, modifier = Modifier.size(14.dp)) },
+                    onClick = onPickCover
+                )
+                if (!coverUrl.isNullOrBlank()) {
+                    CompactIconRemoveButton(
+                        contentDescription = "Xóa ảnh bìa",
+                        enabled = enabled,
+                        onClick = onRemoveCover
+                    )
+                }
+            }
+        }
+
+        // Divider between cover and avatar area
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(Ink)
+        )
+
+        // Avatar preview + action buttons
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 10.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .flatSurface(color = GreenLight, borderWidth = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                when {
+                    uploadingTarget == "avatar" -> CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = Ink,
+                        strokeWidth = 2.dp
+                    )
+                    !avatarUrl.isNullOrBlank() -> ProfileRemoteImage(
+                        url = avatarUrl,
+                        contentDescription = "Ảnh đại diện",
+                        modifier = Modifier.fillMaxSize(),
+                        fallback = {
+                            Text(
+                                text = initial,
+                                color = Ink,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+                    )
+                    else -> Text(
+                        text = initial,
+                        color = Ink,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "Ảnh đại diện & Ảnh bìa",
+                    color = Ink,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CompactImageActionButton(
+                        label = if (avatarUrl.isNullOrBlank()) "Thêm ảnh đại diện" else "Đổi ảnh đại diện",
+                        loading = uploadingTarget == "avatar",
+                        enabled = enabled,
+                        icon = { Icon(Icons.Default.CameraAlt, contentDescription = null, tint = Ink, modifier = Modifier.size(14.dp)) },
+                        onClick = onPickAvatar
+                    )
+                    if (!avatarUrl.isNullOrBlank()) {
+                        CompactIconRemoveButton(
+                            contentDescription = "Xóa ảnh đại diện",
+                            enabled = enabled,
+                            onClick = onRemoveAvatar
+                        )
+                    }
+                }
+            }
+        }
+
+        Text(
+            text = "PNG, JPG, WEBP hoặc GIF, tối đa 10MB.",
+            color = MirageMuted,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp)
+        )
+    }
+}
+
+@Composable
+private fun CompactImageActionButton(
+    label: String,
+    loading: Boolean,
+    enabled: Boolean,
+    icon: @Composable () -> Unit,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .alpha(if (enabled) 1f else 0.5f)
+            .hardSurface(color = Cream, offset = 2.dp, borderWidth = 1.5.dp)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (loading) {
+            CircularProgressIndicator(modifier = Modifier.size(13.dp), color = Ink, strokeWidth = 1.8.dp)
+        } else {
+            icon()
+        }
+        Text(
+            text = label,
+            color = Ink,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun CompactIconRemoveButton(
+    contentDescription: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .alpha(if (enabled) 1f else 0.5f)
+            .hardSurface(color = Color(0xFFFEE2E2), offset = 2.dp, borderWidth = 1.5.dp)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Default.DeleteOutline,
+            contentDescription = contentDescription,
+            tint = ErrorRed,
+            modifier = Modifier.size(15.dp)
+        )
+    }
+}
+
+@Composable
+internal fun ProfileRemoteImage(
+    url: String,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    fallback: @Composable () -> Unit = {}
+) {
+    val context = LocalContext.current
+    val imageLoader = remember(context) {
+        ImageLoader.Builder(context)
+            .okHttpClient { ServiceLocator.plainHttpClient }
+            .components {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    add(ImageDecoderDecoder.Factory())
+                } else {
+                    add(GifDecoder.Factory())
+                }
+            }
+            .build()
+    }
+    val request = remember(context, url) {
+        ImageRequest.Builder(context)
+            .data(url)
+            .crossfade(true)
+            .build()
+    }
+    SubcomposeAsyncImage(
+        model = request,
+        imageLoader = imageLoader,
+        contentDescription = contentDescription,
+        contentScale = ContentScale.Crop,
+        modifier = modifier,
+        loading = {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Ink, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+            }
+        },
+        error = { fallback() }
+    )
+}
+
 private fun birthDateFormat(): SimpleDateFormat =
     SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).apply {
         isLenient = false
         timeZone = TimeZone.getTimeZone("UTC")
     }
 
-/** Midnight UTC, [yearsAgo] years before today — used to cap the picker at
- * "not in the future" and "at least 13 years old". */
 private fun utcMillisYearsAgo(yearsAgo: Int): Long =
     Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
         add(Calendar.YEAR, -yearsAgo)
@@ -180,17 +502,6 @@ private fun utcMillisYearsAgo(yearsAgo: Int): Long =
         set(Calendar.MILLISECOND, 0)
     }.timeInMillis
 
-/**
- * Birth date is picked, not typed. Tapping the field opens a Material
- * DatePickerDialog restricted to dates that are neither in the future nor
- * less than 13 years ago, so an invalid date can't be selected in the first
- * place; [EditProfileViewModel.submit] re-checks the same two rules before
- * saving, since the dialog only guards the UI path.
- *
- * If [value] is already filled in (e.g. loaded from [EditProfileViewModel]),
- * the dialog opens pre-selected on that date; if it's blank, the dialog opens
- * with no date selected and the field shows a placeholder.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BirthDateField(
@@ -226,8 +537,6 @@ private fun BirthDateField(
     }
 
     if (showPicker) {
-        // Latest selectable day: today, but no closer than exactly 13 years
-        // after the earliest birth date — i.e. the person must be 13+.
         val maxSelectableMillis = remember { utcMillisYearsAgo(13) }
         val maxSelectableYear = remember(maxSelectableMillis) {
             Calendar.getInstance(TimeZone.getTimeZone("UTC"))
@@ -244,8 +553,6 @@ private fun BirthDateField(
             }
         }
 
-        // Pre-select the existing date when there is one, so reopening the
-        // picker doesn't lose what was already chosen.
         val initialMillis = remember(value) {
             runCatching { value.takeIf { it.isNotBlank() }?.let { birthDateFormat().parse(it)?.time } }
                 .getOrNull()
@@ -279,15 +586,8 @@ private fun BirthDateField(
 private fun EditProfileScreenPreview() {
     EditProfileScreenContent(
         state = EditProfileUiState(email = "user@example.com", fullName = "Nguyễn Văn A", phone = "0901234567", birthDate = "01/01/2000"),
-        onFullNameChange = {}, onPhoneChange = {}, onBirthDateChange = {}, onSubmit = {}, onClose = {}
-    )
-}
-
-@Preview(showBackground = true, showSystemUi = true)
-@Composable
-private fun EditProfileScreenEmptyBirthDatePreview() {
-    EditProfileScreenContent(
-        state = EditProfileUiState(email = "user@example.com", fullName = "Nguyễn Văn A", phone = "0901234567", birthDate = ""),
-        onFullNameChange = {}, onPhoneChange = {}, onBirthDateChange = {}, onSubmit = {}, onClose = {}
+        onFullNameChange = {}, onPhoneChange = {}, onBirthDateChange = {},
+        onPickAvatar = {}, onRemoveAvatar = {}, onPickCover = {}, onRemoveCover = {},
+        onSubmit = {}, onClose = {}
     )
 }

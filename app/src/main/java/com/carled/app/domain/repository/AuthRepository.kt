@@ -47,12 +47,22 @@ interface AuthRepository {
     suspend fun getProfile(): Resource<User>
 
     /**
-     * Updates name/phone via PUT /api/users/me and refreshes getCurrentUser()'s
-     * emitted value. Email, credentials and roles cannot be changed this way,
-     * and [name] is required by the endpoint on every call even if only
-     * [phone] actually changed.
+     * Updates name/phone via PUT /api/users/me while preserving the existing avatar.
      */
     suspend fun updateProfile(name: String, phone: String?): Resource<User>
+
+    /**
+     * Updates name/phone/avatar via PUT /api/users/me; passing null/blank for [avatar]
+     * clears the profile avatar override.
+     */
+    suspend fun updateProfile(name: String, phone: String?, avatar: String?): Resource<User> =
+        updateProfile(name, phone)
+
+    /**
+     * Updates or removes (null) the profile cover image via PUT /api/users/me/cover.
+     */
+    suspend fun updateProfileCover(cover: String?): Resource<User> =
+        Resource.Error("Chưa hỗ trợ cập nhật ảnh bìa")
 
     /** Invalidates the session on the server and clears local credentials. */
     suspend fun logout(): Resource<Unit>

@@ -50,7 +50,11 @@ class MediaRepositoryImpl(
                 return Resource.Error("Kích thước ảnh phải từ 1 byte đến 10MB.")
             }
 
-            val fileName = queryDisplayName(uri) ?: tempFile.name
+            val fileName = when (purpose) {
+                "PROFILE_AVATAR" -> "avatar.${extensionForMime(contentType)}"
+                "PROFILE_COVER" -> "cover.${extensionForMime(contentType)}"
+                else -> queryDisplayName(uri) ?: tempFile.name
+            }
 
             val urlRequest = CreateSignedUploadUrlRequest(
                 fileName = fileName,
@@ -109,4 +113,11 @@ class MediaRepositoryImpl(
             if (cursor.moveToFirst()) cursor.getString(0) else null
         }
     } catch (e: Exception) { null }
+
+    private fun extensionForMime(contentType: String): String = when (contentType.lowercase()) {
+        "image/jpeg" -> "jpg"
+        "image/webp" -> "webp"
+        "image/gif" -> "gif"
+        else -> "png"
+    }
 }

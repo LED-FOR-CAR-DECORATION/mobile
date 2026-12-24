@@ -123,6 +123,12 @@ interface ApiService {
         @Body request: UpdateProfileRequest
     ): Response<UserProfileResponse>
 
+    @retrofit2.http.PUT("api/users/me/cover")
+    suspend fun updateCurrentUserCover(
+        @Header("Authorization") authorization: String,
+        @Body request: com.carled.app.data.remote.dto.UpdateProfileCoverRequest
+    ): Response<UserProfileResponse>
+
     // -------------------------------------------------------------------------
     // Products
     // -------------------------------------------------------------------------

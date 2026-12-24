@@ -6,7 +6,9 @@ data class User(
     val fullName: String?,
     val role: String, // Customer, Staff, etc.
     val token: String? = null,
-    val phone: String? = null
+    val phone: String? = null,
+    val avatarUrl: String? = null,
+    val coverUrl: String? = null
 ) {
     val isStaffFulfillmentRole: Boolean
         get() = role.removePrefix("ROLE_").uppercase() in STAFF_FULFILLMENT_ROLES
