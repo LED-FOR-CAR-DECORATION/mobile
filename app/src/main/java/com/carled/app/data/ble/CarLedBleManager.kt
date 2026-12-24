@@ -52,6 +52,10 @@ class CarLedBleManager(private val context: Context) {
     companion object {
         private const val TAG = "CarLedBLE"
         private const val DEFAULT_ATT_MTU = 23
+        private const val GATT_CONNECT_DELAY_MS = 250L
+        private const val GATT_RETRY_DELAY_MS = 600L
+        private const val MAX_GATT_133_RETRIES = 1
+        private const val GATT_ERROR = 133
     }
 
     private val bluetoothAdapter: BluetoothAdapter? by lazy {
@@ -95,7 +99,12 @@ class CarLedBleManager(private val context: Context) {
     val telemetryEvent: SharedFlow<TelemetryEvent> = _telemetryEvent.asSharedFlow()
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var scanJob: Job? = null
+    private var connectJob: Job? = null
+    private var pendingTargetMac: String? = null
+    private var gatt133RetryCount = 0
+    private var hasConnectedOnceInAttempt = false
 
     // Rate-limiting cho vuốt thanh màu / độ sáng thời gian thực
     private var lastSendTimestamp = 0L
@@ -145,6 +154,8 @@ class CarLedBleManager(private val context: Context) {
     }
 
     fun stopScan() {
+        scanJob?.cancel()
+        scanJob = null
         try {
             bluetoothAdapter?.bluetoothLeScanner?.stopScan(scanCallback)
             Log.i(TAG, "Đã dừng quét BLE")
@@ -228,67 +239,142 @@ class CarLedBleManager(private val context: Context) {
             )
             return
         }
-        val adapter = bluetoothAdapter ?: return
+        val adapter = bluetoothAdapter ?: run {
+            _connectionState.value = ConnectionState.Error("Thiết bị không hỗ trợ Bluetooth.")
+            return
+        }
+        if (!adapter.isEnabled) {
+            _connectionState.value = ConnectionState.Error("Vui lòng bật Bluetooth trên điện thoại.")
+            return
+        }
+        val normalizedMac = macAddress.trim().uppercase(java.util.Locale.ROOT)
         val device = try {
-            adapter.getRemoteDevice(macAddress)
+            adapter.getRemoteDevice(normalizedMac)
         } catch (e: Exception) {
             _connectionState.value = ConnectionState.Error("Địa chỉ MAC không hợp lệ")
             return
         }
 
-
+        connectJob?.cancel()
+        pendingTargetMac = normalizedMac
+        gatt133RetryCount = 0
+        hasConnectedOnceInAttempt = false
         _connectionState.value = ConnectionState.Connecting
 
+        val wasScanningOrConnected = bluetoothGatt != null || scanJob != null
         // Dừng scan trước khi connect để tránh lỗi GATT 133
         stopScan()
 
         // Đóng session cũ nếu còn tồn tại
         cleanupGatt()
 
-        bluetoothGatt = device.connectGatt(
-            context,
-            false, // false = kết nối trực tiếp, không đợi autoConnect
-            gattCallback,
-            BluetoothDevice.TRANSPORT_LE
+        openGattWithDelay(
+            device = device,
+            delayMs = if (wasScanningOrConnected) GATT_CONNECT_DELAY_MS else 0L
         )
+    }
+
+    private fun openGattWithDelay(device: BluetoothDevice, delayMs: Long) {
+        connectJob?.cancel()
+        connectJob = scope.launch {
+            if (delayMs > 0L) delay(delayMs)
+            mainHandler.post {
+                if (pendingTargetMac != device.address) return@post
+                try {
+                    Log.i(TAG, "Đang mở kết nối GATT tới ${device.address} (retry=$gatt133RetryCount)...")
+                    bluetoothGatt = device.connectGatt(
+                        context,
+                        false, // false = kết nối trực tiếp, không đợi autoConnect
+                        gattCallback,
+                        BluetoothDevice.TRANSPORT_LE
+                    )
+                } catch (e: SecurityException) {
+                    Log.e(TAG, "Thiếu quyền khi connectGatt: ${e.message}")
+                    pendingTargetMac = null
+                    _connectionState.value = ConnectionState.Error(
+                        "Ứng dụng chưa có quyền Bluetooth (BLUETOOTH_CONNECT). Vui lòng cấp quyền và thử lại."
+                    )
+                } catch (e: Exception) {
+                    Log.e(TAG, "Không thể mở connectGatt: ${e.message}")
+                    pendingTargetMac = null
+                    _connectionState.value = ConnectionState.Error("Không thể khởi tạo kết nối Bluetooth: ${e.message}")
+                }
+            }
+        }
+    }
+
+    private fun gattErrorMessage(status: Int): String = when (status) {
+        GATT_ERROR -> "Lỗi kết nối GATT: 133 (Không kết nối được LED — kiểm tra nguồn LED, để gần hơn và thử lại)"
+        8 -> "Lỗi kết nối GATT: 8 (Mất tín hiệu hoặc LED ở quá xa)"
+        19 -> "Lỗi kết nối GATT: 19 (LED đã chủ động ngắt kết nối)"
+        22 -> "Lỗi kết nối GATT: 22 (Điện thoại đã ngắt kết nối cục bộ)"
+        62 -> "Lỗi kết nối GATT: 62 (Không bắt tay được — thử tắt/bật lại Bluetooth)"
+        else -> "Lỗi kết nối GATT: $status"
     }
 
     private val gattCallback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+            if (bluetoothGatt !== gatt) {
+                Log.w(TAG, "Bỏ qua callback GATT cũ (status=$status, newState=$newState)")
+                runCatching { gatt.close() }
+                return
+            }
             Log.d(TAG, "onConnectionStateChange status=$status, newState=$newState")
 
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 Log.e(TAG, "GATT Error status: $status. Đang thu hồi tài nguyên...")
-                cleanupGatt()
-                _connectionState.value = ConnectionState.Error("Lỗi kết nối GATT: $status")
+                val retryTarget = gatt.device
+                val shouldRetry = status == GATT_ERROR &&
+                    !hasConnectedOnceInAttempt &&
+                    gatt133RetryCount < MAX_GATT_133_RETRIES &&
+                    pendingTargetMac == retryTarget.address
+                cleanupGatt(disconnectFirst = false)
+                if (shouldRetry) {
+                    gatt133RetryCount++
+                    Log.w(TAG, "Gặp GATT 133, tự động thử kết nối lại lần $gatt133RetryCount...")
+                    _connectionState.value = ConnectionState.Connecting
+                    openGattWithDelay(retryTarget, GATT_RETRY_DELAY_MS)
+                    return
+                }
+                pendingTargetMac = null
+                _connectionState.value = ConnectionState.Error(gattErrorMessage(status))
                 return
             }
 
             if (newState == BluetoothProfile.STATE_CONNECTED) {
+                hasConnectedOnceInAttempt = true
+                gatt133RetryCount = 0
                 Log.i(TAG, "BLE đã kết nối. Yêu cầu mở rộng MTU lên ${Constants.BLE_DEFAULT_MTU}...")
                 _connectionState.value = ConnectionState.Connecting
                 val mtuRequested = gatt.requestMtu(Constants.BLE_DEFAULT_MTU)
                 if (!mtuRequested) {
-                    Handler(Looper.getMainLooper()).postDelayed({
-                        gatt.discoverServices()
-                    }, 200)
+                    mainHandler.postDelayed({
+                        if (bluetoothGatt === gatt) {
+                            runCatching { gatt.discoverServices() }
+                        }
+                    }, 250)
                 }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 Log.w(TAG, "Thiết bị ngắt kết nối.")
-                cleanupGatt()
+                pendingTargetMac = null
+                cleanupGatt(disconnectFirst = false)
                 _connectionState.value = ConnectionState.Disconnected
             }
         }
 
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+            if (bluetoothGatt !== gatt) return
             Log.i(TAG, "MTU đã đổi: $mtu bytes (status: $status)")
             if (status == BluetoothGatt.GATT_SUCCESS) negotiatedMtu = mtu
-            Handler(Looper.getMainLooper()).postDelayed({
-                gatt.discoverServices()
-            }, 100)
+            mainHandler.postDelayed({
+                if (bluetoothGatt === gatt) {
+                    runCatching { gatt.discoverServices() }
+                }
+            }, 150)
         }
 
         override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+            if (bluetoothGatt !== gatt) return
             if (status == BluetoothGatt.GATT_SUCCESS && descriptor.uuid == Constants.BLE_CCCD_UUID) {
                 scope.launch {
                     delay(150)
@@ -300,6 +386,7 @@ class CarLedBleManager(private val context: Context) {
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+            if (bluetoothGatt !== gatt) return
             if (status == BluetoothGatt.GATT_SUCCESS) {
                 val service = gatt.getService(Constants.BLE_SERVICE_UUID)
                 if (service != null) {
@@ -312,8 +399,14 @@ class CarLedBleManager(private val context: Context) {
                         gatt.setCharacteristicNotification(statusChar, true)
                         val descriptor = statusChar.getDescriptor(Constants.BLE_CCCD_UUID)
                         descriptor?.let {
-                            it.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                            gatt.writeDescriptor(it)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                gatt.writeDescriptor(it, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+                            } else {
+                                @Suppress("DEPRECATION")
+                                it.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                                @Suppress("DEPRECATION")
+                                gatt.writeDescriptor(it)
+                            }
                         }
                     }
 
@@ -325,8 +418,14 @@ class CarLedBleManager(private val context: Context) {
                     )
                     Log.i(TAG, "Sẵn sàng điều khiển ESP32 LED Car!")
                 } else {
+                    pendingTargetMac = null
+                    cleanupGatt(disconnectFirst = true)
                     _connectionState.value = ConnectionState.Error("Không tìm thấy LED Service trên thiết bị")
                 }
+            } else {
+                pendingTargetMac = null
+                cleanupGatt(disconnectFirst = true)
+                _connectionState.value = ConnectionState.Error(gattErrorMessage(status))
             }
         }
 
@@ -527,24 +626,30 @@ class CarLedBleManager(private val context: Context) {
     }
 
     fun disconnect() {
-        cleanupGatt()
+        connectJob?.cancel()
+        connectJob = null
+        pendingTargetMac = null
+        gatt133RetryCount = 0
+        hasConnectedOnceInAttempt = false
+        cleanupGatt(disconnectFirst = true)
         _connectionState.value = ConnectionState.Disconnected
     }
 
-    private fun cleanupGatt() {
+    private fun cleanupGatt(disconnectFirst: Boolean = true) {
         telemetryAssembler.reset()
         negotiatedMtu = DEFAULT_ATT_MTU
         // The next device (or the same one after an OTA) must re-announce what it supports.
         _telemetryStatus.update { it.copy(panelWidth = 64, panelHeight = 32, liveFrame = false) }
-        bluetoothGatt?.let {
+        val gatt = bluetoothGatt
+        bluetoothGatt = null
+        writeCharacteristic = null
+        gatt?.let {
             try {
-                it.disconnect()
+                if (disconnectFirst) it.disconnect()
                 it.close()
             } catch (e: Exception) {
                 Log.e(TAG, "Lỗi khi cleanup GATT: ${e.message}")
             }
         }
-        bluetoothGatt = null
-        writeCharacteristic = null
     }
 }
