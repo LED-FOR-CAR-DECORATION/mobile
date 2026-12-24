@@ -1,5 +1,9 @@
 package com.carled.app.data.repository
 
+import com.carled.app.core.common.emptyResponse
+import com.carled.app.core.common.httpError
+import com.carled.app.core.common.userMessage
+import com.carled.app.core.common.userError
 import android.util.Log
 import com.carled.app.core.common.Resource
 import com.carled.app.data.remote.ApiService
@@ -31,7 +35,7 @@ class DeviceClaimRepositoryImpl(
 
             if (response.isSuccessful) {
                 val body = response.body()
-                    ?: return Resource.Error("Phản hồi trống từ máy chủ.")
+                    ?: return Resource.Error(emptyResponse())
                 Resource.Success(
                     ClaimedDevice(
                         id = body.deviceId.toString(),
@@ -42,12 +46,12 @@ class DeviceClaimRepositoryImpl(
                 )
             } else {
                 val message = when (response.code()) {
-                    400 -> "Mã QR thiết bị không hợp lệ hoặc bị sai chữ ký."
+                    400 -> userError("Mã QR không hợp lệ. Hãy quét mã trên hộp LED.", "Mã QR thiết bị không hợp lệ hoặc bị sai chữ ký.")
                     401 -> "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."
                     403 -> "Thiết bị này không thuộc đơn hàng của tài khoản hiện tại."
                     404 -> "Không tìm thấy thiết bị với mã này."
                     409 -> "Thiết bị đã được kích hoạt hoặc đơn hàng chưa hoàn tất giao hàng."
-                    else -> "Không thể xác nhận thiết bị (lỗi máy chủ ${response.code()})."
+                    else -> httpError("Không thể xác nhận thiết bị.", response.code())
                 }
                 Resource.Error(message)
             }
@@ -56,7 +60,7 @@ class DeviceClaimRepositoryImpl(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Resource.Error(e.message ?: "Đã xảy ra lỗi khi xác nhận thiết bị.", e)
+            Resource.Error(e.userMessage("Đã xảy ra lỗi khi xác nhận thiết bị."), e)
         }
     }
 }

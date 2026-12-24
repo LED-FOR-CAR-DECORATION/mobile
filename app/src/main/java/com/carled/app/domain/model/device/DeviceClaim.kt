@@ -1,5 +1,6 @@
 package com.carled.app.domain.model.device
 
+import com.carled.app.core.common.userError
 import android.util.Log
 import org.json.JSONException
 import org.json.JSONObject
@@ -39,7 +40,9 @@ fun parseDeviceClaimPayload(raw: String): QrDecodeResult {
         val mac = obj.getString("mac").trim()
         val sig = obj.getString("sig").trim()
         if (sn.isEmpty() || mac.isEmpty() || sig.isEmpty()) {
-            return QrDecodeResult.Malformed("Mã QR thiếu thông tin (sn/mac/sig).")
+            return QrDecodeResult.Malformed(
+                userError("Mã QR không hợp lệ. Hãy quét mã trên hộp LED.", "Mã QR thiếu thông tin (sn/mac/sig).")
+            )
         }
 
         val version = obj.optInt("v", 1)

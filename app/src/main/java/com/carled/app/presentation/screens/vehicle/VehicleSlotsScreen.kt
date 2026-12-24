@@ -1,5 +1,6 @@
 package com.carled.app.presentation.screens.vehicle
 
+import com.carled.app.core.common.userText
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -884,11 +885,17 @@ private fun SlotDraftConfirmDialog(
 
             val sizeKb = draft.frameCount * 4
             val frameInfo = if (draft.originalFrameCount > VehicleSignalSlot.MAX_FRAMES) {
-                "GIF ${draft.originalFrameCount} khung hình → rút gọn còn ${draft.frameCount} (${draft.frameDelayMs} ms) · ~${sizeKb} KB"
+                userText(
+                    "Ảnh động ${draft.originalFrameCount} khung hình, tự rút gọn còn ${draft.frameCount}",
+                    "GIF ${draft.originalFrameCount} khung hình → rút gọn còn ${draft.frameCount} (${draft.frameDelayMs} ms) · ~${sizeKb} KB"
+                )
             } else if (draft.frameCount > 1) {
-                "GIF động ${draft.frameCount} khung hình (${draft.frameDelayMs} ms) · ~${sizeKb} KB"
+                userText(
+                    "Ảnh động ${draft.frameCount} khung hình",
+                    "GIF động ${draft.frameCount} khung hình (${draft.frameDelayMs} ms) · ~${sizeKb} KB"
+                )
             } else {
-                "Ảnh tĩnh 64×32 · ~${sizeKb} KB"
+                userText("Ảnh tĩnh", "Ảnh tĩnh 64×32 · ~${sizeKb} KB")
             }
             Text(
                 text = frameInfo,

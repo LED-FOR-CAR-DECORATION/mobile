@@ -217,7 +217,10 @@ class QuickProjectionTest {
         vm.projectProfile("p1", 3)
         advanceSeconds(3)
         assertFalse(vm.uiState.value.isSending)
-        assertTrue(vm.uiState.value.feedbackMessage!!.contains("BLE write failed"))
+        assertEquals(
+            "Không đưa LED về hiệu ứng trước được: LED chưa nhận được lệnh. Hãy thử lại.",
+            vm.uiState.value.feedbackMessage
+        )
     }
 
     @Test fun sendingNewTextCancelsTheCountdown() {

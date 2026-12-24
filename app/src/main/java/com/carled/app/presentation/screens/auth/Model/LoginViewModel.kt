@@ -232,10 +232,7 @@ class LoginViewModel(
                     onSuccess()
                 }
                 is Resource.Error -> {
-                    val errorMessage = result.message ?: ""
-                    if (errorMessage.contains("ACCOUNT_NOT_VERIFIED", ignoreCase = true) ||
-                        errorMessage.contains("not verified", ignoreCase = true)
-                    ) {
+                    if (result.code.equals("ACCOUNT_NOT_VERIFIED", ignoreCase = true)) {
                         _uiState.update {
                             it.copy(
                                 isLoading = false,

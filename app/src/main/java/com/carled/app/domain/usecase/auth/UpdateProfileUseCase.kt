@@ -1,5 +1,6 @@
 package com.carled.app.domain.usecase.auth
 
+import com.carled.app.core.common.userError
 import com.carled.app.core.common.Resource
 import com.carled.app.domain.model.User
 import com.carled.app.domain.repository.AuthRepository
@@ -19,7 +20,9 @@ class UpdateProfileUseCase(private val repository: AuthRepository) {
         validateNameAndPhone(name, phone)?.let { return it }
         val normalizedAvatar = avatar?.trim()?.ifBlank { null }
         if (normalizedAvatar != null && !isValidImageUrl(normalizedAvatar)) {
-            return Resource.Error("Đường dẫn ảnh đại diện không hợp lệ (HTTP/HTTPS, tối đa 255 ký tự).")
+            return Resource.Error(
+                userError("Không dùng được ảnh đại diện này. Hãy chọn ảnh khác.", "Đường dẫn ảnh đại diện không hợp lệ (HTTP/HTTPS, tối đa 255 ký tự).")
+            )
         }
         return repository.updateProfile(
             name = name.trim(),

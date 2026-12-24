@@ -1,5 +1,6 @@
 package com.carled.app.presentation.navigation
 
+import com.carled.app.core.common.userError
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -483,7 +484,7 @@ fun AppNavigation(
                 LaunchedEffect(characterIdArg) {
                     val characterId = characterIdArg?.toLongOrNull()
                     characterState = if (characterId == null) {
-                        Resource.Error("ID character không hợp lệ.")
+                        Resource.Error(userError("Không tìm thấy hình này.", "ID character không hợp lệ."))
                     } else {
                         when (val result = ServiceLocator.characterRepository.getOwnedCharacters()) {
                             is Resource.Success -> result.data.firstOrNull { it.characterId == characterId }

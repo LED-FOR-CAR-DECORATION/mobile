@@ -1,5 +1,7 @@
 package com.carled.app.presentation.screens.marquee
 
+import com.carled.app.core.common.ledError
+import com.carled.app.core.common.userMessage
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -87,7 +89,7 @@ class MarqueeViewModel(
         try {
             profile.validate()
         } catch (e: Exception) {
-            _profiles.update { it.copy(error = e.message) }
+            _profiles.update { it.copy(error = e.userMessage("Nội dung chưa hợp lệ. Vui lòng kiểm tra lại.")) }
             return
         }
         _profiles.update { it.copy(busy = true, error = null) }
@@ -102,7 +104,7 @@ class MarqueeViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _profiles.update { it.copy(error = e.message ?: "Không tạo được profile mặc định.") }
+                _profiles.update { it.copy(error = e.userMessage("Không tạo được profile mặc định.")) }
             } finally {
                 _profiles.update { it.copy(busy = false) }
             }
@@ -233,7 +235,7 @@ class MarqueeViewModel(
         try {
             p.validate()
         } catch (e: Exception) {
-            _profiles.update { it.copy(error = e.message) }
+            _profiles.update { it.copy(error = e.userMessage("Nội dung chưa hợp lệ. Vui lòng kiểm tra lại.")) }
             return
         }
         _profiles.update { it.copy(busy = true, error = null) }
@@ -246,7 +248,7 @@ class MarqueeViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _profiles.update { it.copy(error = e.message ?: "Không lưu được profile.") }
+                _profiles.update { it.copy(error = e.userMessage("Không lưu được profile.")) }
             } finally {
                 _profiles.update { it.copy(busy = false) }
             }
@@ -267,7 +269,7 @@ class MarqueeViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _profiles.update { it.copy(error = e.message ?: "Không xóa được profile.") }
+                _profiles.update { it.copy(error = e.userMessage("Không xóa được profile.")) }
             } finally {
                 _profiles.update { it.copy(busy = false) }
             }
@@ -430,7 +432,7 @@ class MarqueeViewModel(
             throw e
         } catch (e: Exception) {
             _uiState.update {
-                it.copy(feedbackMessage = "Không đưa LED về hiệu ứng trước được: ${e.message}")
+                it.copy(feedbackMessage = "Không đưa LED về hiệu ứng trước được: ${e.userMessage("LED chưa nhận được lệnh. Hãy thử lại.")}")
             }
         } finally {
             _uiState.update { it.copy(isSending = false) }
@@ -458,7 +460,7 @@ class MarqueeViewModel(
                 throw e
             } catch (e: Exception) {
                 _uiState.update {
-                    it.copy(feedbackMessage = "Không dừng được chạy chữ: ${e.message}")
+                    it.copy(feedbackMessage = "Không dừng được chạy chữ: ${e.userMessage("LED chưa nhận được lệnh. Hãy thử lại.")}")
                 }
             } finally {
                 _uiState.update { it.copy(isSending = false) }
@@ -541,7 +543,7 @@ class MarqueeViewModel(
                         )
                     }
                     val event = ack.await()
-                    if (event is TelemetryEvent.UploadError) error("LED báo lỗi: ${event.error}")
+                    if (event is TelemetryEvent.UploadError) error(ledError(event.error))
                     _uiState.update {
                         it.copy(
                             lastEventText = cleanText,
@@ -559,7 +561,7 @@ class MarqueeViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.update { it.copy(feedbackMessage = "Không gửi được: ${e.message}") }
+                _uiState.update { it.copy(feedbackMessage = "Không gửi được: ${e.userMessage("LED chưa nhận được lệnh. Hãy thử lại.")}") }
             } finally {
                 _uiState.update { it.copy(isSending = false) }
             }

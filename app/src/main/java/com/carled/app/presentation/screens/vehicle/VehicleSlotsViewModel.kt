@@ -1,5 +1,9 @@
 package com.carled.app.presentation.screens.vehicle
 
+import com.carled.app.core.common.ledError
+import com.carled.app.core.common.httpError
+import com.carled.app.core.common.userMessage
+import com.carled.app.core.common.userText
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -245,7 +249,7 @@ class VehicleSlotsViewModel(
                 val bytes = withContext(Dispatchers.IO) {
                     val req = Request.Builder().url(character.previewGifUrl).build()
                     httpClient.newCall(req).execute().use { resp ->
-                        require(resp.isSuccessful) { "Không tải được ảnh (HTTP ${resp.code})." }
+                        require(resp.isSuccessful) { httpError("Không tải được ảnh.", resp.code) }
                         requireNotNull(resp.body?.bytes()) { "Phản hồi ảnh trống." }
                     }
                 }
@@ -260,7 +264,7 @@ class VehicleSlotsViewModel(
                 _uiState.update {
                     it.copy(
                         draft = null,
-                        bannerMessage = "Không tải được ảnh \"$label\": ${e.message ?: "Lỗi định dạng"}",
+                        bannerMessage = "Không tải được ảnh \"$label\": ${e.userMessage("Kiểm tra mạng và thử lại.")}",
                         bannerIsError = true
                     )
                 }
@@ -318,7 +322,7 @@ class VehicleSlotsViewModel(
                 _uiState.update {
                     it.copy(
                         draft = null,
-                        bannerMessage = "Không đọc được ảnh: ${e.message ?: "Hãy chọn JPG, PNG hoặc GIF."}",
+                        bannerMessage = "Không đọc được ảnh: ${e.userMessage("Hãy chọn JPG, PNG hoặc GIF.")}",
                         bannerIsError = true
                     )
                 }
@@ -567,7 +571,10 @@ class VehicleSlotsViewModel(
         if (conn == null) {
             _uiState.update {
                 it.copy(
-                    bannerMessage = "Hãy kết nối Bluetooth với bảng LED trước khi lưu ảnh cho tín hiệu CAN.",
+                    bannerMessage = userText(
+                        "Hãy kết nối Bluetooth với bảng LED trước khi lưu ảnh.",
+                        "Hãy kết nối Bluetooth với bảng LED trước khi lưu ảnh cho tín hiệu CAN."
+                    ),
                     bannerIsError = true
                 )
             }
@@ -646,11 +653,14 @@ class VehicleSlotsViewModel(
                             }
                         }
                         is TelemetryEvent.SlotUploadError -> {
-                            val msg = when (res.error) {
-                                "max_4_frames" -> "Mỗi tín hiệu CAN chỉ hỗ trợ tối đa 4 khung hình GIF."
-                                "flash_write_fail" -> "Không ghi được vào bộ nhớ của LED. Hãy thử ảnh ít khung hình hơn."
-                                else -> "LED báo lỗi: ${res.error}"
-                            }
+                            val msg = ledError(
+                                res.error,
+                                technical = when (res.error) {
+                                    "max_4_frames" -> "Mỗi tín hiệu CAN chỉ hỗ trợ tối đa 4 khung hình GIF."
+                                    "flash_write_fail" -> "Không ghi được vào bộ nhớ của LED. Hãy thử ảnh ít khung hình hơn."
+                                    else -> "LED báo lỗi: ${res.error}"
+                                }
+                            )
                             _uiState.update {
                                 it.copy(
                                     draft = it.draft?.copy(isUploading = false),
@@ -668,7 +678,10 @@ class VehicleSlotsViewModel(
                     it.copy(
                         draft = it.draft?.copy(isUploading = false),
                         busySlot = null,
-                        bannerMessage = "Chưa nhận xác nhận từ LED. Hãy chắc chắn LED đã nạp firmware hỗ trợ ảnh CAN tùy chỉnh.",
+                        bannerMessage = userText(
+                            "Chưa nhận xác nhận từ LED. Kiểm tra kết nối hoặc cập nhật firmware LED.",
+                            "Chưa nhận xác nhận từ LED. Hãy chắc chắn LED đã nạp firmware hỗ trợ ảnh CAN tùy chỉnh."
+                        ),
                         bannerIsError = true
                     )
                 }
@@ -679,7 +692,7 @@ class VehicleSlotsViewModel(
                     it.copy(
                         draft = it.draft?.copy(isUploading = false),
                         busySlot = null,
-                        bannerMessage = "Không gửi được ảnh: ${e.message ?: "Lỗi kết nối BLE."}",
+                        bannerMessage = "Không gửi được ảnh: ${e.userMessage("Kiểm tra kết nối LED.")}",
                         bannerIsError = true
                     )
                 }
@@ -720,7 +733,7 @@ class VehicleSlotsViewModel(
                 _uiState.update {
                     it.copy(
                         busySlot = null,
-                        bannerMessage = "Không khôi phục được mặc định: ${e.message ?: "Kiểm tra kết nối LED."}",
+                        bannerMessage = "Không khôi phục được mặc định: ${e.userMessage("Kiểm tra kết nối LED.")}",
                         bannerIsError = true
                     )
                 }
@@ -751,7 +764,10 @@ class VehicleSlotsViewModel(
                 _uiState.update {
                     it.copy(
                         isResettingAll = false,
-                        bannerMessage = "Đã khôi phục tất cả 4 tín hiệu CAN về mũi tên mặc định của LED.",
+                        bannerMessage = userText(
+                            "Đã khôi phục cả 4 tín hiệu về mũi tên mặc định của LED.",
+                            "Đã khôi phục tất cả 4 tín hiệu CAN về mũi tên mặc định của LED."
+                        ),
                         bannerIsError = false
                     )
                 }
@@ -761,7 +777,7 @@ class VehicleSlotsViewModel(
                 _uiState.update {
                     it.copy(
                         isResettingAll = false,
-                        bannerMessage = "Không khôi phục được: ${e.message ?: "Kiểm tra kết nối LED."}",
+                        bannerMessage = "Không khôi phục được: ${e.userMessage("Kiểm tra kết nối LED.")}",
                         bannerIsError = true
                     )
                 }

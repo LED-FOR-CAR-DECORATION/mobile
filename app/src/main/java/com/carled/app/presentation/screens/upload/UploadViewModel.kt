@@ -1,5 +1,8 @@
 package com.carled.app.presentation.screens.upload
 
+import com.carled.app.core.common.ledError
+import com.carled.app.core.common.httpError
+import com.carled.app.core.common.userMessage
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -110,7 +113,7 @@ class UploadViewModel(
                 }
                 process()
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { original = null; animation = emptyList(); _uiState.update { it.copy(isLoadingImage = false, isProcessing = false, feedbackMessage = "Không đọc được ảnh: ${e.message ?: "Hãy chọn lại JPG, PNG hoặc GIF."}") } }
+            catch (e: Exception) { original = null; animation = emptyList(); _uiState.update { it.copy(isLoadingImage = false, isProcessing = false, feedbackMessage = "Không đọc được ảnh: ${e.userMessage("Hãy chọn lại JPG, PNG hoặc GIF.")}") } }
         }
     }
 
@@ -219,7 +222,7 @@ class UploadViewModel(
                 val bytes = withContext(Dispatchers.IO) {
                     val request = Request.Builder().url(imageUrl).build()
                     httpClient.newCall(request).execute().use { response ->
-                        require(response.isSuccessful) { "Không tải được ảnh (lỗi ${response.code})." }
+                        require(response.isSuccessful) { httpError("Không tải được ảnh.", response.code) }
                         requireNotNull(response.body?.bytes()) { "Phản hồi ảnh trống." }
                     }
                 }
@@ -260,7 +263,7 @@ class UploadViewModel(
                     it.copy(
                         isLoadingImage = false,
                         isProcessing = false,
-                        feedbackMessage = "Không tải được ảnh: ${e.message}"
+                        feedbackMessage = "Không tải được ảnh: ${e.userMessage("Kiểm tra mạng và thử lại.")}"
                     )
                 }
             }
@@ -380,16 +383,16 @@ class UploadViewModel(
                     _uiState.update { it.copy(feedbackMessage = "Đã gửi dữ liệu; chờ LED xác nhận…") }
                     when (val result = ack.await()) {
                         is TelemetryEvent.UploadComplete -> _uiState.update { it.copy(uploadStatus = UploadStatus.Complete, uploadProgress = 1f, feedbackMessage = "LED đã xác nhận nhận ảnh.") }
-                        is TelemetryEvent.UploadError -> _uiState.update { it.copy(uploadStatus = UploadStatus.Error, feedbackMessage = "LED báo lỗi: ${result.error}") }
+                        is TelemetryEvent.UploadError -> _uiState.update { it.copy(uploadStatus = UploadStatus.Error, feedbackMessage = ledError(result.error)) }
                         else -> Unit
                     }
                 }
             } catch (e: TimeoutCancellationException) { _uiState.update { it.copy(uploadStatus = UploadStatus.Error, feedbackMessage = "Chưa nhận xác nhận từ LED. Kiểm tra kết nối trước khi thử lại.") } }
             catch (e: CancellationException) { throw e }
-            catch (e: Exception) { _uiState.update { it.copy(uploadStatus = UploadStatus.Error, feedbackMessage = "Không gửi được ảnh: ${e.message}") } }
+            catch (e: Exception) { _uiState.update { it.copy(uploadStatus = UploadStatus.Error, feedbackMessage = "Không gửi được ảnh: ${e.userMessage("LED chưa nhận được lệnh. Hãy thử lại.")}") } }
             finally { _uiState.update { it.copy(isUploading = false) } }
         }
     }
-    fun reloadProjection() { viewModelScope.launch { try { bleUseCases.reloadProjection() } catch (e: Exception) { _uiState.update { it.copy(feedbackMessage = "Không tải lại được ảnh: ${e.message}") } } } }
+    fun reloadProjection() { viewModelScope.launch { try { bleUseCases.reloadProjection() } catch (e: Exception) { _uiState.update { it.copy(feedbackMessage = "Không tải lại được ảnh: ${e.userMessage("LED chưa nhận được lệnh. Hãy thử lại.")}") } } } }
     fun clearFeedback() { _uiState.update { it.copy(feedbackMessage = null) } }
 }

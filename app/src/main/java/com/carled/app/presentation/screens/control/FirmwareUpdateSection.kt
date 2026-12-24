@@ -1,5 +1,7 @@
 package com.carled.app.presentation.screens.control
 
+import com.carled.app.core.common.userText
+import com.carled.app.presentation.components.releaseStatusLabel
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -89,7 +91,7 @@ fun FirmwareUpdateSection(vm: FirmwareUpdateViewModel, connected: Boolean) {
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Phiên bản hiện tại · ${state.info?.version ?: state.check?.currentVersion ?: "Chưa xác định"}", color = Ink)
-        state.check?.currentVersionStatus?.let { Text("Trạng thái bản phát hành · $it", color = Ink) }
+        state.check?.currentVersionStatus?.let { Text("Trạng thái bản phát hành · ${releaseStatusLabel(it)}", color = Ink) }
         if (target != null) {
             Text(
                 if (state.check?.isRollback == true) "Khôi phục về ${target.version}" else "Có bản cập nhật ${target.version}",
@@ -146,7 +148,7 @@ fun FirmwareUpdateSection(vm: FirmwareUpdateViewModel, connected: Boolean) {
                 OutlinedTextField(
                     value = manualSsid,
                     onValueChange = { manualSsid = it },
-                    label = { Text("Tên Wi-Fi / SSID") },
+                    label = { Text(userText("Tên Wi-Fi", "Tên Wi-Fi / SSID")) },
                     enabled = !state.working,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -168,7 +170,10 @@ fun FirmwareUpdateSection(vm: FirmwareUpdateViewModel, connected: Boolean) {
                 onClick = {
                     val ssid = manualSsid.trim()
                     if (ssidBand(context, ssid) == SsidBand.ONLY_5_GHZ) {
-                        bandError = "Mạng \"$ssid\" chỉ phát 5 GHz. ESP32 chỉ hỗ trợ 2.4 GHz — hãy chọn mạng khác hoặc bật băng tần 2.4 GHz."
+                        bandError = userText(
+                            "LED chỉ dùng được Wi-Fi 2.4 GHz, còn mạng \"$ssid\" là 5 GHz. Hãy chọn mạng khác.",
+                            "Mạng \"$ssid\" chỉ phát 5 GHz. ESP32 chỉ hỗ trợ 2.4 GHz — hãy chọn mạng khác hoặc bật băng tần 2.4 GHz."
+                        )
                     } else {
                         bandError = null
                         vm.configureWifi(ssid, password); password = ""
@@ -190,7 +195,13 @@ fun FirmwareUpdateSection(vm: FirmwareUpdateViewModel, connected: Boolean) {
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             )
             if (state.info?.configured == false) {
-                Text("Firmware trên thiết bị chưa được cấu hình máy chủ OTA và chứng chỉ HTTPS.", color = MaterialTheme.colorScheme.error)
+                Text(
+                    userText(
+                        "LED này chưa hỗ trợ cập nhật qua ứng dụng. Vui lòng liên hệ hỗ trợ.",
+                        "Firmware trên thiết bị chưa được cấu hình máy chủ OTA và chứng chỉ HTTPS."
+                    ),
+                    color = MaterialTheme.colorScheme.error
+                )
             }
         }
     }

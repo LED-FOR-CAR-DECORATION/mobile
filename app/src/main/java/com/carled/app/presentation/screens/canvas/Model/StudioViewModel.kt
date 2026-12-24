@@ -1,5 +1,10 @@
 package com.carled.app.presentation.screens.canvas.Model
 
+import com.carled.app.core.common.TechnicalText
+import com.carled.app.core.common.ledError
+import com.carled.app.core.common.userMessage
+import com.carled.app.core.common.userError
+import com.carled.app.core.common.userText
 import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -227,7 +232,10 @@ class StudioViewModel(
                         it.copy(
                             liveEnabled = false,
                             syncing = false,
-                            liveError = "LIVE bị gián đoạn: ${e.message}. Bật lại LIVE để đồng bộ canvas."
+                            liveError = userError(
+                                "Vẽ trực tiếp bị gián đoạn. Bật lại LIVE để tiếp tục.",
+                                "LIVE bị gián đoạn: ${e.message}. Bật lại LIVE để đồng bộ canvas."
+                            )
                         )
                     }
                 }
@@ -697,7 +705,7 @@ class StudioViewModel(
         viewModelScope.launch {
             runCatching { withContext(Dispatchers.IO) { store.savePalettes(value) } }
                 .onSuccess { _state.update { it.copy(palettes = value) } }
-                .onFailure { feedback("Không thể lưu bảng màu: ${it.message}") }
+                .onFailure { feedback("Không thể lưu bảng màu: ${it.userMessage("Hãy thử lại.")}") }
         }
     }
 
@@ -732,7 +740,7 @@ class StudioViewModel(
                     onSaved()
                 }
                 .onFailure { err ->
-                    feedback(err.message ?: "Không thể lưu bản nháp.")
+                    feedback(err.userMessage("Không thể lưu bản nháp."))
                 }
         }
     }
@@ -754,7 +762,7 @@ class StudioViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                feedback("Không dừng được hiển thị: ${e.message}")
+                feedback("Không dừng được hiển thị: ${e.userMessage("LED chưa nhận được lệnh. Hãy thử lại.")}")
             } finally {
                 _state.update { it.copy(sending = false) }
             }
@@ -806,10 +814,10 @@ class StudioViewModel(
                                 }
                                 wire = livePixels(d)
                                 uploadSucceededSameEpoch = true
-                                feedback("LED đã xác nhận lưu vào bộ nhớ thiết bị (SPIFFS).")
+                                feedback(userText("Đã lưu hình vào LED.", "LED đã xác nhận lưu vào bộ nhớ thiết bị (SPIFFS)."))
                             }
 
-                            is TelemetryEvent.UploadError -> feedback("Không gửi được: ${event.error}")
+                            is TelemetryEvent.UploadError -> feedback(ledError(event.error, technical = "Không gửi được: ${event.error}"))
                             else -> Unit
                         }
                     }
@@ -819,7 +827,10 @@ class StudioViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                feedback("Not sent: ${e.message}")
+                feedback(
+                    if (TechnicalText.enabled) "Not sent: ${e.message}"
+                    else e.userMessage("Chưa gửi được lên LED. Hãy thử lại.")
+                )
             } finally {
                 _state.update { it.copy(sending = false) }
                 if (!uploadSucceededSameEpoch) {

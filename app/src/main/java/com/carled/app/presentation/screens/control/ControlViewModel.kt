@@ -1,5 +1,6 @@
 package com.carled.app.presentation.screens.control
 
+import com.carled.app.core.common.userMessage
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.carled.app.domain.model.*
@@ -99,7 +100,7 @@ class ControlViewModel(private val bleUseCases: BleUseCases) : ViewModel() {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _uiState.update { it.copy(feedbackMessage = "Không gửi được lệnh: ${e.message}") }
+            _uiState.update { it.copy(feedbackMessage = "Không gửi được lệnh: ${e.userMessage("LED chưa nhận được lệnh. Hãy thử lại.")}") }
         }
     }
 
@@ -121,7 +122,7 @@ class ControlViewModel(private val bleUseCases: BleUseCases) : ViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.update { it.copy(feedbackMessage = "Không gửi được lệnh: ${e.message}") }
+                _uiState.update { it.copy(feedbackMessage = "Không gửi được lệnh: ${e.userMessage("LED chưa nhận được lệnh. Hãy thử lại.")}") }
             }
         }
     }

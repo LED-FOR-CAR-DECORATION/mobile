@@ -1,5 +1,7 @@
 package com.carled.app.data.repository
 
+import com.carled.app.core.common.httpError
+import com.carled.app.core.common.userMessage
 import com.carled.app.core.common.Resource
 import com.carled.app.data.remote.ApiService
 import com.carled.app.domain.model.CustomerOwnedCharacterResponse
@@ -19,14 +21,14 @@ class CharacterRepositoryImpl(
             if (response.isSuccessful) {
                 Resource.Success(response.body()?.data.orEmpty().map { it.normalized() })
             } else {
-                Resource.Error("Không tải được danh sách character (lỗi ${response.code()}).")
+                Resource.Error(httpError("Không tải được danh sách character.", response.code()))
             }
         } catch (e: IOException) {
             Resource.Error("Không kết nối được tới máy chủ. Kiểm tra mạng và thử lại.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Resource.Error(e.message ?: "Không tải được danh sách character.")
+            Resource.Error(e.userMessage("Không tải được danh sách character."))
         }
     }
 }

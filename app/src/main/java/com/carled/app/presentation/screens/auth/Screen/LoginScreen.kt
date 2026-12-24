@@ -1,5 +1,8 @@
 package com.carled.app.presentation.screens.auth.Screen
 
+import com.carled.app.core.common.userMessage
+import com.carled.app.core.common.userError
+import com.carled.app.core.common.userText
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
@@ -113,7 +116,7 @@ fun LoginScreen(
                     onError = { errorMessage ->
                         android.widget.Toast.makeText(
                             context,
-                            "Lỗi đăng nhập: $errorMessage",
+                            userText(errorMessage, "Lỗi đăng nhập: $errorMessage"),
                             android.widget.Toast.LENGTH_LONG
                         ).show()
                     }
@@ -361,6 +364,8 @@ private fun VerifyDialogPreview() {
     )
 }
 
+private const val GOOGLE_SIGN_IN_FAILED = "Chưa đăng nhập được bằng Google. Hãy thử lại."
+
 private fun handleGoogleSignIn(
     scope: CoroutineScope,
     context: Context,
@@ -394,7 +399,7 @@ private fun handleGoogleSignIn(
                 // login form's email field is typically blank during a Google sign-in.
                 onTokenReceived(googleIdTokenCredential.idToken, googleIdTokenCredential.id)
             } else {
-                onError("Unexpected credential type received.")
+                onError(userError(GOOGLE_SIGN_IN_FAILED, "Unexpected credential type received."))
             }
         } catch (_: GetCredentialCancellationException) {
             // The system picker closed without returning a credential (user backed out,
@@ -411,7 +416,7 @@ private fun handleGoogleSignIn(
             // exception so the real cause shows up in logcat instead of only as a
             // brief toast that's easy to miss.
             android.util.Log.e("GoogleSignIn", "Google sign-in failed", e)
-            onError(e.localizedMessage ?: "Đăng nhập google thất bại.")
+            onError(e.userMessage(GOOGLE_SIGN_IN_FAILED))
         }
     }
 }

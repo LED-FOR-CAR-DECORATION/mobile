@@ -133,7 +133,7 @@ class QuickImageProjectionTest {
         vm.quickProjectDraft(logo)
 
         val status = vm.awaitDone() as QuickProjectionStatus.Error
-        assertEquals("LED báo lỗi: SPIFFS full", status.message)
+        assertEquals("LED chưa thực hiện được yêu cầu. Hãy thử lại.", status.message)
     }
 
     @Test fun closingTheSheetClearsTheSelection() {

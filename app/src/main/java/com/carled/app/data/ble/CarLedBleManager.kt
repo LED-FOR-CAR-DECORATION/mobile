@@ -1,5 +1,9 @@
 package com.carled.app.data.ble
 
+import com.carled.app.core.common.userText
+import com.carled.app.core.common.INVALID_DEVICE_NAME
+import com.carled.app.core.common.ledError
+import com.carled.app.core.common.userError
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
@@ -103,7 +107,7 @@ class CarLedBleManager(private val context: Context) {
     fun startScan() {
         readBleScanBlocker(context)?.let { blocker ->
             Log.w(TAG, "Không thể quét BLE: ${blocker.name}")
-            _connectionState.value = ConnectionState.Error(blocker.message)
+            _connectionState.value = ConnectionState.Error(blocker.message, phoneBlocked = true)
             return
         }
         if (_connectionState.value is ConnectionState.Scanning ||
@@ -112,7 +116,7 @@ class CarLedBleManager(private val context: Context) {
         val scanner = bluetoothAdapter?.bluetoothLeScanner
         if (scanner == null || bluetoothAdapter?.isEnabled != true) {
             Log.w(TAG, "Bluetooth chưa được kích hoạt trên điện thoại")
-            _connectionState.value = ConnectionState.Error("Vui lòng bật Bluetooth trên điện thoại")
+            _connectionState.value = ConnectionState.Error("Vui lòng bật Bluetooth trên điện thoại", phoneBlocked = true)
             return
         }
 
@@ -129,7 +133,9 @@ class CarLedBleManager(private val context: Context) {
             scanner.startScan(null, scanSettings, scanCallback)
         } catch (e: Exception) {
             Log.e(TAG, "Không thể bắt đầu scan: ${e.message}")
-            _connectionState.value = ConnectionState.Error("Lỗi khởi chạy quét: ${e.message}")
+            _connectionState.value = ConnectionState.Error(
+                userError("Chưa tìm được LED. Tắt rồi bật lại Bluetooth và thử lại.", "Lỗi khởi chạy quét: ${e.message}")
+            )
             return
         }
 
@@ -181,7 +187,7 @@ class CarLedBleManager(private val context: Context) {
             val displayName = when {
                 !rawName.isNullOrBlank() -> rawName
                 hasServiceUuid -> "CarLED-Ambient"
-                else -> "BLE Device (${macAddress.takeLast(5)})"
+                else -> userText("LED (${macAddress.takeLast(5)})", "BLE Device (${macAddress.takeLast(5)})")
             }
 
             val isBonded = try {
@@ -214,7 +220,9 @@ class CarLedBleManager(private val context: Context) {
 
         override fun onScanFailed(errorCode: Int) {
             Log.e(TAG, "BLE Scan thất bại với mã lỗi: $errorCode")
-            _connectionState.value = ConnectionState.Error("Quét thiết bị thất bại (Mã lỗi: $errorCode)")
+            _connectionState.value = ConnectionState.Error(
+                userError("Chưa tìm được LED. Tắt rồi bật lại Bluetooth và thử lại.", "Quét thiết bị thất bại (Mã lỗi: $errorCode)")
+            )
         }
     }
 
@@ -224,7 +232,11 @@ class CarLedBleManager(private val context: Context) {
         ) {
             Log.w(TAG, "connect($macAddress) bỏ qua: chưa có quyền BLUETOOTH_CONNECT")
             _connectionState.value = ConnectionState.Error(
-                "Ứng dụng chưa có quyền Bluetooth (BLUETOOTH_CONNECT). Vui lòng cấp quyền và thử lại."
+                userError(
+                    "Hãy cho phép ứng dụng dùng Bluetooth rồi thử lại.",
+                    "Ứng dụng chưa có quyền Bluetooth (BLUETOOTH_CONNECT). Vui lòng cấp quyền và thử lại."
+                ),
+                phoneBlocked = true
             )
             return
         }
@@ -232,7 +244,9 @@ class CarLedBleManager(private val context: Context) {
         val device = try {
             adapter.getRemoteDevice(macAddress)
         } catch (e: Exception) {
-            _connectionState.value = ConnectionState.Error("Địa chỉ MAC không hợp lệ")
+            _connectionState.value = ConnectionState.Error(
+                userError("Thông tin thiết bị bị lỗi. Vui lòng liên hệ hỗ trợ.", "Địa chỉ MAC không hợp lệ")
+            )
             return
         }
 
@@ -260,7 +274,12 @@ class CarLedBleManager(private val context: Context) {
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 Log.e(TAG, "GATT Error status: $status. Đang thu hồi tài nguyên...")
                 cleanupGatt()
-                _connectionState.value = ConnectionState.Error("Lỗi kết nối GATT: $status")
+                _connectionState.value = ConnectionState.Error(
+                    userError(
+                        "Không kết nối được với LED. Hãy bật nguồn LED, để điện thoại lại gần rồi thử lại.",
+                        "Lỗi kết nối GATT: $status"
+                    )
+                )
                 return
             }
 
@@ -325,7 +344,9 @@ class CarLedBleManager(private val context: Context) {
                     )
                     Log.i(TAG, "Sẵn sàng điều khiển ESP32 LED Car!")
                 } else {
-                    _connectionState.value = ConnectionState.Error("Không tìm thấy LED Service trên thiết bị")
+                    _connectionState.value = ConnectionState.Error(
+                        userError("Thiết bị này không phải LED tương thích.", "Không tìm thấy LED Service trên thiết bị")
+                    )
                 }
             }
         }
@@ -484,7 +505,7 @@ class CarLedBleManager(private val context: Context) {
     suspend fun renameDevice(name: String) = coroutineScope {
         val proposed = name.trim()
         require(isValidDeviceName(proposed)) {
-            "Tên phải có 1–29 byte UTF-8 và không có ký tự điều khiển"
+            userError(INVALID_DEVICE_NAME, "Tên phải có 1–29 byte UTF-8 và không có ký tự điều khiển")
         }
         val requestId = java.util.UUID.randomUUID().toString()
         val reply = async(start = CoroutineStart.UNDISPATCHED) {
@@ -495,7 +516,7 @@ class CarLedBleManager(private val context: Context) {
         try {
             sendJson(JSONObject().put("command", "rename_device").put("name", proposed).put("request_id", requestId).toString())
             val result = reply.await()
-            check(result.error.isBlank()) { result.error }
+            check(result.error.isBlank()) { ledError(result.error, technical = result.error) }
             check(result.name == proposed) { "LED chưa xác nhận tên mới" }
         } finally { reply.cancel() }
     }
@@ -515,14 +536,18 @@ class CarLedBleManager(private val context: Context) {
                 bytes,
                 BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
             )
-            check(result == android.bluetooth.BluetoothStatusCodes.SUCCESS) { "Bluetooth chưa nhận lệnh ($result). Hãy thử lại." }
+            check(result == android.bluetooth.BluetoothStatusCodes.SUCCESS) {
+                userError("LED chưa nhận được lệnh. Hãy thử lại.", "Bluetooth chưa nhận lệnh ($result). Hãy thử lại.")
+            }
         } else {
             @Suppress("DEPRECATION")
             char.value = bytes
             @Suppress("DEPRECATION")
             char.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
             @Suppress("DEPRECATION")
-            check(gatt.writeCharacteristic(char)) { "Bluetooth chưa nhận lệnh. Hãy thử lại." }
+            check(gatt.writeCharacteristic(char)) {
+                userError("LED chưa nhận được lệnh. Hãy thử lại.", "Bluetooth chưa nhận lệnh. Hãy thử lại.")
+            }
         }
     }
 

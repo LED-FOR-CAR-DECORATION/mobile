@@ -1,5 +1,10 @@
 package com.carled.app.data.repository
 
+import com.carled.app.core.common.emptyResponse
+import com.carled.app.core.common.httpError
+import com.carled.app.core.common.userMessage
+import com.carled.app.core.common.userError
+import com.carled.app.core.common.userText
 import android.content.Context
 import android.net.Uri
 import com.carled.app.core.common.Resource
@@ -39,7 +44,12 @@ class MediaRepositoryImpl(
         return try {
             val contentType = context.contentResolver.getType(uri) ?: "application/octet-stream"
             if (contentType !in ALLOWED_CONTENT_TYPES) {
-                return Resource.Error("Định dạng ảnh không được hỗ trợ ($contentType). Chỉ chấp nhận JPEG, PNG, WEBP hoặc GIF.")
+                return Resource.Error(
+                    userError(
+                        "Định dạng ảnh không được hỗ trợ. Hãy chọn ảnh JPEG, PNG, WEBP hoặc GIF.",
+                        "Định dạng ảnh không được hỗ trợ ($contentType). Chỉ chấp nhận JPEG, PNG, WEBP hoặc GIF."
+                    )
+                )
             }
 
             tempFile = withContext(Dispatchers.IO) { copyToCache(uri) }
@@ -47,7 +57,7 @@ class MediaRepositoryImpl(
 
             val fileSize = tempFile.length()
             if (fileSize <= 0 || fileSize > MAX_UPLOAD_BYTES) {
-                return Resource.Error("Kích thước ảnh phải từ 1 byte đến 10MB.")
+                return Resource.Error(userText("Ảnh phải nhỏ hơn 10 MB.", "Kích thước ảnh phải từ 1 byte đến 10MB."))
             }
 
             val fileName = when (purpose) {
@@ -66,10 +76,10 @@ class MediaRepositoryImpl(
 
             val urlResponse = api.getMediaUploadUrl(authHeader, urlRequest)
             if (!urlResponse.isSuccessful) {
-                return Resource.Error("Không lấy được đường dẫn tải ảnh lên (lỗi ${urlResponse.code()}).")
+                return Resource.Error(httpError("Không thể tải ảnh lên.", urlResponse.code()))
             }
             val upload = urlResponse.body()?.data
-                ?: return Resource.Error("Phản hồi từ máy chủ trống")
+                ?: return Resource.Error(emptyResponse())
 
             val putRequestBuilder = Request.Builder()
                 .url(upload.signedUploadUrl)
@@ -81,7 +91,7 @@ class MediaRepositoryImpl(
             val putResult = withContext(Dispatchers.IO) { uploadHttpClient.newCall(putRequestBuilder.build()).execute() }
             putResult.use {
                 if (!it.isSuccessful) {
-                    return Resource.Error("Tải ảnh lên bộ nhớ thất bại (lỗi ${it.code}).")
+                    return Resource.Error(httpError("Tải ảnh lên thất bại.", it.code))
                 }
             }
 
@@ -95,7 +105,7 @@ class MediaRepositoryImpl(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Resource.Error(e.message ?: "Không thể tải ảnh lên.")
+            Resource.Error(e.userMessage("Không thể tải ảnh lên."))
         } finally {
             tempFile?.delete()
         }

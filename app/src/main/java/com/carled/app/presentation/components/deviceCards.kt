@@ -1,5 +1,6 @@
 package com.carled.app.presentation.components
 
+import com.carled.app.core.common.TechnicalText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -171,8 +172,10 @@ fun ConnectedPanelCard(
                 fontSize = 13.sp
             )
             Text("Chế độ: $mode", color = MirageMuted, fontSize = 13.sp)
-            Text("Địa chỉ phần cứng: $address", color = MirageMuted, fontSize = 13.sp)
-            Text("Firmware version: Chưa báo cáo", color = MirageMuted, fontSize = 13.sp)
+            if (TechnicalText.enabled) {
+                Text("Địa chỉ phần cứng: $address", color = MirageMuted, fontSize = 13.sp)
+                Text("Firmware version: Chưa báo cáo", color = MirageMuted, fontSize = 13.sp)
+            }
             Text("Nhấn để điều khiển", color = GreenDark, fontSize = 11.sp)
         }
     }

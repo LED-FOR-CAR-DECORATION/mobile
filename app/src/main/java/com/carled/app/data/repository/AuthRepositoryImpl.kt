@@ -1,10 +1,12 @@
 package com.carled.app.data.repository
 
+import com.carled.app.core.common.emptyResponse
+import com.carled.app.core.common.networkMessage
 import com.carled.app.core.common.JwtUtils
 import com.carled.app.core.common.Resource
 import com.carled.app.data.local.UserPreferences
 import com.carled.app.data.remote.ApiService
-import com.carled.app.data.remote.dto.ApiErrorResponse
+import com.carled.app.data.remote.toResourceError
 import com.carled.app.data.remote.dto.ForgotPasswordRequest
 import com.carled.app.data.remote.dto.GoogleAuthRequest
 import com.carled.app.data.remote.dto.LoginData
@@ -64,13 +66,13 @@ class AuthRepositoryImpl(
         val response = apiService.register(RegisterRequest(email, password, confirmPassword))
         if (response.isSuccessful) {
             val body = response.body()
-                ?: return Resource.Error("Phản hồi từ máy chủ trống")
+                ?: return Resource.Error(emptyResponse())
             Resource.Success(body.data.email)
         } else {
-            Resource.Error(parseErrorBody(response, "Đăng ký không thành công"))
+            response.toResourceError(gson, "Đăng ký không thành công")
         }
     } catch (e: CancellationException) { throw e }catch (e: Exception) {
-        Resource.Error(e.localizedMessage ?: "Lỗi kết nối mạng", e)
+        Resource.Error(e.networkMessage(), e)
     }
 
     override suspend fun verifyEmail(email: String, otp: String): Resource<Unit> =
@@ -123,7 +125,7 @@ class AuthRepositoryImpl(
             val response = apiService.getCurrentUserProfile("Bearer $token")
             if (response.isSuccessful) {
                 val profile = response.body()?.data
-                    ?: return Resource.Error("Phản hồi từ máy chủ trống")
+                    ?: return Resource.Error(emptyResponse())
                 // Keep the id the session already established (from the JWT's
                 // `sub` claim at login) rather than switching to
                 // profile.accountId.toString(). Those two aren't guaranteed to
@@ -145,10 +147,10 @@ class AuthRepositoryImpl(
                 userPreferences.saveUser(user.id, user.email)
                 Resource.Success(user)
             } else {
-                Resource.Error(parseErrorBody(response, "Không tải được thông tin tài khoản"))
+                response.toResourceError(gson, "Không tải được thông tin tài khoản")
             }
         } catch (e: CancellationException) { throw e }catch (e: Exception) {
-            Resource.Error(e.localizedMessage ?: "Lỗi kết nối mạng", e)
+            Resource.Error(e.networkMessage(), e)
         }
     }
 
@@ -169,7 +171,7 @@ class AuthRepositoryImpl(
             )
             if (response.isSuccessful) {
                 val profile = response.body()?.data
-                    ?: return Resource.Error("Phản hồi từ máy chủ trống")
+                    ?: return Resource.Error(emptyResponse())
                 val id = _currentUser.value?.id ?: userPreferences.getUserId() ?: profile.accountId.toString()
                 val user = User(
                     id        = id,
@@ -185,10 +187,10 @@ class AuthRepositoryImpl(
                 userPreferences.saveUser(user.id, user.email)
                 Resource.Success(user)
             } else {
-                Resource.Error(parseErrorBody(response, "Không thể cập nhật thông tin tài khoản"))
+                response.toResourceError(gson, "Không thể cập nhật thông tin tài khoản")
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            Resource.Error(e.localizedMessage ?: "Lỗi kết nối mạng", e)
+            Resource.Error(e.networkMessage(), e)
         }
     }
 
@@ -206,7 +208,7 @@ class AuthRepositoryImpl(
             )
             if (response.isSuccessful) {
                 val profile = response.body()?.data
-                    ?: return Resource.Error("Phản hồi từ máy chủ trống")
+                    ?: return Resource.Error(emptyResponse())
                 val id = _currentUser.value?.id ?: userPreferences.getUserId() ?: profile.accountId.toString()
                 val user = User(
                     id        = id,
@@ -222,10 +224,10 @@ class AuthRepositoryImpl(
                 userPreferences.saveUser(user.id, user.email)
                 Resource.Success(user)
             } else {
-                Resource.Error(parseErrorBody(response, "Không thể cập nhật ảnh bìa"))
+                response.toResourceError(gson, "Không thể cập nhật ảnh bìa")
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            Resource.Error(e.localizedMessage ?: "Lỗi kết nối mạng", e)
+            Resource.Error(e.networkMessage(), e)
         }
     }
 
@@ -264,7 +266,7 @@ class AuthRepositoryImpl(
             val response = block()
             if (response.isSuccessful) {
                 val data = response.body()?.data
-                    ?: return Resource.Error("Phản hồi từ máy chủ trống")
+                    ?: return Resource.Error(emptyResponse())
                 val claims = JwtUtils.decodeClaims(data.accessToken)
                     ?: return Resource.Error("Không đọc được thông tin phiên đăng nhập")
                 val id = claims.sub
@@ -300,10 +302,10 @@ class AuthRepositoryImpl(
                 _currentUser.value = user
                 Resource.Success(user)
             } else {
-                Resource.Error(parseErrorBody(response, defaultError))
+                response.toResourceError(gson, defaultError)
             }
         } catch (e: CancellationException) { throw e }catch (e: Exception) {
-            Resource.Error(e.localizedMessage ?: "Lỗi kết nối mạng", e)
+            Resource.Error(e.networkMessage(), e)
         }
     }
 
@@ -313,9 +315,9 @@ class AuthRepositoryImpl(
     ): Resource<Unit> = try {
         val response = block()
         if (response.isSuccessful) Resource.Success(Unit)
-        else Resource.Error(parseErrorBody(response, defaultError))
+        else response.toResourceError(gson, defaultError)
     } catch (e: CancellationException) { throw e }catch (e: Exception) {
-        Resource.Error(e.localizedMessage ?: "Lỗi kết nối mạng", e)
+        Resource.Error(e.networkMessage(), e)
     }
 
     /** Best-effort GET /api/users/me for the just-issued [accessToken]. Returns
@@ -340,16 +342,5 @@ class AuthRepositoryImpl(
         _currentUser.value = null
     }
 
-    private fun parseErrorBody(response: Response<*>, defaultMessage: String): String {
-        return try {
-            response.errorBody()
-                ?.string()
-                ?.takeIf { it.isNotBlank() }
-                ?.let { gson.fromJson(it, ApiErrorResponse::class.java).resolvedMessage() }
-                ?: defaultMessage
-        } catch (e: CancellationException) { throw e }catch (e: Exception) {
-            defaultMessage
-        }
-    }
     override fun notifySessionExpired() = clearSession()
 }

@@ -1,5 +1,6 @@
 package com.carled.app.data.ble
 
+import com.carled.app.core.common.userError
 import com.carled.app.domain.model.TelemetryEvent
 import com.carled.app.domain.model.ble.ConnectionState
 import kotlinx.coroutines.CoroutineStart
@@ -55,7 +56,9 @@ class FirmwareBleClient(private val manager: CarLedBleManager) {
 
     fun start(mac: String, token: String, requestId: String) {
         check(isConnected(mac)) { "Thiết bị đã mất kết nối Bluetooth." }
-        require(token.matches(Regex("[0-9a-f]{64}"))) { "Token cập nhật không hợp lệ." }
+        require(token.matches(Regex("[0-9a-f]{64}"))) {
+            userError("Không thể bắt đầu cập nhật. Hãy thử lại.", "Token cập nhật không hợp lệ.")
+        }
         manager.sendJson(
             JSONObject().put("command", "ota_start").put("token", token).put("request_id", requestId).toString()
         )

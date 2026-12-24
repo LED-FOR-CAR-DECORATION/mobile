@@ -1,5 +1,7 @@
 package com.carled.app.presentation.screens.main
 
+import com.carled.app.core.common.userMessage
+import com.carled.app.core.common.userText
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -239,7 +241,7 @@ fun MirageHomeScreen(
             projectingReelName = null
             reelFeedback = result.fold(
                 onSuccess = { it },
-                onFailure = { it.message ?: "Không thể chiếu cuộn ảnh." }
+                onFailure = { it.userMessage("Không thể chiếu cuộn ảnh. Hãy thử lại.") }
             )
         }
     }
@@ -1045,7 +1047,7 @@ fun MirageHomeScreen(
                     enabled = !renaming,
                     singleLine = true,
                     label = { Text("Tên thiết bị") },
-                    supportingText = { Text("Tối đa 29 byte UTF-8 · Lưu trực tiếp trên LED") }
+                    supportingText = { Text(userText("Tối đa 29 ký tự (ít hơn nếu có dấu)", "Tối đa 29 byte UTF-8 · Lưu trực tiếp trên LED")) }
                 )
                 renameError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
@@ -1068,7 +1070,7 @@ fun MirageHomeScreen(
                             renameError = if (e is kotlinx.coroutines.TimeoutCancellationException) {
                                 "LED chưa xác nhận. Kiểm tra kết nối và cập nhật firmware LED."
                             } else {
-                                e.message ?: "Không đổi được tên"
+                                e.userMessage("Không đổi được tên. Hãy thử lại.")
                             }
                         } finally {
                             renaming = false
@@ -1083,7 +1085,12 @@ fun MirageHomeScreen(
         onDismissRequest = { help = false },
         title = { Text("Kết nối Bluetooth") },
         text = {
-            Text("Bật nguồn LED và Bluetooth trên điện thoại. Android 12 trở lên cần quyền Thiết bị ở gần; Android cũ hơn cần quyền Vị trí để quét BLE. Đặt điện thoại gần LED rồi chọn Thêm thiết bị. Điều khiển BLE không cần Internet.")
+            Text(
+                userText(
+                    "Bật nguồn LED và Bluetooth trên điện thoại. Khi được hỏi, hãy cho phép ứng dụng tìm Thiết bị ở gần (máy cũ hơn sẽ hỏi quyền Vị trí). Đặt điện thoại gần LED rồi chọn Thêm thiết bị. Điều khiển LED không cần Internet.",
+                    "Bật nguồn LED và Bluetooth trên điện thoại. Android 12 trở lên cần quyền Thiết bị ở gần; Android cũ hơn cần quyền Vị trí để quét BLE. Đặt điện thoại gần LED rồi chọn Thêm thiết bị. Điều khiển BLE không cần Internet."
+                )
+            )
         },
         confirmButton = { TextButton(onClick = { help = false }) { Text("Đã hiểu") } }
     )

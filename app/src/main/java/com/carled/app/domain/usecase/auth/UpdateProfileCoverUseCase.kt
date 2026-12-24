@@ -1,5 +1,6 @@
 package com.carled.app.domain.usecase.auth
 
+import com.carled.app.core.common.userError
 import com.carled.app.core.common.Resource
 import com.carled.app.domain.model.User
 import com.carled.app.domain.repository.AuthRepository
@@ -12,7 +13,9 @@ class UpdateProfileCoverUseCase(private val repository: AuthRepository) {
     suspend operator fun invoke(cover: String?): Resource<User> {
         val normalizedCover = cover?.trim()?.ifBlank { null }
         if (normalizedCover != null && !isValidImageUrl(normalizedCover)) {
-            return Resource.Error("Đường dẫn ảnh bìa không hợp lệ (HTTP/HTTPS, tối đa 255 ký tự).")
+            return Resource.Error(
+                userError("Không dùng được ảnh bìa này. Hãy chọn ảnh khác.", "Đường dẫn ảnh bìa không hợp lệ (HTTP/HTTPS, tối đa 255 ký tự).")
+            )
         }
         return repository.updateProfileCover(normalizedCover)
     }

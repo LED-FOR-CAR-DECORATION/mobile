@@ -1,5 +1,7 @@
 package com.carled.app.data.repository
 
+import com.carled.app.core.common.ledError
+import com.carled.app.core.common.userError
 import android.util.Log
 import com.carled.app.data.ble.BleProtocolHelper
 import com.carled.app.data.ble.CarLedBleManager
@@ -118,7 +120,10 @@ class BleDeviceRepositoryImpl(
                             Log.w(TAG, "Từ chối kết nối: MAC ${state.deviceAddress} không thuộc tài khoản hiện tại.")
                             suppressNextDisconnected = true
                             _connectionState.value = ConnectionState.Error(
-                                "Thiết bị BLE này không thuộc tài khoản của bạn. Vui lòng quét mã QR để thêm thiết bị trước."
+                                userError(
+                                    "LED này chưa có trong tài khoản của bạn. Hãy quét mã QR để thêm.",
+                                    "Thiết bị BLE này không thuộc tài khoản của bạn. Vui lòng quét mã QR để thêm thiết bị trước."
+                                )
                             )
                             bleManager.disconnect()
                         }
@@ -472,7 +477,7 @@ class BleDeviceRepositoryImpl(
             try {
                 bleManager.sendJson(BleProtocolHelper.buildSlotCatalogJson(requestId))
                 val res = reply.await()
-                check(res.error.isBlank()) { res.error }
+                check(res.error.isBlank()) { ledError(res.error, technical = res.error) }
                 res.customSlots
             } finally {
                 reply.cancel()
@@ -501,7 +506,7 @@ class BleDeviceRepositoryImpl(
             try {
                 bleManager.sendJson(BleProtocolHelper.buildSlotClearJson(slotWireName, requestId))
                 val res = reply.await()
-                check(res.error.isBlank()) { res.error }
+                check(res.error.isBlank()) { ledError(res.error, technical = res.error) }
                 res.customSlots
             } finally {
                 reply.cancel()

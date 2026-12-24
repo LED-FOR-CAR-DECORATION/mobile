@@ -1,5 +1,6 @@
 package com.carled.app.presentation.screens.reel
 
+import com.carled.app.core.common.ledError
 import com.carled.app.data.local.ImageReel
 import com.carled.app.data.repository.BleDeviceRepositoryImpl
 import com.carled.app.domain.model.TelemetryEvent
@@ -91,7 +92,7 @@ object ImageReelProjector {
                         "Đang chiếu cuộn \"${reel.name}\" (${reel.slides.size} ảnh · ${reel.intervalSeconds}s/ảnh)."
                     )
                     is TelemetryEvent.UploadError -> Result.failure(
-                        IllegalStateException("LED báo lỗi: ${result.error}")
+                        IllegalStateException(ledError(result.error))
                     )
                     else -> Result.failure(IllegalStateException("Không xác nhận được từ LED."))
                 }
