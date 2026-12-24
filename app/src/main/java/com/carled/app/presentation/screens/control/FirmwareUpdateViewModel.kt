@@ -31,7 +31,7 @@ data class FirmwareUpdateState(
 )
 
 private const val DOWNLOADING_OFFLINE =
-    "LED đang tải firmware và tạm tắt Bluetooth để tải nhanh hơn. Ứng dụng sẽ tự kết nối lại khi xong."
+    "LED đang tải firmware. Vui lòng theo dõi tiến trình trên màn hình LED. Ứng dụng sẽ tự kết nối lại sau khi hoàn thành cập nhật."
 
 class FirmwareUpdateViewModel(
     private val deviceId: Long,
