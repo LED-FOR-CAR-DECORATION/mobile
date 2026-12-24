@@ -617,43 +617,43 @@ fun MirageHomeScreen(
                                                 }
                                             }
 
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .guideTarget(GuideTargetId.HOME_DEVICE_ACTIONS),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            HomeDeviceQuickAction(
-                                                label = "Thêm thiết bị",
-                                                icon = {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Add,
-                                                        contentDescription = null,
-                                                        tint = Ink,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                },
-                                                onClick = openClaimDevice,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            HomeDeviceQuickAction(
-                                                label = "Danh sách LED",
-                                                icon = {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Devices,
-                                                        contentDescription = null,
-                                                        tint = GreenDark,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                },
-                                                onClick = {
-                                                    deviceDrawerPrompt = null
-                                                    pendingLedAction = null
-                                                    showDeviceDrawer = true
-                                                },
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .guideTarget(GuideTargetId.HOME_DEVICE_ACTIONS),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                HomeDeviceQuickAction(
+                                                    label = "Thêm thiết bị",
+                                                    icon = {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Add,
+                                                            contentDescription = null,
+                                                            tint = Ink,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    },
+                                                    onClick = openClaimDevice,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                HomeDeviceQuickAction(
+                                                    label = "Danh sách LED",
+                                                    icon = {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Devices,
+                                                            contentDescription = null,
+                                                            tint = GreenDark,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        deviceDrawerPrompt = null
+                                                        pendingLedAction = null
+                                                        showDeviceDrawer = true
+                                                    },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
                                         }
                                     }
                                 }
