@@ -30,6 +30,9 @@ data class FirmwareUpdateState(
     val completed: Boolean = false
 )
 
+private const val DOWNLOADING_OFFLINE =
+    "LED đang tải firmware và tạm tắt Bluetooth để tải nhanh hơn. Ứng dụng sẽ tự kết nối lại khi xong."
+
 class FirmwareUpdateViewModel(
     private val deviceId: Long,
     private val mac: String,
@@ -124,19 +127,23 @@ class FirmwareUpdateViewModel(
     ) = coroutineScope {
         var deviceError: String? = null
         var rebooting = false
+        // The LED turns Bluetooth off to download faster and returns only after restarting.
+        var bluetoothOff = false
         val statuses = launch(start = CoroutineStart.UNDISPATCHED) {
             ble.events.collect { event ->
                 if (event is TelemetryEvent.OtaStatus && event.requestId == pending.requestId && ble.isConnected(mac)) {
                     when (event.state) {
                         "error" -> deviceError = event.error.ifBlank { "unknown" }
                         "rebooting" -> rebooting = true
+                        "bluetooth_off" -> { rebooting = true; bluetoothOff = true }
                     }
                     _state.update {
                         it.copy(
-                            progress = event.progress,
+                            progress = event.progress.takeUnless { bluetoothOff },
                             message = when (event.state) {
                                 "starting" -> "Đang bắt đầu cập nhật…"
                                 "downloading" -> "Thiết bị đang tải firmware…"
+                                "bluetooth_off" -> DOWNLOADING_OFFLINE
                                 "rebooting" -> "Thiết bị đang khởi động lại…"
                                 else -> it.message
                             }
@@ -159,7 +166,7 @@ class FirmwareUpdateViewModel(
                         error(ledUpdateError(it))
                     }
                     if (!ble.isConnected(mac)) {
-                        _state.update { it.copy(message = "Đang kết nối lại Bluetooth để xác minh…") }
+                        _state.update { it.copy(message = if (bluetoothOff) DOWNLOADING_OFFLINE else "Đang kết nối lại Bluetooth để xác minh…") }
                         try {
                             ble.reconnect(mac)
                         } catch (_: TimeoutCancellationException) {
