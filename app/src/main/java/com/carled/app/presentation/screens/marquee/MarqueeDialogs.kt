@@ -180,7 +180,7 @@ internal fun UnsavedProfileChangesDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         WindowFrame(
-            title = "Unsaved change detected",
+            title = "Có thay đổi chưa lưu",
             onClose = if (!busy) onDismiss else null,
             modifier = Modifier
                 .fillMaxWidth(0.92f)
@@ -196,9 +196,9 @@ internal fun UnsavedProfileChangesDialog(
             ) {
                 Text(
                     text = if (isExistingProfile) {
-                        "Unsaved change detected in this profile. Discard changes or save them to the existing profile?"
+                        "Mẫu chữ này có thay đổi chưa lưu. Bạn muốn bỏ qua hay lưu thay đổi?"
                     } else {
-                        "Unsaved change detected. Discard changes or save as a new profile?"
+                        "Có thay đổi chưa lưu. Bạn muốn bỏ qua hay lưu mẫu chữ mới?"
                     },
                     color = Ink,
                     fontSize = 13.sp,
@@ -209,7 +209,7 @@ internal fun UnsavedProfileChangesDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     HardButton(
-                        text = "Discard",
+                        text = "Bỏ qua",
                         onClick = onDiscard,
                         enabled = !busy,
                         filled = false,
@@ -217,7 +217,7 @@ internal fun UnsavedProfileChangesDialog(
                         modifier = Modifier.weight(1f).height(44.dp)
                     )
                     HardButton(
-                        text = if (isExistingProfile) "Lưu thay đổi profile" else "Lưu profile mới",
+                        text = if (isExistingProfile) "Lưu thay đổi" else "Lưu mẫu chữ",
                         onClick = onSave,
                         enabled = !busy && canSave,
                         filled = true,
@@ -365,7 +365,7 @@ internal fun MarqueeProfileDialogs(
                             }
                         }
                         if (profiles.entries.isEmpty()) {
-                            Text("Chưa có profile chữ.", color = Ink, fontSize = 12.sp)
+                            Text("Chưa có mẫu chữ.", color = Ink, fontSize = 12.sp)
                         }
                         profiles.error?.let {
                             Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
@@ -455,7 +455,7 @@ internal fun MarqueeProfileDialogs(
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
             WindowFrame(
-                title = if (updating) "Đổi tên profile" else "Lưu profile mới",
+                title = if (updating) "Đổi tên mẫu chữ" else "Tạo mẫu chữ mới",
                 onClose = { if (!profiles.busy) onDismissSaving() },
                 modifier = Modifier
                     .fillMaxWidth(0.9f)
@@ -478,7 +478,7 @@ internal fun MarqueeProfileDialogs(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = if (updating) "Đặt tên mới cho profile đang dùng." else "Đặt tên cho profile mới, lưu nội dung, màu, cỡ chữ, hiệu ứng và tốc độ hiện tại.",
+                            text = if (updating) "Đặt tên mới cho mẫu chữ đang dùng." else "Đặt tên cho mẫu chữ mới, lưu nội dung, màu, cỡ chữ, hiệu ứng và tốc độ hiện tại.",
                             color = MirageMuted,
                             fontSize = 12.sp
                         )
@@ -486,7 +486,7 @@ internal fun MarqueeProfileDialogs(
                     HardTextField(
                         value = dialogNameInput,
                         onValueChange = onDialogNameChange,
-                        label = "Tên profile",
+                        label = "Tên mẫu chữ",
                         enabled = !profiles.busy,
                         modifier = Modifier.fillMaxWidth().testTag("profileNameDialogField")
                     )
@@ -502,6 +502,51 @@ internal fun MarqueeProfileDialogs(
                         enabled = dialogNameInput.isNotBlank() && !profiles.busy,
                         shadowOffset = 3.dp,
                         modifier = Modifier.fillMaxWidth().height(48.dp).testTag("confirmSaveProfileButton")
+                    )
+                }
+            }
+        }
+    }
+
+    deleting?.let { target ->
+        Dialog(
+            onDismissRequest = { if (!profiles.busy) onDismissDelete() },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            WindowFrame(
+                title = "Xóa mẫu chữ?",
+                onClose = { if (!profiles.busy) onDismissDelete() },
+                compact = true,
+                modifier = Modifier
+                    .fillMaxWidth(0.9f)
+                    .widthIn(max = 420.dp)
+                    .padding(16.dp)
+            ) {
+                Text(
+                    text = "Bạn có chắc chắn muốn xóa mẫu chữ \"${target.name}\"?",
+                    color = Ink,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    HardButton(
+                        text = "Hủy",
+                        onClick = onDismissDelete,
+                        enabled = !profiles.busy,
+                        filled = false,
+                        shadowOffset = HardStyle.SmallOffset,
+                        modifier = Modifier.weight(1f).height(42.dp)
+                    )
+                    HardButton(
+                        text = "Xác nhận xóa",
+                        onClick = { onConfirmDelete(target) },
+                        enabled = !profiles.busy,
+                        filled = true,
+                        shadowOffset = HardStyle.SmallOffset,
+                        modifier = Modifier.weight(1f).height(42.dp)
                     )
                 }
             }

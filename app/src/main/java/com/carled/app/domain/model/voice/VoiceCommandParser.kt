@@ -69,11 +69,13 @@ sealed interface VoiceCommand {
 
     data class ProjectTextProfileByIndex(
         val index: Int,
+        val durationSeconds: Int? = null,
         override val rawTranscript: String
     ) : VoiceCommand
 
     data class ProjectTextProfileByQuery(
         val query: String,
+        val durationSeconds: Int? = null,
         override val rawTranscript: String
     ) : VoiceCommand
 
@@ -138,7 +140,7 @@ object VoiceCommandParser {
     )
 
     private val EXPLICIT_LED_TARGET_REGEX = Regex(
-        "(?:^|\\s)(?:len\\s+(?:bang\\s+|tam\\s+|den\\s+)?(?:led|man\\s+hinh|thiet\\s+bi)|len\\s+led|len\\s+den|len\\s+bang|chieu\\s+len|len$)(?:\\s+(?:di|nhe|nha|giup|voi))?$"
+        "(?:^|\\s)(?:len\\s+(?:bang\\s+|tam\\s+|den\\s+)?(?:led|man\\s+hinh|thiet\\s+bi)|len\\s+led|len\\s+den|len\\s+bang|chieu\\s+len|len$)(?:\\s+(?:di|nhe|nha|giup|voi))?(?:$|\\s+(?:trong|khoang|tam|khong\\s+gioi\\s+han|vinh\\s+vien|\\d+\\s*(?:giay|s|phut)))"
     )
 
     private val TRAILING_LED_NOISE_REGEX = Regex(
@@ -150,7 +152,7 @@ object VoiceCommandParser {
     )
 
     private val REEL_PREFIX_REGEX = Regex(
-        "^(?:(?:danh\\s+sach\\s+)?(?:cuon\\s+anh|cuon\\s+hinh|cuon)\\s*)+"
+        "^(?:(?:danh\\s+sach\\s+)?(?:cuon\\s+anh|cuon\\s+hinh|cuon|slide\\s+anh|slideshow|trinh\\s+chieu)\\s*)+"
     )
 
     private val GALLERY_PREFIX_REGEX = Regex(
@@ -159,6 +161,22 @@ object VoiceCommandParser {
 
     private val INDEX_NUMBER_REGEX = Regex("(?:^|\\s)(?:so|thu|no|#)?\\s*(\\d+)(?:\\s|$)")
     private val ANY_NUMBER_REGEX = Regex("(\\d+)")
+    private val PURE_DIGIT_INDEX_REGEX = Regex("^(?:so|thu|no|#)?\\s*(\\d+)$")
+    private val UNLIMITED_DURATION_REGEX = Regex(
+        "(?:\\s+(?:trong|voi|che\\s+do))?\\s+(?:khong\\s+gioi\\s+han(?:\\s+thoi\\s+gian)?|vinh\\s+vien|mai\\s+mai|lien\\s+tuc)$"
+    )
+    private val DIGIT_MIN_SEC_DURATION_REGEX = Regex(
+        "(?:^|\\s)(?:trong\\s+(?:vong\\s+)?|khoang\\s+|tam\\s+)?(\\d+)\\s*phut(?:\\s+(\\d+)\\s*(?:giay|s))?\\s*$"
+    )
+    private val DIGIT_SEC_DURATION_REGEX = Regex(
+        "(?:^|\\s)(?:trong\\s+(?:vong\\s+)?|khoang\\s+|tam\\s+)?(\\d+)\\s*(?:giay|s)\\s*$"
+    )
+    private val HALF_MINUTE_DURATION_REGEX = Regex(
+        "(?:^|\\s)(?:trong\\s+(?:vong\\s+)?|khoang\\s+|tam\\s+)?nua\\s+phut\\s*$"
+    )
+    private val ONE_AND_HALF_MINUTE_REGEX = Regex(
+        "(?:^|\\s)(?:trong\\s+(?:vong\\s+)?|khoang\\s+|tam\\s+)?(?:1|mot)\\s+phut\\s+ruoi\\s*$"
+    )
 
     private val POWER_ON_REGEX = Regex(
         "^(?:bat|mo)\\s+(?:nguon\\s+)?(?:bang\\s+|tam\\s+)?(?:den\\s+led|led|den)(?:\\s+(?:len|di|nhe|nha))?$"
@@ -186,7 +204,7 @@ object VoiceCommandParser {
         "mau chu", "profile", "pro file", "text", "van ban", "chu chay", "chu so"
     )
     private val REEL_KEYWORDS = listOf(
-        "cuon anh", "cuon hinh", "cuon"
+        "cuon anh", "cuon hinh", "cuon", "slide anh", "slideshow", "trinh chieu"
     )
     private val IMAGE_KEYWORDS = listOf(
         "hinh anh", "hinh", "anh", "nhan vat", "character", "thiet ke", "ban ve", "diy"
@@ -331,7 +349,7 @@ object VoiceCommandParser {
             if (VEHICLE_SLOTS_KEYWORDS.any { body == it }) {
                 return VoiceCommand.OpenVehicleSlotsScreen(rawTranscript)
             }
-            if (REEL_KEYWORDS.any { body == it } || body == "danh sach cuon anh") {
+            if (REEL_KEYWORDS.any { startsWithWholePhrase(body, it) } || startsWithWholePhrase(body, "danh sach cuon")) {
                 return VoiceCommand.OpenImageReelsScreen(rawTranscript)
             }
             if (COMMISSION_KEYWORDS.any { body == it }) {
@@ -380,32 +398,42 @@ object VoiceCommandParser {
         val mentionsImage = IMAGE_KEYWORDS.any { containsWholePhrase(body, it) }
 
         if (mentionsReel) {
-            val number = extractSpokenOrDigitNumber(body)
-            if (number != null && number > 0) {
-                return VoiceCommand.ProjectImageReelByIndex(number, rawTranscript)
-            }
-            val cleanedQuery = body
+            val afterPrefix = body
                 .replace(REEL_PREFIX_REGEX, "")
                 .replace(Regex("^(?:ten\\s+|la\\s+|cua\\s+)+"), "")
                 .trim()
-            return if (cleanedQuery.isNotEmpty()) {
-                VoiceCommand.ProjectImageReelByQuery(cleanedQuery, rawTranscript)
+            val pureIndex = extractPureIndex(afterPrefix)
+            if (pureIndex != null && pureIndex > 0) {
+                return VoiceCommand.ProjectImageReelByIndex(pureIndex, rawTranscript)
+            }
+            return if (afterPrefix.isNotEmpty()) {
+                VoiceCommand.ProjectImageReelByQuery(afterPrefix, rawTranscript)
             } else {
                 null
             }
         }
 
         if (mentionsProfile && !mentionsImage) {
-            val number = extractSpokenOrDigitNumber(body)
-            if (number != null && number > 0) {
-                return VoiceCommand.ProjectTextProfileByIndex(number, rawTranscript)
-            }
-            val cleanedQuery = body
+            val (bodyWithoutDuration, durationSeconds) = extractDurationClause(body)
+            val cleanedBody = bodyWithoutDuration.replace(TRAILING_LED_NOISE_REGEX, "").trim()
+            val afterPrefix = cleanedBody
                 .replace(PROFILE_PREFIX_REGEX, "")
                 .replace(Regex("^(?:ten\\s+|la\\s+|cua\\s+)+"), "")
                 .trim()
-            return if (cleanedQuery.isNotEmpty()) {
-                VoiceCommand.ProjectTextProfileByQuery(cleanedQuery, rawTranscript)
+            val pureIndex = extractPureIndex(afterPrefix)
+            if (pureIndex != null && pureIndex > 0) {
+                return VoiceCommand.ProjectTextProfileByIndex(
+                    index = pureIndex,
+                    durationSeconds = durationSeconds,
+                    rawTranscript = rawTranscript
+                )
+            }
+            return if (afterPrefix.isNotEmpty()) {
+                VoiceCommand.ProjectTextProfileByQuery(
+                    query = afterPrefix,
+                    durationSeconds = durationSeconds,
+                    rawTranscript = rawTranscript
+                )
             } else {
                 null
             }
@@ -463,6 +491,111 @@ object VoiceCommandParser {
         }
         return null
     }
+
+    private fun extractPureIndex(normalizedRemainder: String): Int? {
+        val trimmed = normalizedRemainder.trim()
+        if (trimmed.isEmpty()) return null
+        PURE_DIGIT_INDEX_REGEX.matchEntire(trimmed)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let {
+            return it
+        }
+        val withoutMarker = trimmed.replace(Regex("^(?:so|thu|no|#)\\s+"), "").trim()
+        return parseSpokenVietnameseNumber(withoutMarker)
+    }
+
+    internal fun extractDurationClause(normalizedText: String): Pair<String, Int?> {
+        var working = normalizedText.replace(TRAILING_LED_NOISE_REGEX, "").trim()
+
+        // Explicit unlimited / forever suffix (e.g. "không giới hạn", "vĩnh viễn")
+        if (UNLIMITED_DURATION_REGEX.containsMatchIn(working)) {
+            working = working.replace(UNLIMITED_DURATION_REGEX, "").replace(TRAILING_LED_NOISE_REGEX, "").trim()
+            return working to null
+        }
+
+        // "1 phút rưỡi" / "một phút rưỡi" -> 90s
+        ONE_AND_HALF_MINUTE_REGEX.find(working)?.let { match ->
+            val stripped = working.removeRange(match.range).replace(TRAILING_LED_NOISE_REGEX, "").trim()
+            return stripped to 90
+        }
+
+        // "nửa phút" -> 30s
+        HALF_MINUTE_DURATION_REGEX.find(working)?.let { match ->
+            val stripped = working.removeRange(match.range).replace(TRAILING_LED_NOISE_REGEX, "").trim()
+            return stripped to 30
+        }
+
+        // Digit minutes + optional seconds: "trong 1 phút 30 giây", "2 phút"
+        DIGIT_MIN_SEC_DURATION_REGEX.find(working)?.let { match ->
+            val mins = match.groupValues[1].toIntOrNull()
+            val secs = match.groupValues[2].toIntOrNull() ?: 0
+            if (mins != null && (mins > 0 || secs > 0)) {
+                val total = (mins * 60 + secs).coerceIn(1, MAX_DURATION_SECONDS)
+                val stripped = working.removeRange(match.range).replace(TRAILING_LED_NOISE_REGEX, "").trim()
+                return stripped to total
+            }
+        }
+
+        // Digit seconds: "trong 15 giây", "10 giây", "30s"
+        DIGIT_SEC_DURATION_REGEX.find(working)?.let { match ->
+            val secs = match.groupValues[1].toIntOrNull()
+            if (secs != null && secs > 0) {
+                val stripped = working.removeRange(match.range).replace(TRAILING_LED_NOISE_REGEX, "").trim()
+                return stripped to secs.coerceIn(1, MAX_DURATION_SECONDS)
+            }
+        }
+
+        // Spoken Vietnamese number + unit at the end: "trong mười lăm giây", "năm giây", "hai phút"
+        val unitMatch = Regex("\\s+(giay|phut)$").find(working)
+        if (unitMatch != null) {
+            val unit = unitMatch.groupValues[1]
+            val beforeUnit = working.substring(0, unitMatch.range.first).trim()
+            val tokens = beforeUnit.split(' ').filter { it.isNotBlank() }
+            // Try longest trailing spoken number phrase (up to 3 words, e.g. "hai muoi lam")
+            for (len in min(3, tokens.size) downTo 1) {
+                val candidatePhrase = tokens.takeLast(len).joinToString(" ")
+                val value = parseSpokenVietnameseNumber(candidatePhrase)
+                if (value != null && value > 0) {
+                    val prefixTokens = tokens.dropLast(len).toMutableList()
+                    if (prefixTokens.lastOrNull() == "vong" && prefixTokens.getOrNull(prefixTokens.size - 2) == "trong") {
+                        prefixTokens.removeAt(prefixTokens.lastIndex)
+                        prefixTokens.removeAt(prefixTokens.lastIndex)
+                    } else if (prefixTokens.lastOrNull() in setOf("trong", "khoang", "tam")) {
+                        prefixTokens.removeAt(prefixTokens.lastIndex)
+                    }
+                    val total = (if (unit == "phut") value * 60 else value).coerceIn(1, MAX_DURATION_SECONDS)
+                    val stripped = prefixTokens.joinToString(" ").replace(TRAILING_LED_NOISE_REGEX, "").trim()
+                    return stripped to total
+                }
+            }
+        }
+
+        return working to null
+    }
+
+    private fun parseSpokenVietnameseNumber(phrase: String): Int? {
+        val clean = phrase.trim()
+        if (clean.isEmpty()) return null
+        clean.toIntOrNull()?.let { return it }
+        VIETNAMESE_NUMBER_WORDS.firstOrNull { it.first == clean }?.let { return it.second }
+
+        // Handle compound 21..99 such as "hai muoi lam", "ba muoi nam", "bon muoi hai"
+        val tensPairs = listOf(
+            "hai muoi" to 20, "ba muoi" to 30, "bon muoi" to 40, "nam muoi" to 50,
+            "sau muoi" to 60, "bay muoi" to 70, "tam muoi" to 80, "chin muoi" to 90
+        )
+        val unitPairs = mapOf(
+            "mot" to 1, "hai" to 2, "ba" to 3, "bon" to 4, "tu" to 4,
+            "nam" to 5, "lam" to 5, "sau" to 6, "bay" to 7, "tam" to 8, "chin" to 9
+        )
+        for ((tensWord, tensVal) in tensPairs) {
+            if (clean.startsWith("$tensWord ")) {
+                val unitPart = clean.removePrefix("$tensWord ").trim()
+                unitPairs[unitPart]?.let { return tensVal + it }
+            }
+        }
+        return null
+    }
+
+    private const val MAX_DURATION_SECONDS = 300
 
     fun findBestCharacter(
         query: String,

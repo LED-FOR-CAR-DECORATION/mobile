@@ -16,6 +16,7 @@ import com.carled.app.data.local.TextProfileStore
 import com.carled.app.data.local.UserPreferences
 import com.carled.app.data.media.GifFrameDecoder
 import com.carled.app.domain.model.CustomerOwnedCharacterResponse
+import com.carled.app.domain.model.LedMode
 import com.carled.app.domain.model.MarqueeLayout
 import com.carled.app.domain.model.ServerTextProfilePlanProvider
 import com.carled.app.domain.model.TelemetryEvent
@@ -30,6 +31,7 @@ import com.carled.app.domain.usecase.ble.BleUseCases
 import com.carled.app.presentation.screens.main.PixelDraft
 import com.carled.app.presentation.screens.main.PixelDraftStore
 import com.carled.app.presentation.screens.marquee.MarqueeViewModel
+import com.carled.app.presentation.screens.marquee.QuickProjection
 import com.carled.app.presentation.screens.reel.ImageReelProjector
 import com.carled.app.presentation.screens.upload.PhotoFit
 import com.carled.app.presentation.screens.upload.PhotoRasterizer
@@ -37,6 +39,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -113,6 +117,21 @@ class VoiceLedCommandExecutor(
 
     private val bleConnectMutex = Mutex()
     private val rasterizedCache = object : LruCache<String, RasterizedPayload>(8) {}
+
+    private data class VoiceRestoreTarget(val mode: LedMode, val speed: Int)
+    private val timedProjectionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
+    private var activeTextTimerJob: Job? = null
+    @Volatile
+    private var activeRestoreTarget: VoiceRestoreTarget? = null
+
+    private fun cancelActiveTextTimer(clearRestoreTarget: Boolean = true) {
+        activeTextTimerJob?.cancel()
+        activeTextTimerJob = null
+        if (clearRestoreTarget) {
+            activeRestoreTarget = null
+        }
+    }
 
     /**
      * Silently warms up owned-character cache, owned-device MAC list, and connects to whichever
@@ -234,7 +253,13 @@ class VoiceLedCommandExecutor(
 
                 // --- Project onto LED ---
                 is VoiceCommand.ProjectTextProfileByIndex ->
-                    executeTextProfileByIndex(userId, command.index, command.rawTranscript, onProgress)
+                    executeTextProfileByIndex(
+                        userId = userId,
+                        oneBasedIndex = command.index,
+                        durationSeconds = command.durationSeconds,
+                        transcript = command.rawTranscript,
+                        onProgress = onProgress
+                    )
 
                 is VoiceCommand.ProjectTextProfileByQuery ->
                     executeTextProfileByQuery(
@@ -364,6 +389,7 @@ class VoiceLedCommandExecutor(
     private suspend fun executeTextProfileByIndex(
         userId: String,
         oneBasedIndex: Int,
+        durationSeconds: Int?,
         transcript: String,
         onProgress: (VoiceExecutionProgress) -> Unit
     ): VoiceExecutionResult {
@@ -378,7 +404,13 @@ class VoiceLedCommandExecutor(
             )
         }
         val profile = profiles[oneBasedIndex - 1]
-        return sendTextProfileToLed(profile, "Mẫu chữ số $oneBasedIndex (${profile.name})", transcript, onProgress)
+        return sendTextProfileToLed(
+            profile = profile,
+            displayLabel = "Mẫu chữ số $oneBasedIndex (${profile.name})",
+            durationSeconds = durationSeconds,
+            transcript = transcript,
+            onProgress = onProgress
+        )
     }
 
     private suspend fun executeTextProfileByQuery(
@@ -391,14 +423,23 @@ class VoiceLedCommandExecutor(
         if (profiles.isEmpty()) {
             return VoiceExecutionResult.Failure("Bạn chưa lưu Mẫu chữ nào trên điện thoại.", primary.rawTranscript)
         }
-        val best = bestProfileAcrossCandidates(
-            commands.map { it.rawTranscript to it.query },
-            profiles
-        ) ?: return VoiceExecutionResult.Failure(
+        val best = commands.mapNotNull { cmd ->
+            VoiceCommandParser.findBestTextProfile(cmd.query, profiles)?.let { match ->
+                Triple(cmd, match, match.score)
+            }
+        }.maxByOrNull { it.third } ?: return VoiceExecutionResult.Failure(
             "Không tìm thấy Mẫu chữ nào khớp với \"${primary.query}\".",
             primary.rawTranscript
         )
-        return sendTextProfileToLed(best.match.item, "Mẫu chữ \"${best.match.item.name}\"", best.transcript, onProgress)
+        val matchedCmd = best.first
+        val matchedProfile = best.second.item
+        return sendTextProfileToLed(
+            profile = matchedProfile,
+            displayLabel = "Mẫu chữ \"${matchedProfile.name}\"",
+            durationSeconds = matchedCmd.durationSeconds,
+            transcript = matchedCmd.rawTranscript,
+            onProgress = onProgress
+        )
     }
 
     private suspend fun executeGalleryCharacter(
@@ -448,13 +489,23 @@ class VoiceLedCommandExecutor(
         if (reels.isEmpty()) {
             return VoiceExecutionResult.Failure("Bạn chưa tạo cuộn ảnh nào.", transcript)
         }
-        if (oneBasedIndex !in 1..reels.size) {
-            return VoiceExecutionResult.Failure(
+        // Prefer exact default name match (e.g. "Cuộn ảnh 1") since store prepends newest reels;
+        // otherwise fall back to 1-based list position.
+        val targetNames = setOf(
+            "cuon anh $oneBasedIndex",
+            "cuon hinh $oneBasedIndex",
+            "cuon $oneBasedIndex",
+            "cuon anh so $oneBasedIndex"
+        )
+        val matchedByName = reels.firstOrNull {
+            VoiceCommandParser.normalizeVietnamese(it.name) in targetNames
+        }
+        val targetReel = matchedByName ?: reels.getOrNull(oneBasedIndex - 1)
+            ?: return VoiceExecutionResult.Failure(
                 "Hiện bạn có ${reels.size} cuộn ảnh, không tìm thấy cuộn số $oneBasedIndex.",
                 transcript
             )
-        }
-        return sendImageReelToLed(reels[oneBasedIndex - 1], transcript, onProgress)
+        return sendImageReelToLed(targetReel, transcript, onProgress)
     }
 
     private suspend fun executeImageReelByQuery(
@@ -483,13 +534,15 @@ class VoiceLedCommandExecutor(
         transcript: String,
         onProgress: (VoiceExecutionProgress) -> Unit
     ): VoiceExecutionResult {
+        cancelActiveTextTimer()
         ensureBleConnected(onProgress)?.let { return it.copy(resolvedTranscript = transcript) }
-        onProgress(VoiceExecutionProgress.SendingToLed("Đang chiếu cuộn \"${reel.name}\" (${reel.slides.size} ảnh)..."))
+        val slideCount = reel.slides.size.coerceAtMost(ImageReelStore.MAX_SLIDES_PER_REEL)
+        onProgress(VoiceExecutionProgress.SendingToLed("Đang chiếu cuộn \"${reel.name}\" ($slideCount ảnh)..."))
         return ImageReelProjector.project(reel, bleUseCases).fold(
             onSuccess = {
                 VoiceExecutionResult.Success(
                     title = "Đã chiếu cuộn \"${reel.name}\"",
-                    detail = "${reel.slides.size} ảnh · ${reel.intervalSeconds}s/ảnh",
+                    detail = "$slideCount ảnh · ${reel.intervalSeconds}s/ảnh",
                     resolvedTranscript = transcript
                 )
             },
@@ -504,6 +557,7 @@ class VoiceLedCommandExecutor(
         transcript: String,
         onProgress: (VoiceExecutionProgress) -> Unit
     ): VoiceExecutionResult {
+        cancelActiveTextTimer()
         ensureBleConnected(onProgress)?.let { return it.copy(resolvedTranscript = transcript) }
         onProgress(VoiceExecutionProgress.SendingToLed("Đang chiếu bản vẽ \"${draft.name}\"..."))
         val singleReel = ImageReel(
@@ -531,6 +585,7 @@ class VoiceLedCommandExecutor(
         transcript: String,
         onProgress: (VoiceExecutionProgress) -> Unit
     ): VoiceExecutionResult {
+        cancelActiveTextTimer()
         ensureBleConnected(onProgress)?.let { return it.copy(resolvedTranscript = transcript) }
         onProgress(VoiceExecutionProgress.SendingToLed(if (on) "Đang bật bảng LED..." else "Đang tắt bảng LED..."))
         bleUseCases.sendPowerCommand(on)
@@ -581,6 +636,7 @@ class VoiceLedCommandExecutor(
         transcript: String,
         onProgress: (VoiceExecutionProgress) -> Unit
     ): VoiceExecutionResult {
+        cancelActiveTextTimer()
         ensureBleConnected(onProgress)?.let { return it.copy(resolvedTranscript = transcript) }
         onProgress(VoiceExecutionProgress.SendingToLed("Đang xóa màn hình LED..."))
         bleUseCases.clearCanvas()
@@ -858,6 +914,7 @@ class VoiceLedCommandExecutor(
     private suspend fun sendTextProfileToLed(
         profile: TextProfile,
         displayLabel: String,
+        durationSeconds: Int?,
         transcript: String,
         onProgress: (VoiceExecutionProgress) -> Unit
     ): VoiceExecutionResult {
@@ -871,7 +928,21 @@ class VoiceLedCommandExecutor(
             return VoiceExecutionResult.Failure("Nội dung của $displayLabel vượt khung 64×32.", transcript)
         }
 
-        onProgress(VoiceExecutionProgress.SendingToLed("Đang chiếu $displayLabel lên LED..."))
+        val clampedSeconds = durationSeconds?.coerceIn(1, MAX_VOICE_TEXT_DURATION_SECONDS)
+        val previousRestore = activeRestoreTarget
+        cancelActiveTextTimer(clearRestoreTarget = clampedSeconds == null)
+
+        val ledBefore = bleUseCases.getLedState().value
+        val restoreTarget = if (clampedSeconds != null) {
+            previousRestore?.let {
+                VoiceRestoreTarget(QuickProjection.restoreModeFor(it.mode, profile.mode), it.speed)
+            } ?: VoiceRestoreTarget(QuickProjection.restoreModeFor(ledBefore.currentMode, profile.mode), ledBefore.speed)
+        } else {
+            null
+        }
+
+        val progressSuffix = clampedSeconds?.let { " ($it giây)" }.orEmpty()
+        onProgress(VoiceExecutionProgress.SendingToLed("Đang chiếu $displayLabel$progressSuffix lên LED..."))
 
         return coroutineScope {
             val ack = async(start = CoroutineStart.UNDISPATCHED) {
@@ -917,9 +988,27 @@ class VoiceLedCommandExecutor(
             if (event is TelemetryEvent.UploadError) {
                 VoiceExecutionResult.Failure(ledError(event.error), transcript)
             } else {
+                if (clampedSeconds != null && restoreTarget != null) {
+                    activeRestoreTarget = restoreTarget
+                    val modeAtShow = bleUseCases.getLedState().value.currentMode
+                    activeTextTimerJob = timedProjectionScope.launch {
+                        delay(clampedSeconds * 1_000L)
+                        val currentMode = bleUseCases.getLedState().value.currentMode
+                        if (QuickProjection.shouldRestore(modeAtShow, currentMode) &&
+                            bleUseCases.getConnectionState().value is ConnectionState.Connected
+                        ) {
+                            runCatching {
+                                bleUseCases.sendModeCommand(restoreTarget.mode, restoreTarget.speed)
+                            }
+                        }
+                        activeRestoreTarget = null
+                        activeTextTimerJob = null
+                    }
+                }
+                val durationLabel = clampedSeconds?.let { "Trong $it giây" } ?: "Không giới hạn"
                 VoiceExecutionResult.Success(
                     title = "Đã chiếu $displayLabel",
-                    detail = "\"$cleanText\"",
+                    detail = "\"$cleanText\" · $durationLabel",
                     resolvedTranscript = transcript
                 )
             }
@@ -931,6 +1020,7 @@ class VoiceLedCommandExecutor(
         transcript: String,
         onProgress: (VoiceExecutionProgress) -> Unit
     ): VoiceExecutionResult {
+        cancelActiveTextTimer()
         val label = character.characterName.ifBlank { character.productName ?: "Nhân vật LED" }
         val delayMs = character.frameDelayMs.coerceIn(1, 65535)
         val cacheKey = "${character.characterId}:${character.previewGifUrl}:$delayMs"
@@ -1054,5 +1144,6 @@ class VoiceLedCommandExecutor(
         private const val DOWNLOAD_TIMEOUT_MS = 20_000L
         private const val MARQUEE_ACK_TIMEOUT_MS = 10_000L
         private const val UPLOAD_ACK_TIMEOUT_MS = 30_000L
+        private const val MAX_VOICE_TEXT_DURATION_SECONDS = 300
     }
 }

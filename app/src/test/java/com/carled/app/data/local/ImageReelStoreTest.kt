@@ -30,28 +30,28 @@ class ImageReelStoreTest {
     )
 
     @Test
-    fun enforcesMaxFiveReelsAndMaxTenSlidesPerReel() {
+    fun enforcesMaxFiveReelsAndMaxThreeSlidesPerReel() {
         val backing = InMemoryReelBacking()
         val store = ImageReelStore(backing) { "user-1" }
 
-        // Reject > 10 slides
+        // Reject > 3 slides
         assertThrows(IllegalArgumentException::class.java) {
             store.save(
                 ImageReel(
                     id = "too-many-slides",
-                    name = "Quá 10 ảnh",
-                    slides = (1..11).map { sampleSlide("s$it") }
+                    name = "Quá 3 ảnh",
+                    slides = (1..4).map { sampleSlide("s$it") }
                 )
             )
         }
 
-        // Save 5 valid reels (10 slides on reel 1)
+        // Save 5 valid reels (3 slides on reel 1)
         store.save(
             ImageReel(
                 id = "r1",
                 name = "Cuộn 1",
                 intervalSeconds = 2,
-                slides = (1..10).map { sampleSlide("s$it") }
+                slides = (1..3).map { sampleSlide("s$it") }
             )
         )
         for (i in 2..5) {
@@ -76,18 +76,18 @@ class ImageReelStoreTest {
             )
         }
 
-        // Updating an existing reel when at limit of 5 still works
+        // Updating an existing reel when at limit of 5 still works (including custom interval seconds)
         store.save(
             ImageReel(
                 id = "r1",
                 name = "Cuộn 1 (đã sửa)",
-                intervalSeconds = 5,
+                intervalSeconds = 15,
                 slides = listOf(sampleSlide("s-updated"))
             )
         )
         assertEquals(5, store.reels().size)
         assertEquals("Cuộn 1 (đã sửa)", store.reelById("r1")?.name)
-        assertEquals(5, store.reelById("r1")?.intervalSeconds)
+        assertEquals(15, store.reelById("r1")?.intervalSeconds)
     }
 
     @Test

@@ -231,7 +231,9 @@ fun MirageMarqueeScreen(
     val triggerSaveProfile: () -> Unit = {
         if (selected != null) {
             if (hasProfileChanges) {
-                vm.saveProfile(selected.name, update = true) {}
+                vm.saveProfile(selected.name, update = true) {
+                    back()
+                }
             }
         } else {
             vm.prepareNewProfile()
@@ -451,11 +453,14 @@ fun MirageMarqueeScreen(
         onConfirmSave = {
             val cleanName = dialogNameInput.trim()
             val pendingTarget = if (saveAfterUnsavedPrompt) pendingSwitchProfile else null
+            val wasRenaming = updating
             vm.saveProfile(cleanName, updating) {
                 saving = false
                 saveAfterUnsavedPrompt = false
                 if (pendingTarget != null) {
                     completeProfileSwitch(pendingTarget)
+                } else if (!wasRenaming) {
+                    back()
                 }
             }
         },

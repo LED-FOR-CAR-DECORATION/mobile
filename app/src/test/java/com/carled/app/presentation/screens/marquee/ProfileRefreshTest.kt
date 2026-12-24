@@ -131,6 +131,6 @@ class ProfileRefreshTest {
         vm.refreshProfiles()
         vm.awaitIdle()
 
-        assertEquals("Không đọc được profile đã lưu. Hãy thử lại.", vm.profiles.value.error)
+        assertEquals("Không đọc được mẫu chữ đã lưu. Hãy thử lại.", vm.profiles.value.error)
     }
 }

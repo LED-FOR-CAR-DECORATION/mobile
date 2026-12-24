@@ -23,8 +23,8 @@ class TextProfileStore(context: Context, accountId: String,
     override fun save(profile: TextProfile) = synchronized(lock) {
         profile.validate()
         val profiles=read()
-        require(profiles.none { it.id != profile.id && it.name.equals(profile.name,ignoreCase=true) }) { "Tên profile đã được sử dụng." }
-        require(profiles.any { it.id==profile.id } || profiles.size < plan().limit) { "Đã đủ ${plan().limit} profile của gói hiện tại. Xóa bớt hoặc mở rộng gói." }
+        require(profiles.none { it.id != profile.id && it.name.equals(profile.name,ignoreCase=true) }) { "Tên mẫu chữ đã được sử dụng." }
+        require(profiles.any { it.id==profile.id } || profiles.size < plan().limit) { "Đã đủ ${plan().limit} mẫu chữ của gói hiện tại. Xóa bớt hoặc mở rộng gói." }
         // Updates remain available after a downgrade; no saved profile is removed automatically.
         write(listOf(profile) + profiles.filterNot { it.id==profile.id })
     }
@@ -33,7 +33,7 @@ class TextProfileStore(context: Context, accountId: String,
         val array=JSONArray()
         profiles.forEach { p -> array.put(JSONObject().put("id",p.id).put("name",p.name).put("text",p.text).put("size",p.size)
             .put("speed",p.speed).put("mode",p.mode).put("r",p.r).put("g",p.g).put("b",p.b).put("rainbow",p.rainbow)) }
-        check(prefs.edit().putString(key,array.toString()).commit()) { "Không thể lưu profile trên điện thoại." }
+        check(prefs.edit().putString(key,array.toString()).commit()) { "Không thể lưu mẫu chữ trên điện thoại." }
     }
     companion object { private val lock=Any() }
 }

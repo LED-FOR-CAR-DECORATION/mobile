@@ -27,7 +27,7 @@ fun TextProfilesPanel(vm: MarqueeViewModel, contentValid: Boolean) {
     val editable = profiles.loaded && !profiles.busy && !textState.isSending
     val selected = profiles.entries.firstOrNull { it.id == profiles.selectedId }
 
-    DeviceSection(title = "Profile chữ · ${profiles.entries.size}/${profiles.plan.limit}") {
+    DeviceSection(title = "Mẫu chữ · ${profiles.entries.size}/${profiles.plan.limit}") {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -52,7 +52,7 @@ fun TextProfilesPanel(vm: MarqueeViewModel, contentValid: Boolean) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HardButton(
-                    text = "Chọn profile",
+                    text = "Chọn mẫu chữ",
                     onClick = { choosing = true; vm.clearProfileError() },
                     enabled = editable && profiles.entries.isNotEmpty(),
                     filled = false,
@@ -69,7 +69,7 @@ fun TextProfilesPanel(vm: MarqueeViewModel, contentValid: Boolean) {
             }
             if (selected != null) {
                 HardButton(
-                    text = "Cập nhật profile",
+                    text = "Lưu thay đổi",
                     onClick = { updating = true; name = selected.name; saving = true; vm.clearProfileError() },
                     enabled = editable && contentValid,
                     filled = false,
@@ -78,22 +78,22 @@ fun TextProfilesPanel(vm: MarqueeViewModel, contentValid: Boolean) {
                 )
             }
             if (profiles.plan.limit < 20) {
-                TextButton({ upgrade = true }) { Text("Mở rộng gói profile") }
+                TextButton({ upgrade = true }) { Text("Mở rộng gói mẫu chữ") }
             }
             if (profiles.entries.size >= profiles.plan.limit) {
-                Text("Đã đủ slot. Bạn vẫn có thể cập nhật hoặc xóa profile cũ.", color = MirageMuted, fontSize = 12.sp)
+                Text("Đã đủ slot. Bạn vẫn có thể cập nhật hoặc xóa mẫu chữ cũ.", color = MirageMuted, fontSize = 12.sp)
             }
             if (profiles.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             profiles.error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
             if (!profiles.loaded && !profiles.busy) {
-                TextButton(vm::reloadProfiles) { Text("Thử tải lại profile") }
+                TextButton(vm::reloadProfiles) { Text("Thử tải lại mẫu chữ") }
             }
         }
     }
 
     if (choosing) AlertDialog(
         onDismissRequest = { if (!profiles.busy) choosing = false },
-        title = { Text("Profile đã lưu", color = Ink, fontWeight = FontWeight.Bold) },
+        title = { Text("Mẫu chữ đã lưu", color = Ink, fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Chọn để nạp cấu hình, sau đó nhấn Hiển thị trên LED để phát.", color = MirageMuted)
@@ -115,7 +115,7 @@ fun TextProfilesPanel(vm: MarqueeViewModel, contentValid: Boolean) {
                         }
                     }
                 }
-                if (profiles.entries.isEmpty()) Text("Chưa có profile chữ.")
+                if (profiles.entries.isEmpty()) Text("Chưa có mẫu chữ.")
                 profiles.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
@@ -124,23 +124,23 @@ fun TextProfilesPanel(vm: MarqueeViewModel, contentValid: Boolean) {
 
     if (saving) AlertDialog(
         onDismissRequest = { if (!profiles.busy) saving = false },
-        title = { Text(if (updating) "Cập nhật profile" else "Lưu profile mới", color = Ink, fontWeight = FontWeight.Bold) },
+        title = { Text(if (updating) "Cập nhật mẫu chữ" else "Tạo mẫu chữ mới", color = Ink, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                HardTextField(value = name, onValueChange = { name = it.take(40) }, label = "Tên profile", enabled = !profiles.busy, modifier = Modifier.fillMaxWidth())
+                HardTextField(value = name, onValueChange = { name = it.take(40) }, label = "Tên mẫu chữ", enabled = !profiles.busy, modifier = Modifier.fillMaxWidth())
                 Text("Lưu nội dung, màu, cỡ chữ, hiệu ứng và tốc độ hiện tại.", color = MirageMuted)
                 profiles.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
-        confirmButton = { TextButton({ vm.saveProfile(name, updating) { saving = false } }, enabled = name.isNotBlank() && !profiles.busy) { Text("Lưu profile") } },
+        confirmButton = { TextButton({ vm.saveProfile(name, updating) { saving = false } }, enabled = name.isNotBlank() && !profiles.busy) { Text("Lưu mẫu chữ") } },
         dismissButton = { TextButton({ saving = false }, enabled = !profiles.busy) { Text("Hủy") } }
     )
 
     deleting?.let { profile ->
         AlertDialog(
             onDismissRequest = { if (!profiles.busy) deleting = null },
-            title = { Text("Xóa profile?", color = Ink, fontWeight = FontWeight.Bold) },
-            text = { Text("Xóa ${profile.name} khỏi các profile đã lưu trên điện thoại?") },
+            title = { Text("Xóa mẫu chữ?", color = Ink, fontWeight = FontWeight.Bold) },
+            text = { Text("Bạn có chắc chắn muốn xóa mẫu chữ \"${profile.name}\"?") },
             confirmButton = { TextButton({ vm.deleteProfile(profile.id) { deleting = null } }, enabled = !profiles.busy) { Text("Xác nhận xóa") } },
             dismissButton = { TextButton({ deleting = null }, enabled = !profiles.busy) { Text("Hủy") } }
         )
@@ -148,8 +148,8 @@ fun TextProfilesPanel(vm: MarqueeViewModel, contentValid: Boolean) {
 
     if (upgrade) AlertDialog(
         onDismissRequest = { upgrade = false },
-        title = { Text("Mở rộng profile chữ", color = Ink, fontWeight = FontWeight.Bold) },
-        text = { Text("Gói mặc định cho phép lưu 3 profile chữ. Bạn có thể nâng cấp gói hội viên trên Website Lumintra để mở rộng lên 5, 10 hoặc 20 profile, sau đó bấm Làm mới gói để cập nhật ngay.\n\nCác profile hiện có luôn được giữ lại khi thay đổi gói.") },
+        title = { Text("Mở rộng mẫu chữ", color = Ink, fontWeight = FontWeight.Bold) },
+        text = { Text("Gói mặc định cho phép lưu 3 mẫu chữ. Bạn có thể nâng cấp gói hội viên trên Website Lumintra để mở rộng lên 5, 10 hoặc 20 mẫu chữ, sau đó bấm Làm mới gói để cập nhật ngay.\n\nCác mẫu chữ hiện có luôn được giữ lại khi thay đổi gói.") },
         confirmButton = {
             TextButton({
                 vm.refreshPlan()

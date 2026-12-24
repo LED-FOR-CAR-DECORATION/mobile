@@ -193,10 +193,6 @@ fun DeviceInfoScreen(
                             enabled = macAddress != null,
                             filled = true,
                             onClick = {
-                                if (com.carled.app.data.repository.BleDeviceRepositoryImpl.isDemoMac(macAddress)) {
-                                    startConnect()
-                                    return@StyledDeviceActionButton
-                                }
                                 val granted = blePermissions.all {
                                     ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
                                 }

@@ -67,7 +67,7 @@ class MarqueeViewModel(
         reloadProfiles()
         refreshPlan()
     }
-    fun createGenericProfile(name: String, onCreated: () -> Unit = {}) {
+    fun createGenericProfile(name: String, onCreated: (String) -> Unit = {}) {
         val store = profileStore ?: return
         val ps = _profiles.value
         if (ps.busy || !ps.loaded || _uiState.value.isSending) return
@@ -99,12 +99,26 @@ class MarqueeViewModel(
                     store.save(profile)
                     store.list() to store.plan()
                 }
-                _profiles.update { it.copy(entries = entries, plan = plan, selectedId = id) }
-                onCreated()
+                _profiles.update { it.copy(entries = entries, plan = plan, selectedId = id, error = null) }
+                _uiState.update {
+                    it.copy(
+                        text = profile.text,
+                        size = profile.size.coerceIn(1, 2),
+                        speed = profile.speed,
+                        scrollMode = profile.mode,
+                        r = profile.r,
+                        g = profile.g,
+                        b = profile.b,
+                        rainbow = profile.rainbow,
+                        blinkSpeed = profile.blinkSpeed,
+                        feedbackMessage = null
+                    )
+                }
+                onCreated(id)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _profiles.update { it.copy(error = e.userMessage("Không tạo được profile mặc định.")) }
+                _profiles.update { it.copy(error = e.userMessage("Không tạo được mẫu chữ mới.")) }
             } finally {
                 _profiles.update { it.copy(busy = false) }
             }
@@ -185,7 +199,7 @@ class MarqueeViewModel(
                 throw e
             } catch (e: Exception) {
                 _profiles.update {
-                    it.copy(error = "Không đọc được profile đã lưu. Hãy thử lại.", loaded = false)
+                    it.copy(error = "Không đọc được mẫu chữ đã lưu. Hãy thử lại.", loaded = false)
                 }
             } finally {
                 _profiles.update { it.copy(busy = false) }
@@ -207,7 +221,7 @@ class MarqueeViewModel(
                 b = p.b,
                 rainbow = p.rainbow,
                 blinkSpeed = p.blinkSpeed,
-                feedbackMessage = "Đã nạp profile ${p.name}. Chọn Hiển thị trên LED để phát."
+                feedbackMessage = "Đã nạp mẫu chữ \"${p.name}\". Chọn Hiển thị trên LED để phát."
             )
         }
         _profiles.update { it.copy(selectedId = id, error = null) }
@@ -243,12 +257,12 @@ class MarqueeViewModel(
             try {
                 val (entries, plan) = withContext(Dispatchers.IO) { store.save(p); store.list() to store.plan() }
                 _profiles.update { it.copy(entries = entries, plan = plan, selectedId = id) }
-                _uiState.update { it.copy(feedbackMessage = "Đã lưu profile ${p.name} trên điện thoại.") }
+                _uiState.update { it.copy(feedbackMessage = "Đã lưu thay đổi mẫu chữ \"${p.name}\".") }
                 onSaved()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _profiles.update { it.copy(error = e.userMessage("Không lưu được profile.")) }
+                _profiles.update { it.copy(error = e.userMessage("Không lưu được mẫu chữ.")) }
             } finally {
                 _profiles.update { it.copy(busy = false) }
             }
@@ -269,7 +283,7 @@ class MarqueeViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _profiles.update { it.copy(error = e.userMessage("Không xóa được profile.")) }
+                _profiles.update { it.copy(error = e.userMessage("Không xóa được mẫu chữ.")) }
             } finally {
                 _profiles.update { it.copy(busy = false) }
             }

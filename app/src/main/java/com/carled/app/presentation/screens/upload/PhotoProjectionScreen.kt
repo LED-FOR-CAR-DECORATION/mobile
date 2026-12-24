@@ -15,12 +15,15 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.BurstMode
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -41,8 +44,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.carled.app.core.common.Resource
 import com.carled.app.core.di.ServiceLocator
+import com.carled.app.data.local.ImageReel
+import com.carled.app.data.local.ImageReelStore
 import com.carled.app.data.local.TextProfileStore
 import com.carled.app.domain.model.CustomerOwnedCharacterResponse
 import com.carled.app.domain.model.TextProfile
@@ -58,11 +66,14 @@ import com.carled.app.presentation.screens.library.SavedDraftCell
 import com.carled.app.presentation.screens.main.PixelDraft
 import com.carled.app.presentation.screens.main.PixelDraftStore
 import com.carled.app.presentation.screens.main.TextProfilePreviewCard
+import com.carled.app.presentation.screens.marquee.MarqueeViewModel
 import com.carled.app.presentation.theme.Cream
+import com.carled.app.presentation.theme.ErrorRed
 import com.carled.app.presentation.theme.Green
 import com.carled.app.presentation.theme.GreenLight
 import com.carled.app.presentation.theme.Ink
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private val ConsumeAllDragConnection = object : NestedScrollConnection {
@@ -83,7 +94,8 @@ private enum class SourceDialogTab {
     MENU,
     DIY,
     OWNED,
-    TEXT_PROFILE
+    TEXT_PROFILE,
+    IMAGE_REEL
 }
 
 @Composable
@@ -91,7 +103,11 @@ fun PhotoProjectionScreen(
     vm: UploadViewModel,
     back: () -> Unit,
     onConnectDevice: () -> Unit,
-    character: CustomerOwnedCharacterResponse? = null
+    character: CustomerOwnedCharacterResponse? = null,
+    marquee: MarqueeViewModel? = null,
+    onCreateDiyDesign: () -> Unit = {},
+    onOpenMarqueeProfile: (String) -> Unit = {},
+    onCreateImageReel: () -> Unit = {}
 ) {
     val state by vm.uiState.collectAsState()
     val connection by vm.connection.collectAsState()
@@ -100,7 +116,23 @@ fun PhotoProjectionScreen(
         ActivityResultContracts.PickVisualMedia()
     ) { uri -> uri?.let { vm.onImageSelected(context, it) } }
 
-    var showSourceDialog by remember { mutableStateOf(false) }
+    var showSourceDialog by rememberSaveable { mutableStateOf(false) }
+    var sourceDialogTabName by rememberSaveable { mutableStateOf(SourceDialogTab.MENU.name) }
+    val sourceDialogTab = remember(sourceDialogTabName) {
+        runCatching { SourceDialogTab.valueOf(sourceDialogTabName) }.getOrDefault(SourceDialogTab.MENU)
+    }
+    var sourceRefreshTick by remember { mutableIntStateOf(0) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                sourceRefreshTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val guideController = LocalUserGuideController.current
     val isGuideActive = guideController?.isActive == true
     val isConnected = connection is ConnectionState.Connected
@@ -157,7 +189,11 @@ fun PhotoProjectionScreen(
             if (character == null) {
                 HardButton(
                     text = if (state.previewDocument == null) "Chọn ảnh" else "Đổi ảnh",
-                    onClick = { showSourceDialog = true },
+                    onClick = {
+                        sourceDialogTabName = SourceDialogTab.MENU.name
+                        sourceRefreshTick++
+                        showSourceDialog = true
+                    },
                     enabled = editable,
                     filled = false,
                     shadowOffset = HardStyle.CardOffset,
@@ -418,13 +454,22 @@ fun PhotoProjectionScreen(
 
     if (showSourceDialog) {
         ImageSourcePickerDialog(
-            onDismiss = { showSourceDialog = false },
+            currentTab = sourceDialogTab,
+            onTabChange = { sourceDialogTabName = it.name },
+            refreshTick = sourceRefreshTick,
+            marquee = marquee,
+            onDismiss = {
+                showSourceDialog = false
+                sourceDialogTabName = SourceDialogTab.MENU.name
+            },
             onSelectDraft = { draft ->
                 showSourceDialog = false
+                sourceDialogTabName = SourceDialogTab.MENU.name
                 vm.onDraftSelected(draft)
             },
             onSelectOwnedCharacter = { owned ->
                 showSourceDialog = false
+                sourceDialogTabName = SourceDialogTab.MENU.name
                 vm.loadRemoteCharacter(
                     context = context,
                     imageUrl = owned.previewGifUrl,
@@ -434,30 +479,57 @@ fun PhotoProjectionScreen(
             },
             onPickPhoneGallery = {
                 showSourceDialog = false
+                sourceDialogTabName = SourceDialogTab.MENU.name
                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             },
             onSelectTextProfile = { profile ->
                 showSourceDialog = false
+                sourceDialogTabName = SourceDialogTab.MENU.name
                 vm.onTextProfileSelected(profile)
-            }
+            },
+            onSelectImageReel = { reel ->
+                showSourceDialog = false
+                sourceDialogTabName = SourceDialogTab.MENU.name
+                vm.onImageReelSelected(reel)
+            },
+            onCreateDiyDesign = onCreateDiyDesign,
+            onOpenMarqueeProfile = onOpenMarqueeProfile,
+            onCreateImageReel = onCreateImageReel
         )
     }
 }
 
 @Composable
 private fun ImageSourcePickerDialog(
+    currentTab: SourceDialogTab,
+    onTabChange: (SourceDialogTab) -> Unit,
+    refreshTick: Int,
+    marquee: MarqueeViewModel?,
     onDismiss: () -> Unit,
     onSelectDraft: (PixelDraft) -> Unit,
     onSelectOwnedCharacter: (CustomerOwnedCharacterResponse) -> Unit,
     onPickPhoneGallery: () -> Unit,
-    onSelectTextProfile: (TextProfile) -> Unit
+    onSelectTextProfile: (TextProfile) -> Unit,
+    onSelectImageReel: (ImageReel) -> Unit,
+    onCreateDiyDesign: () -> Unit,
+    onOpenMarqueeProfile: (String) -> Unit,
+    onCreateImageReel: () -> Unit
 ) {
     val context = LocalContext.current
-    var currentTab by remember { mutableStateOf(SourceDialogTab.MENU) }
     val activeUserId = ServiceLocator.userPreferences.getUserId()
-    val drafts = remember(currentTab, activeUserId) {
+    val diyPlan = ServiceLocator.diyDesignPlanProvider.currentPlan()
+    val textPlan = ServiceLocator.textProfilePlanProvider.currentPlan()
+    val drafts = remember(currentTab, activeUserId, refreshTick) {
         if (currentTab == SourceDialogTab.DIY) {
             runCatching { PixelDraftStore(context, ServiceLocator.diyDesignPlanProvider, activeUserId).drafts() }
+                .getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+    }
+    val reels = remember(currentTab, activeUserId, refreshTick) {
+        if (currentTab == SourceDialogTab.IMAGE_REEL) {
+            runCatching { ImageReelStore(context, activeUserId).reels() }
                 .getOrDefault(emptyList())
         } else {
             emptyList()
@@ -468,8 +540,13 @@ private fun ImageSourcePickerDialog(
     }
     var textProfiles by remember { mutableStateOf<List<TextProfile>>(emptyList()) }
     var loadingProfiles by remember { mutableStateOf(false) }
+    var limitError by remember(currentTab, refreshTick) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(currentTab, activeUserId) {
+    var showCreateTextDialog by remember { mutableStateOf(false) }
+    var createTextName by remember { mutableStateOf("") }
+    val marqueeProfilesState = marquee?.profiles?.collectAsState()?.value
+
+    LaunchedEffect(currentTab, activeUserId, refreshTick) {
         if (currentTab == SourceDialogTab.OWNED) {
             ownedState = Resource.Loading
             ownedState = ServiceLocator.characterRepository.getOwnedCharacters()
@@ -535,6 +612,7 @@ private fun ImageSourcePickerDialog(
                     SourceDialogTab.DIY -> "Kho tự thiết kế (DIY)"
                     SourceDialogTab.OWNED -> "Kho ảnh đã mua"
                     SourceDialogTab.TEXT_PROFILE -> "Kho mẫu chữ"
+                    SourceDialogTab.IMAGE_REEL -> "Cuộn ảnh"
                 },
                 onClose = onDismiss,
                 guideHost = GuideOverlayHost.SOURCE_DIALOG,
@@ -544,28 +622,93 @@ private fun ImageSourcePickerDialog(
                     .align(Alignment.Center)
                     .fillMaxWidth(0.92f)
                     .widthIn(max = 420.dp)
-                    .heightIn(max = 520.dp)
+                    .heightIn(max = 540.dp)
             ) {
                 if (currentTab != SourceDialogTab.MENU) {
                     Row(
-                        modifier = Modifier
-                            .flatSurface(color = Cream, borderWidth = 1.5.dp)
-                            .clickable { currentTab = SourceDialogTab.MENU }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Quay lại",
-                            tint = Ink,
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Row(
+                            modifier = Modifier
+                                .flatSurface(color = Cream, borderWidth = 1.5.dp)
+                                .clickable {
+                                    limitError = null
+                                    onTabChange(SourceDialogTab.MENU)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Quay lại",
+                                tint = Ink,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Quay lại",
+                                color = Ink,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        when (currentTab) {
+                            SourceDialogTab.DIY -> {
+                                SourceCreateActionChip(
+                                    label = "Tạo mới",
+                                    onClick = {
+                                        if (drafts.size >= diyPlan.limit) {
+                                            limitError = "Đã đạt tối đa ${diyPlan.limit} bản vẽ DIY của gói hiện tại."
+                                        } else {
+                                            limitError = null
+                                            onCreateDiyDesign()
+                                        }
+                                    }
+                                )
+                            }
+                            SourceDialogTab.TEXT_PROFILE -> {
+                                if (marquee != null) {
+                                    SourceCreateActionChip(
+                                        label = "Tạo mới",
+                                        onClick = {
+                                            if (textProfiles.size >= textPlan.limit) {
+                                                limitError = "Đã đạt tối đa ${textPlan.limit} mẫu chữ của gói hiện tại."
+                                            } else {
+                                                limitError = null
+                                                marquee.clearProfileError()
+                                                createTextName = ""
+                                                showCreateTextDialog = true
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            SourceDialogTab.IMAGE_REEL -> {
+                                SourceCreateActionChip(
+                                    label = "Tạo mới",
+                                    onClick = {
+                                        if (reels.size >= ImageReelStore.MAX_REELS) {
+                                            limitError = "Đã đạt tối đa ${ImageReelStore.MAX_REELS} cuộn ảnh. Xóa bớt cuộn cũ để tạo mới."
+                                        } else {
+                                            limitError = null
+                                            onCreateImageReel()
+                                        }
+                                    }
+                                )
+                            }
+                            else -> Unit
+                        }
+                    }
+
+                    limitError?.let { msg ->
                         Text(
-                            text = "Quay lại",
-                            color = Ink,
+                            text = msg,
+                            color = ErrorRed,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
@@ -577,144 +720,201 @@ private fun ImageSourcePickerDialog(
                                 .guideTarget(GuideTargetId.PHOTO_SOURCE_GRID, host = GuideOverlayHost.SOURCE_DIALOG),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            SourceOptionCard(
-                                title = "Kho DIY",
-                                subtitle = "Bản vẽ tự tạo",
-                                icon = { Icon(Icons.Default.Brush, null, tint = Ink, modifier = Modifier.size(28.dp)) },
-                                onClick = { currentTab = SourceDialogTab.DIY },
-                                modifier = Modifier.weight(1f)
-                            )
-                            SourceOptionCard(
-                                title = "Kho ảnh mua",
-                                subtitle = "Ảnh đã sở hữu",
-                                icon = { Icon(Icons.Default.Storefront, null, tint = Ink, modifier = Modifier.size(28.dp)) },
-                                onClick = { currentTab = SourceDialogTab.OWNED },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            SourceOptionCard(
-                                title = "Thư viện điện thoại",
-                                subtitle = "Ảnh trên máy",
-                                icon = { Icon(Icons.Default.PhotoLibrary, null, tint = Ink, modifier = Modifier.size(28.dp)) },
-                                onClick = onPickPhoneGallery,
-                                modifier = Modifier.weight(1f)
-                            )
-                            SourceOptionCard(
-                                title = "Mẫu chữ",
-                                subtitle = "Mẫu chữ đã lưu",
-                                icon = { Icon(Icons.Default.TextFields, null, tint = Ink, modifier = Modifier.size(28.dp)) },
-                                onClick = { currentTab = SourceDialogTab.TEXT_PROFILE },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-
-                SourceDialogTab.DIY -> {
-                    if (drafts.isEmpty()) {
-                        EmptyRow("Chưa có bản vẽ DIY nào.")
-                    } else {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(2),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 380.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(drafts, key = { it.id }) { draft ->
-                                SavedDraftCell(
-                                    draft = draft,
-                                    onClick = { onSelectDraft(draft) },
-                                    modifier = Modifier.aspectRatio(0.95f)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                SourceOptionCard(
+                                    title = "Kho DIY",
+                                    subtitle = "Bản vẽ tự tạo",
+                                    icon = { Icon(Icons.Default.Brush, null, tint = Ink, modifier = Modifier.size(26.dp)) },
+                                    onClick = { onTabChange(SourceDialogTab.DIY) },
+                                    modifier = Modifier.weight(1f)
                                 )
+                                SourceOptionCard(
+                                    title = "Kho ảnh mua",
+                                    subtitle = "Ảnh đã sở hữu",
+                                    icon = { Icon(Icons.Default.Storefront, null, tint = Ink, modifier = Modifier.size(26.dp)) },
+                                    onClick = { onTabChange(SourceDialogTab.OWNED) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                SourceOptionCard(
+                                    title = "Thư viện điện thoại",
+                                    subtitle = "Ảnh trên máy",
+                                    icon = { Icon(Icons.Default.PhotoLibrary, null, tint = Ink, modifier = Modifier.size(26.dp)) },
+                                    onClick = onPickPhoneGallery,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                SourceOptionCard(
+                                    title = "Mẫu chữ",
+                                    subtitle = "Mẫu chữ đã lưu",
+                                    icon = { Icon(Icons.Default.TextFields, null, tint = Ink, modifier = Modifier.size(26.dp)) },
+                                    onClick = { onTabChange(SourceDialogTab.TEXT_PROFILE) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(74.dp)
+                                    .hardSurface(color = GreenLight, offset = 3.dp, borderWidth = 2.dp)
+                                    .clickable { onTabChange(SourceDialogTab.IMAGE_REEL) }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.BurstMode,
+                                    contentDescription = null,
+                                    tint = Ink,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = "Cuộn ảnh",
+                                        color = Ink,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 13.sp,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = "Trình chiếu nhiều ảnh lặp liên tục",
+                                        color = MirageMuted,
+                                        fontSize = 11.sp,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
-                }
 
-                SourceDialogTab.OWNED -> {
-                    when (val state = ownedState) {
-                        is Resource.Loading -> Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(160.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(color = Ink)
+                    SourceDialogTab.DIY -> {
+                        if (drafts.isEmpty()) {
+                            EmptyRow("Chưa có bản vẽ DIY nào. Nhấn \"+ Tạo mới\" để vẽ.")
+                        } else {
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(2),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 360.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(drafts, key = { it.id }) { draft ->
+                                    SavedDraftCell(
+                                        draft = draft,
+                                        onClick = { onSelectDraft(draft) },
+                                        modifier = Modifier.aspectRatio(0.95f)
+                                    )
+                                }
+                            }
                         }
-                        is Resource.Error -> EmptyRow(state.message)
-                        is Resource.Success -> {
-                            if (state.data.isEmpty()) {
-                                EmptyRow("Bạn chưa có ảnh đã mua nào.")
-                            } else {
-                                LazyVerticalGrid(
-                                    columns = GridCells.Fixed(2),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(max = 380.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    items(state.data, key = { it.characterId }) { item ->
-                                        Column(
-                                            modifier = Modifier
-                                                .hardSurface(color = Cream, offset = 2.dp, borderWidth = 2.dp)
-                                                .clickable { onSelectOwnedCharacter(item) }
-                                                .padding(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            RemoteThumbnail(
-                                                url = item.previewGifUrl,
-                                                label = item.characterName,
-                                                contentScale = ContentScale.Fit,
+                    }
+
+                    SourceDialogTab.OWNED -> {
+                        when (val state = ownedState) {
+                            is Resource.Loading -> Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(160.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(color = Ink)
+                            }
+                            is Resource.Error -> EmptyRow(state.message)
+                            is Resource.Success -> {
+                                if (state.data.isEmpty()) {
+                                    EmptyRow("Bạn chưa có ảnh đã mua nào.")
+                                } else {
+                                    LazyVerticalGrid(
+                                        columns = GridCells.Fixed(2),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 360.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        items(state.data, key = { it.characterId }) { item ->
+                                            Column(
                                                 modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .aspectRatio(1f)
-                                                    .background(MirageInk)
-                                            )
-                                            Text(
-                                                text = item.characterName,
-                                                color = Ink,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 12.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                                    .hardSurface(color = Cream, offset = 2.dp, borderWidth = 2.dp)
+                                                    .clickable { onSelectOwnedCharacter(item) }
+                                                    .padding(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                RemoteThumbnail(
+                                                    url = item.previewGifUrl,
+                                                    label = item.characterName,
+                                                    contentScale = ContentScale.Fit,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .aspectRatio(1f)
+                                                        .background(MirageInk)
+                                                )
+                                                Text(
+                                                    text = item.characterName,
+                                                    color = Ink,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                }
 
-                SourceDialogTab.TEXT_PROFILE -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 180.dp, max = 380.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        when {
-                            loadingProfiles -> CircularProgressIndicator(color = Ink)
-                            textProfiles.isEmpty() -> EmptyRow("Chưa có mẫu chữ nào.")
-                            else -> LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    SourceDialogTab.TEXT_PROFILE -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 180.dp, max = 360.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            when {
+                                loadingProfiles -> CircularProgressIndicator(color = Ink)
+                                textProfiles.isEmpty() -> EmptyRow("Chưa có mẫu chữ nào. Nhấn \"+ Tạo mới\" để tạo.")
+                                else -> LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(textProfiles, key = { it.id }) { profile ->
+                                        TextProfilePreviewCard(
+                                            profile = profile,
+                                            onSelect = { onSelectTextProfile(profile) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    SourceDialogTab.IMAGE_REEL -> {
+                        if (reels.isEmpty()) {
+                            EmptyRow("Chưa có cuộn ảnh nào. Nhấn \"+ Tạo mới\" để tạo.")
+                        } else {
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(2),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 360.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                items(textProfiles, key = { it.id }) { profile ->
-                                    TextProfilePreviewCard(
-                                        profile = profile,
-                                        onSelect = { onSelectTextProfile(profile) }
+                                items(reels, key = { it.id }) { reel ->
+                                    PhotoSourceReelCell(
+                                        reel = reel,
+                                        onClick = { onSelectImageReel(reel) },
+                                        modifier = Modifier.aspectRatio(0.95f)
                                     )
                                 }
                             }
@@ -723,7 +923,148 @@ private fun ImageSourcePickerDialog(
                 }
             }
         }
+    }
+
+    if (showCreateTextDialog && marquee != null) {
+        val busy = marqueeProfilesState?.busy == true
+        Dialog(
+            onDismissRequest = { if (!busy) showCreateTextDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            WindowFrame(
+                title = "Tạo mẫu chữ mới",
+                onClose = { if (!busy) showCreateTextDialog = false },
+                compact = true,
+                modifier = Modifier
+                    .fillMaxWidth(0.9f)
+                    .widthIn(max = 420.dp)
+                    .padding(14.dp)
+            ) {
+                Text(
+                    text = "Nhập tên mẫu chữ mới trước khi chỉnh sửa nội dung.",
+                    color = MirageMuted,
+                    fontSize = 12.sp
+                )
+                HardTextField(
+                    value = createTextName,
+                    onValueChange = {
+                        createTextName = it.take(40)
+                        marquee.clearProfileError()
+                    },
+                    label = "Tên mẫu chữ",
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                marqueeProfilesState?.error?.let { err ->
+                    Text(err, color = ErrorRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+                if (busy) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HardButton(
+                        text = "Hủy",
+                        onClick = { showCreateTextDialog = false },
+                        enabled = !busy,
+                        filled = false,
+                        shadowOffset = HardStyle.SmallOffset,
+                        modifier = Modifier.weight(0.8f).height(42.dp)
+                    )
+                    HardButton(
+                        text = "Lưu tên & sửa",
+                        onClick = {
+                            marquee.createGenericProfile(createTextName) { createdId ->
+                                showCreateTextDialog = false
+                                onOpenMarqueeProfile(createdId)
+                            }
+                        },
+                        enabled = createTextName.isNotBlank() && !busy,
+                        shadowOffset = HardStyle.SmallOffset,
+                        modifier = Modifier.weight(1.2f).height(42.dp)
+                    )
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun SourceCreateActionChip(
+    label: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .hardSurface(color = GreenLight, offset = 2.dp, borderWidth = 1.5.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.Add,
+            contentDescription = label,
+            tint = Ink,
+            modifier = Modifier.size(15.dp)
+        )
+        Text(
+            text = label,
+            color = Ink,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.ExtraBold
+        )
+    }
+}
+
+@Composable
+private fun PhotoSourceReelCell(
+    reel: ImageReel,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var slideIndex by remember(reel.id, reel.slides.size) { mutableIntStateOf(0) }
+    LaunchedEffect(reel.id, reel.slides.size) {
+        slideIndex = 0
+        if (reel.slides.size > 1) {
+            while (true) {
+                delay(1_200L)
+                slideIndex = (slideIndex + 1) % reel.slides.size
+            }
+        }
+    }
+    val activeDoc = reel.slides.getOrNull(slideIndex)?.document
+
+    Column(
+        modifier = modifier
+            .hardSurface(color = Cream, offset = 2.dp, borderWidth = 2.dp)
+            .clickable(onClick = onClick)
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        PixelPreview(
+            document = activeDoc,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        )
+        Text(
+            text = reel.name,
+            color = Ink,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = "${reel.slides.size} ảnh · ${reel.intervalSeconds}s",
+            color = MirageMuted,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -737,15 +1078,15 @@ private fun SourceOptionCard(
 ) {
     Column(
         modifier = modifier
-            .height(112.dp)
+            .height(98.dp)
             .hardSurface(color = GreenLight, offset = 3.dp, borderWidth = 2.dp)
             .clickable(onClick = onClick)
-            .padding(10.dp),
+            .padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         icon()
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
             text = title,
             color = Ink,

@@ -195,6 +195,46 @@ class UploadViewModel(
     }
 
     /**
+     * Loads a saved [com.carled.app.data.local.ImageReel] as a multi-frame looping animation
+     * so it can be previewed and projected directly from the photo projection screen.
+     */
+    fun onImageReelSelected(reel: com.carled.app.data.local.ImageReel) {
+        if (_uiState.value.isUploading) return
+        val slides = reel.slides.take(com.carled.app.data.local.ImageReelStore.MAX_SLIDES_PER_REEL)
+        if (slides.isEmpty()) return
+        loadJob?.cancel(); processJob?.cancel(); previewJob?.cancel(); panThrottleJob?.cancel()
+        val bitmaps = slides.map { slide ->
+            val doc = slide.document
+            Bitmap.createBitmap(
+                doc.composite().toIntArray(),
+                doc.width,
+                doc.height,
+                Bitmap.Config.ARGB_8888
+            )
+        }
+        original = bitmaps.first()
+        animation = bitmaps
+        frameDelayMs = (reel.intervalSeconds.coerceIn(
+            com.carled.app.data.local.ImageReelStore.MIN_INTERVAL_SECONDS,
+            com.carled.app.data.local.ImageReelStore.MAX_INTERVAL_SECONDS
+        ) * 1000).coerceIn(1, 65535)
+        _uiState.update {
+            it.copy(
+                selectedImageUri = "image_reel:${reel.id}",
+                isLoadingImage = false,
+                fitMode = FitMode.CONTAIN,
+                imageNote = "Cuộn ảnh · ${reel.name} (${slides.size} ảnh · ${reel.intervalSeconds}s/ảnh)",
+                panOffsetX = 0.5f,
+                panOffsetY = 0.5f,
+                canPan = computeCanPan(FitMode.CONTAIN, it.panelSize),
+                feedbackMessage = null,
+                uploadStatus = UploadStatus.Idle
+            )
+        }
+        process()
+    }
+
+    /**
      * Loads an owned character's preview GIF/image from the backend (CustomerOwnedCharacterResponse.previewGifUrl).
      */
     fun loadRemoteCharacter(

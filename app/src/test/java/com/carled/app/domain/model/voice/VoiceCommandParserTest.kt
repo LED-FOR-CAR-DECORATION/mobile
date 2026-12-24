@@ -81,14 +81,74 @@ class VoiceCommandParserTest {
     }
 
     @Test
-    fun parse_projectImageReelByIndexAndName() {
+    fun parse_openAndProjectImageReelByIndexAndName() {
+        assertTrue(VoiceCommandParser.parse("Mở cuộn ảnh") is VoiceCommand.OpenImageReelsScreen)
+        assertTrue(VoiceCommandParser.parse("Mở danh sách cuộn ảnh") is VoiceCommand.OpenImageReelsScreen)
+        assertTrue(VoiceCommandParser.parse("Mở cuộn ảnh số 1") is VoiceCommand.OpenImageReelsScreen)
+        assertTrue(VoiceCommandParser.parse("Xem cuộn ảnh đi chơi") is VoiceCommand.OpenImageReelsScreen)
+
         val byIndex = VoiceCommandParser.parse("Chiếu cuộn ảnh số 2")
         assertTrue(byIndex is VoiceCommand.ProjectImageReelByIndex)
         assertEquals(2, (byIndex as VoiceCommand.ProjectImageReelByIndex).index)
 
+        val bySpoken = VoiceCommandParser.parse("Phát cuộn ảnh số ba")
+        assertTrue(bySpoken is VoiceCommand.ProjectImageReelByIndex)
+        assertEquals(3, (bySpoken as VoiceCommand.ProjectImageReelByIndex).index)
+
+        val byOpenToLed = VoiceCommandParser.parse("Mở cuộn ảnh 1 lên LED")
+        assertTrue(byOpenToLed is VoiceCommand.ProjectImageReelByIndex)
+        assertEquals(1, (byOpenToLed as VoiceCommand.ProjectImageReelByIndex).index)
+
         val byQuery = VoiceCommandParser.parse("Chiếu cuộn đi chơi")
         assertTrue(byQuery is VoiceCommand.ProjectImageReelByQuery)
         assertEquals("di choi", (byQuery as VoiceCommand.ProjectImageReelByQuery).query)
+
+        val byQueryWithYear = VoiceCommandParser.parse("Chiếu cuộn ảnh Tết 2026")
+        assertTrue(byQueryWithYear is VoiceCommand.ProjectImageReelByQuery)
+        assertEquals("tet 2026", (byQueryWithYear as VoiceCommand.ProjectImageReelByQuery).query)
+    }
+
+    @Test
+    fun parse_projectTextProfileWithDurationSecondsAndMinutes() {
+        val byIndexSec = VoiceCommandParser.parse("Chiếu mẫu chữ số 1 trong 15 giây")
+        assertTrue(byIndexSec is VoiceCommand.ProjectTextProfileByIndex)
+        assertEquals(1, (byIndexSec as VoiceCommand.ProjectTextProfileByIndex).index)
+        assertEquals(15, byIndexSec.durationSeconds)
+
+        val byIndexAfterLed = VoiceCommandParser.parse("Chiếu mẫu chữ số 2 lên LED trong 20 giây")
+        assertTrue(byIndexAfterLed is VoiceCommand.ProjectTextProfileByIndex)
+        assertEquals(2, (byIndexAfterLed as VoiceCommand.ProjectTextProfileByIndex).index)
+        assertEquals(20, byIndexAfterLed.durationSeconds)
+
+        val byOpenToLedWithSec = VoiceCommandParser.parse("Mở mẫu chữ số 3 lên LED trong 10 giây")
+        assertTrue(byOpenToLedWithSec is VoiceCommand.ProjectTextProfileByIndex)
+        assertEquals(3, (byOpenToLedWithSec as VoiceCommand.ProjectTextProfileByIndex).index)
+        assertEquals(10, byOpenToLedWithSec.durationSeconds)
+
+        val byQuerySec = VoiceCommandParser.parse("Chiếu mẫu chữ xin đường trong 30 giây")
+        assertTrue(byQuerySec is VoiceCommand.ProjectTextProfileByQuery)
+        assertEquals("xin duong", (byQuerySec as VoiceCommand.ProjectTextProfileByQuery).query)
+        assertEquals(30, byQuerySec.durationSeconds)
+
+        val bySpokenSec = VoiceCommandParser.parse("Chiếu mẫu chữ cảm ơn mười lăm giây")
+        assertTrue(bySpokenSec is VoiceCommand.ProjectTextProfileByQuery)
+        assertEquals("cam on", (bySpokenSec as VoiceCommand.ProjectTextProfileByQuery).query)
+        assertEquals(15, bySpokenSec.durationSeconds)
+
+        val byMinute = VoiceCommandParser.parse("Chiếu mẫu chữ số 1 trong 1 phút")
+        assertTrue(byMinute is VoiceCommand.ProjectTextProfileByIndex)
+        assertEquals(1, (byMinute as VoiceCommand.ProjectTextProfileByIndex).index)
+        assertEquals(60, byMinute.durationSeconds)
+
+        val byHalfMinute = VoiceCommandParser.parse("Chiếu mẫu chữ số 2 nửa phút")
+        assertTrue(byHalfMinute is VoiceCommand.ProjectTextProfileByIndex)
+        assertEquals(2, (byHalfMinute as VoiceCommand.ProjectTextProfileByIndex).index)
+        assertEquals(30, byHalfMinute.durationSeconds)
+
+        val unlimited = VoiceCommandParser.parse("Chiếu mẫu chữ số 1 không giới hạn")
+        assertTrue(unlimited is VoiceCommand.ProjectTextProfileByIndex)
+        assertEquals(1, (unlimited as VoiceCommand.ProjectTextProfileByIndex).index)
+        assertNull(unlimited.durationSeconds)
     }
 
     // --- Project to LED commands ---

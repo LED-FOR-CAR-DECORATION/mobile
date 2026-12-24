@@ -134,7 +134,7 @@ object ContextGuideCatalog {
         GuideScreenContext.DEVICE_CONNECT_DRAWER -> ContextGuideSpec(
             id = "ctx_device_connect_drawer",
             title = "Kết nối LED trước khi dùng",
-            summary = "Chức năng này cần kết nối với bảng LED trước. Hãy bấm nút Kết nối bên cạnh thiết bị của bạn (hoặc Lumintra LED Demo) để tiếp tục.",
+            summary = "Chức năng này cần kết nối với bảng LED trước. Hãy bấm nút Kết nối bên cạnh thiết bị của bạn để tiếp tục.",
             hint = "Bấm nút Kết nối trong danh sách đang sáng, hoặc + Thêm thiết bị nếu chưa có LED.",
             host = GuideOverlayHost.ACTIVITY,
             targets = listOf(GuideTargetId.DEVICE_DRAWER_LIST)
@@ -227,7 +227,7 @@ object ContextGuideCatalog {
         GuideScreenContext.TEXT_PROFILES_LIST -> ContextGuideSpec(
             id = "ctx_text_profiles",
             title = "Mẫu chữ cá nhân",
-            summary = "Nhấn nút + ở góc phải để tạo mẫu chữ chạy mới, hoặc chạm vào mẫu chữ đã lưu để chiếu/chỉnh sửa.",
+            summary = "Nhấn nút + ở góc phải để đặt tên và tạo mẫu chữ mới, hoặc chạm vào mẫu chữ đã lưu để chiếu/chỉnh sửa.",
             hint = "Bấm nút + đang sáng để tạo mẫu chữ mới.",
             host = GuideOverlayHost.ACTIVITY,
             targets = listOf(GuideTargetId.TEXT_PROFILE_CREATE_NEW)
@@ -238,7 +238,7 @@ object ContextGuideCatalog {
             title = "Soạn & chạy mẫu chữ",
             bullets = listOf(
                 GuideBullet("Cỡ chữ & Nội dung", "Chọn cỡ chữ (5×7 hoặc 10×14) và nhập chữ tiếng Anh không dấu."),
-                GuideBullet("Thanh điều khiển dưới", "Đổi màu, chọn Cuộn trái / Đứng yên / Nhấp nháy, chỉnh tốc độ, bấm Lưu profile mới hoặc gửi lên LED.")
+                GuideBullet("Thanh điều khiển dưới", "Đổi màu, chọn Cuộn trái / Đứng yên / Nhấp nháy, chỉnh tốc độ, bấm Lưu thay đổi hoặc gửi lên LED.")
             ),
             hint = "Nhập nội dung và tùy chỉnh hiệu ứng, hoặc bấm ✕ để ẩn hướng dẫn.",
             host = GuideOverlayHost.ACTIVITY,
@@ -271,7 +271,7 @@ object ContextGuideCatalog {
         GuideScreenContext.REELS_MODAL -> ContextGuideSpec(
             id = "ctx_reels_modal",
             title = "Cuộn ảnh (Trình chiếu nhiều ảnh)",
-            summary = "Nhấn + Tạo mới để ghép tối đa 10 ảnh phát luân phiên tự động trên bảng LED.",
+            summary = "Nhấn + Tạo mới để ghép tối đa 3 ảnh phát luân phiên tự động trên bảng LED.",
             hint = "Bấm + Tạo mới để tạo cuộn ảnh.",
             host = GuideOverlayHost.REEL_DIALOG,
             targets = listOf(GuideTargetId.REEL_CREATE_NEW)
@@ -281,8 +281,8 @@ object ContextGuideCatalog {
             id = "ctx_reel_editor",
             title = "Thêm ảnh & Lưu cuộn ảnh",
             bullets = listOf(
-                GuideBullet("+ Thêm ảnh", "Chọn nhiều ảnh từ Kho DIY, Kho ảnh mua hoặc Thư viện điện thoại (tối đa 10 ảnh)."),
-                GuideBullet("Đổi ảnh sau", "Chọn khoảng thời gian chuyển ảnh (1s, 2s, 3s, 5s)."),
+                GuideBullet("+ Thêm ảnh", "Chọn nhiều ảnh từ Kho DIY, Kho ảnh mua hoặc Thư viện điện thoại (tối đa 3 ảnh)."),
+                GuideBullet("Đổi ảnh sau", "Chọn 1s, 2s, 3s hoặc nhập số giây tùy chỉnh."),
                 GuideBullet("Lưu cuộn ảnh", "Lưu cuộn ảnh để phát lặp trên bảng LED.")
             ),
             hint = "Bấm + Thêm ảnh để chọn ảnh, sau đó bấm Lưu cuộn ảnh.",
@@ -311,7 +311,7 @@ object ContextGuideCatalog {
             id = "ctx_voice_overlay",
             title = "Điều khiển bằng giọng nói",
             bullets = listOf(
-                GuideBullet("Nút Micro", "Nhấn giữ và nói lệnh tiếng Việt (vd: \"Bật đèn\", \"Đổi màu xanh\", \"Chiếu ảnh...\"), sau đó thả tay."),
+                GuideBullet("Nút Micro", "Nhấn giữ và nói lệnh tiếng Việt (vd: \"Chiếu mẫu chữ số 1 trong 10 giây\", \"Chiếu cuộn ảnh số 1\", \"Bật LED\"), sau đó thả tay."),
                 GuideBullet("Nút ?", "Xem danh sách đầy đủ các câu lệnh giọng nói được hỗ trợ.")
             ),
             hint = "Nhấn giữ Micro để thử lệnh hoặc bấm ? để xem gợi ý câu lệnh.",

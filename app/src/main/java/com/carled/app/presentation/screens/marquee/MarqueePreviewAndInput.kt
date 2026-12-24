@@ -234,7 +234,7 @@ internal fun MarqueeProfilesSection(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = "Profile chữ · ${profiles.entries.size}/${profiles.plan.limit}",
+            text = "Mẫu chữ · ${profiles.entries.size}/${profiles.plan.limit}",
             color = Cream,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold
@@ -260,7 +260,7 @@ internal fun MarqueeProfilesSection(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             HardButton(
-                text = "Chọn profile",
+                text = "Chọn mẫu chữ",
                 onClick = onChoose,
                 enabled = editable && profiles.entries.isNotEmpty(),
                 filled = false,
@@ -277,7 +277,7 @@ internal fun MarqueeProfilesSection(
         }
         if (selected != null) {
             HardButton(
-                text = "Cập nhật profile",
+                text = "Lưu thay đổi",
                 onClick = onUpdateSelected,
                 enabled = editable && contentValid,
                 filled = false,
@@ -287,12 +287,12 @@ internal fun MarqueeProfilesSection(
         }
         if (profiles.plan == TextProfilePlan.BASIC) {
             TextButton(onClick = onUpgrade) {
-                Text("Mở rộng lên 10 profile", color = GreenLight)
+                Text("Mở rộng lên 10 mẫu chữ", color = GreenLight)
             }
         }
         if (profiles.entries.size >= profiles.plan.limit) {
             Text(
-                text = "Đã đủ slot. Bạn vẫn có thể cập nhật hoặc xóa profile cũ.",
+                text = "Đã đủ slot. Bạn vẫn có thể cập nhật hoặc xóa mẫu chữ cũ.",
                 color = Cream.copy(alpha = 0.75f),
                 fontSize = 12.sp
             )
@@ -305,7 +305,7 @@ internal fun MarqueeProfilesSection(
         }
         if (!profiles.loaded && !profiles.busy) {
             TextButton(onClick = onReload) {
-                Text("Thử tải lại profile", color = GreenLight)
+                Text("Thử tải lại mẫu chữ", color = GreenLight)
             }
         }
     }

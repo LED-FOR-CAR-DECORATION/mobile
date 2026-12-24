@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -117,6 +118,7 @@ import com.carled.app.presentation.components.GuideRow
 import com.carled.app.presentation.components.HardButton
 import com.carled.app.presentation.components.HardNavBar
 import com.carled.app.presentation.components.HardStyle
+import com.carled.app.presentation.components.HardTextField
 import com.carled.app.presentation.components.MirageBackground
 import com.carled.app.presentation.components.MirageMuted
 import com.carled.app.presentation.components.PixelPreview
@@ -205,7 +207,8 @@ fun MirageHomeScreen(
     onTabSelected: ((Int) -> Unit)? = null,
     quotaRefreshKey: Int = 0,
     firmwareUpdatesByDeviceId: Map<String, FirmwareUpdateNotice> = emptyMap(),
-    openReelsTrigger: Int = 0
+    openReelsTrigger: Int = 0,
+    openTextProfilesTrigger: Int = 0
 ) {
     var localTab by rememberSaveable { mutableIntStateOf(initialTab) }
     val tab = selectedTab ?: localTab
@@ -224,7 +227,7 @@ fun MirageHomeScreen(
     var deviceDrawerPrompt by remember { mutableStateOf<String?>(null) }
     var pendingLedAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
-    var showTextProfiles by remember { mutableStateOf(false) }
+    var showTextProfiles by rememberSaveable { mutableStateOf(false) }
     var showDesignDrafts by remember { mutableStateOf(false) }
     var showImageReels by remember { mutableStateOf(false) }
     var draftsRefreshKey by remember { mutableIntStateOf(0) }
@@ -268,6 +271,12 @@ fun MirageHomeScreen(
             draftsRefreshKey++
             reelFeedback = null
             showImageReels = true
+        }
+    }
+
+    LaunchedEffect(openTextProfilesTrigger) {
+        if (openTextProfilesTrigger > 0) {
+            showTextProfiles = true
         }
     }
 
@@ -323,10 +332,6 @@ fun MirageHomeScreen(
     fun connectDirectly(mac: String) {
         if (mac.isBlank()) {
             connectError = "Thiết bị chưa có địa chỉ Bluetooth."
-            return
-        }
-        if (com.carled.app.data.repository.BleDeviceRepositoryImpl.isDemoMac(mac)) {
-            dialMac(mac)
             return
         }
         val granted = blePermissions.all {
@@ -960,13 +965,12 @@ fun MirageHomeScreen(
                 isConnected = device != null,
                 feedbackMessage = marqueeUiState.feedbackMessage ?: feedbackMessage,
                 onClose = { showTextProfiles = false },
-                onCreateProfile = {
-                    marquee?.prepareNewProfile()
-                    openMarquee(null, false)
-                },
                 onEditProfile = { profileId ->
                     marquee?.selectProfile(profileId)
-                    openMarquee(profileId, true)
+                    openMarquee(profileId, false)
+                },
+                onOpenCreatedProfile = { profileId ->
+                    openMarquee(profileId, false)
                 },
                 onProjectProfile = { profile, durationSeconds ->
                     requireLedConnected {
@@ -1015,6 +1019,7 @@ fun MirageHomeScreen(
                     openClaimDevice()
                 },
                 onConnectDevice = ::connectDirectly,
+                onDisconnectDevice = { scanner.disconnectDevice() },
                 onOpenControl = {
                     dismissDeviceDrawer()
                     openControl()
@@ -1207,6 +1212,7 @@ private fun ConnectedDevicesSlidePanel(
     onClose: () -> Unit,
     onAddDevice: () -> Unit,
     onConnectDevice: (String) -> Unit,
+    onDisconnectDevice: () -> Unit,
     onOpenControl: () -> Unit,
     onOpenDeviceInfo: (String) -> Unit,
     onOpenBluetoothHelp: () -> Unit
@@ -1259,33 +1265,47 @@ private fun ConnectedDevicesSlidePanel(
 
                 if (connectedDevice != null) {
                     DeviceSection(title = "Đang kết nối") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .flatSurface(color = Cream, borderWidth = 2.5.dp)
-                                .clickable(onClick = onOpenControl)
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = connectedDevice.deviceName,
-                                    color = Ink,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                                Text(
-                                    text = "● Đã kết nối · ${if (ledPowerOn) "Bật" else "Tắt"} · $ledModeName",
-                                    color = GreenDark,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "Nhấn vào khung để điều khiển",
-                                    color = MirageMuted,
-                                    fontSize = 11.sp
-                                )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .flatSurface(color = Cream, borderWidth = 2.5.dp)
+                                    .clickable(onClick = onOpenControl)
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = connectedDevice.deviceName,
+                                        color = Ink,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Text(
+                                        text = "● Đã kết nối · ${if (ledPowerOn) "Bật" else "Tắt"} · $ledModeName",
+                                        color = GreenDark,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Nhấn vào khung để điều khiển",
+                                        color = MirageMuted,
+                                        fontSize = 11.sp
+                                    )
+                                }
                             }
+                            HardButton(
+                                text = "Ngắt kết nối",
+                                onClick = onDisconnectDevice,
+                                filled = false,
+                                shadowOffset = HardStyle.SmallOffset,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                            )
                         }
                     }
                 }
@@ -1832,11 +1852,14 @@ private fun TextProfilesSlideScreen(
     isConnected: Boolean,
     feedbackMessage: String?,
     onClose: () -> Unit,
-    onCreateProfile: () -> Unit,
     onEditProfile: (String) -> Unit,
+    onOpenCreatedProfile: (String) -> Unit,
     onProjectProfile: (TextProfile, Int?) -> Unit
 ) {
     var pickingProfile by remember { mutableStateOf<TextProfile?>(null) }
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var createNameInput by remember { mutableStateOf("") }
+    var deletingProfile by remember { mutableStateOf<TextProfile?>(null) }
 
     Box(
         modifier = Modifier
@@ -1944,7 +1967,11 @@ private fun TextProfilesSlideScreen(
                                         offset = 2.dp,
                                         borderWidth = 2.dp
                                     )
-                                    .clickable(enabled = canCreateProfile, onClick = onCreateProfile)
+                                    .clickable(enabled = canCreateProfile) {
+                                        marquee?.clearProfileError()
+                                        createNameInput = ""
+                                        showCreateDialog = true
+                                    }
                                     .guideTarget(GuideTargetId.TEXT_PROFILE_CREATE_NEW),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -1974,7 +2001,10 @@ private fun TextProfilesSlideScreen(
                                             profile = profile,
                                             onSelect = { pickingProfile = profile },
                                             onEdit = { onEditProfile(profile.id) },
-                                            onDelete = { marquee.deleteProfile(profile.id) }
+                                            onDelete = {
+                                                marquee.clearProfileError()
+                                                deletingProfile = profile
+                                            }
                                         )
                                     }
                                 }
@@ -2002,6 +2032,122 @@ private fun TextProfilesSlideScreen(
                 onProjectProfile(profile, durationSeconds)
             }
         )
+    }
+
+    if (showCreateDialog && marquee != null) {
+        Dialog(
+            onDismissRequest = { if (!profilesState.busy) showCreateDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            WindowFrame(
+                title = "Tạo mẫu chữ mới",
+                onClose = { if (!profilesState.busy) showCreateDialog = false },
+                compact = true,
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .widthIn(max = 420.dp)
+                    .padding(14.dp)
+            ) {
+                Text(
+                    text = "Nhập tên mẫu chữ mới trước khi chỉnh sửa nội dung.",
+                    color = MirageMuted,
+                    fontSize = 12.sp
+                )
+                HardTextField(
+                    value = createNameInput,
+                    onValueChange = {
+                        createNameInput = it.take(40)
+                        marquee.clearProfileError()
+                    },
+                    label = "Tên mẫu chữ",
+                    enabled = !profilesState.busy,
+                    modifier = Modifier.fillMaxWidth().testTag("createTextProfileNameField")
+                )
+                profilesState.error?.let { err ->
+                    Text(err, color = ErrorRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+                if (profilesState.busy) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HardButton(
+                        text = "Hủy",
+                        onClick = { showCreateDialog = false },
+                        enabled = !profilesState.busy,
+                        filled = false,
+                        shadowOffset = HardStyle.SmallOffset,
+                        modifier = Modifier.weight(0.8f).height(44.dp)
+                    )
+                    HardButton(
+                        text = "Lưu tên & sửa",
+                        onClick = {
+                            marquee.createGenericProfile(createNameInput) { createdId ->
+                                showCreateDialog = false
+                                onOpenCreatedProfile(createdId)
+                            }
+                        },
+                        enabled = createNameInput.isNotBlank() && !profilesState.busy,
+                        shadowOffset = HardStyle.SmallOffset,
+                        modifier = Modifier.weight(1.2f).height(44.dp).testTag("confirmCreateTextProfileButton")
+                    )
+                }
+            }
+        }
+    }
+
+    deletingProfile?.let { target ->
+        Dialog(
+            onDismissRequest = { if (!profilesState.busy) deletingProfile = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            WindowFrame(
+                title = "Xóa mẫu chữ?",
+                onClose = { if (!profilesState.busy) deletingProfile = null },
+                compact = true,
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .widthIn(max = 420.dp)
+                    .padding(14.dp)
+            ) {
+                Text(
+                    text = "Bạn có chắc chắn muốn xóa mẫu chữ \"${target.name}\"?",
+                    color = Ink,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+                profilesState.error?.let { err ->
+                    Text(err, color = ErrorRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HardButton(
+                        text = "Hủy",
+                        onClick = { deletingProfile = null },
+                        enabled = !profilesState.busy,
+                        filled = false,
+                        shadowOffset = HardStyle.SmallOffset,
+                        modifier = Modifier.weight(1f).height(42.dp)
+                    )
+                    HardButton(
+                        text = "Xác nhận xóa",
+                        onClick = {
+                            marquee?.deleteProfile(target.id) {
+                                deletingProfile = null
+                            }
+                        },
+                        enabled = !profilesState.busy,
+                        filled = true,
+                        shadowOffset = HardStyle.SmallOffset,
+                        modifier = Modifier.weight(1f).height(42.dp)
+                    )
+                }
+            }
+        }
     }
 }
 

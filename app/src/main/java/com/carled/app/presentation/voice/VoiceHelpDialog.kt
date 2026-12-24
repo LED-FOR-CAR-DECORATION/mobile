@@ -49,11 +49,11 @@ private val OPEN_SCREEN_GUIDE_ITEMS = listOf(
 )
 
 private val PROJECT_LED_GUIDE_ITEMS = listOf(
-    VoiceGuideItem("\"Chiếu mẫu chữ số <số>\"", "Chiếu Mẫu chữ theo số thứ tự lên LED (VD: \"Chiếu mẫu chữ số 1\")."),
-    VoiceGuideItem("\"Chiếu mẫu chữ <tên>\"", "Tìm Mẫu chữ theo tên và chiếu lên LED (VD: \"Chiếu mẫu chữ xin đường\")."),
+    VoiceGuideItem("\"Chiếu mẫu chữ số <số> [trong <số> giây]\"", "Chiếu Mẫu chữ theo số thứ tự, có thể hẹn giờ hoặc không giới hạn (VD: \"Chiếu mẫu chữ số 1 trong 15 giây\", \"Chiếu mẫu chữ số 2\")."),
+    VoiceGuideItem("\"Chiếu mẫu chữ <tên> [trong <số> giây]\"", "Tìm Mẫu chữ theo tên và chiếu lên LED (VD: \"Chiếu mẫu chữ xin đường trong 10 giây\", \"Chiếu mẫu chữ cảm ơn 1 phút\")."),
+    VoiceGuideItem("\"Chiếu cuộn ảnh số <số>\" / \"Chiếu cuộn ảnh <tên>\"", "Chiếu Cuộn ảnh lặp liên tục lên LED (VD: \"Chiếu cuộn ảnh số 1\", \"Chiếu cuộn ảnh đi chơi\")."),
     VoiceGuideItem("\"Chiếu ảnh <tên ảnh>\"", "Tìm ảnh trong Kho ảnh mua hoặc Kho DIY và chiếu lên LED."),
-    VoiceGuideItem("\"Chiếu cuộn số <số>\" / \"Chiếu cuộn <tên>\"", "Chiếu Cuộn ảnh lặp liên tục lên LED (VD: \"Chiếu cuộn số 1\")."),
-    VoiceGuideItem("\"Mở <mẫu chữ / ảnh / cuộn> lên LED\"", "Thêm đuôi \"lên LED\" để chiếu trực tiếp.")
+    VoiceGuideItem("\"Mở <mẫu chữ / cuộn ảnh / ảnh> lên LED\"", "Thêm đuôi \"lên LED\" để chiếu trực tiếp.")
 )
 
 private val LED_CONTROL_GUIDE_ITEMS = listOf(

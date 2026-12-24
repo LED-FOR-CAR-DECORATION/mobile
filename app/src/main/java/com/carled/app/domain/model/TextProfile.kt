@@ -23,7 +23,7 @@ data class TextProfilePlan(val limit: Int, val title: String, val code: String? 
         fun fromServerLimit(limit: Int, planName: String? = null): TextProfilePlan = when (limit) {
             BASIC.limit -> BASIC
             EXPANDED.limit -> EXPANDED
-            else -> TextProfilePlan(limit, planName ?: "Gói $limit profile")
+            else -> TextProfilePlan(limit, planName ?: "Gói $limit mẫu chữ")
         }
     }
 }
@@ -36,7 +36,7 @@ data class TextProfile(
     val blinkSpeed: Int = 50
 ) {
     fun validate() {
-        require(id.isNotBlank() && name.isNotBlank() && name.length <= 40) { "Tên profile cần từ 1 đến 40 ký tự." }
+        require(id.isNotBlank() && name.isNotBlank() && name.length <= 40) { "Tên mẫu chữ cần từ 1 đến 40 ký tự." }
         require(text.isNotBlank() && text.all { it.code in 32..126 }) { "Nội dung cần là ký tự tiếng Anh không dấu." }
         require(size in MarqueeLayout.SCALE_RANGE && speed in 1..100 && blinkSpeed in 1..100 && listOf(r,g,b).all { it in 0..255 }) { "Thông số chữ không hợp lệ." }
         require(mode in listOf("scroll_left", "static", "blink")) { "Hiệu ứng không hợp lệ." }

@@ -160,6 +160,7 @@ fun AppNavigation(
     var homeTab by rememberSaveable { mutableIntStateOf(HOME_TAB_HOME) }
     var quotaRefreshTick by remember { mutableIntStateOf(0) }
     var openReelsTick by remember { mutableIntStateOf(0) }
+    var openTextProfilesTick by remember { mutableIntStateOf(0) }
 
     val onQuotaVerified: () -> Unit = {
         marquee?.reloadProfiles()
@@ -270,11 +271,19 @@ fun AppNavigation(
                 }
             }
             is VoiceNavigationTarget.TextProfiles -> {
-                target.selectProfileId?.let { profileId ->
+                val profileId = target.selectProfileId
+                if (profileId == null) {
+                    homeTab = HOME_TAB_HOME
+                    openTextProfilesTick++
+                    navController.navigate(NavRoute.Main.route) {
+                        popUpTo(NavRoute.Main.route) { inclusive = false }
+                        launchSingleTop = true
+                    }
+                } else {
                     marquee?.selectProfile(profileId)
-                }
-                navController.navigate(NavRoute.Marquee.create(target.selectProfileId, openModal = false)) {
-                    launchSingleTop = true
+                    navController.navigate(NavRoute.Marquee.create(profileId, openModal = false)) {
+                        launchSingleTop = true
+                    }
                 }
             }
             is VoiceNavigationTarget.CharacterDetail -> {
@@ -407,7 +416,8 @@ fun AppNavigation(
                 onOpenDeviceTab = goConnectDevice,
                 quotaRefreshKey = quotaRefreshTick,
                 firmwareUpdatesByDeviceId = firmwareUpdatesByDeviceId,
-                openReelsTrigger = openReelsTick
+                openReelsTrigger = openReelsTick,
+                openTextProfilesTrigger = openTextProfilesTick
             )
         }
         composable(NavRoute.Library.route) {
@@ -470,7 +480,17 @@ fun AppNavigation(
         }
         composable(NavRoute.Photo.route) { entry ->
             val vm: UploadViewModel = viewModel(entry, factory = factory { UploadViewModel(ServiceLocator.bleUseCases) })
-            PhotoProjectionScreen(vm, goBack, goConnectDevice)
+            PhotoProjectionScreen(
+                vm = vm,
+                back = goBack,
+                onConnectDevice = goConnectDevice,
+                marquee = marquee,
+                onCreateDiyDesign = { navController.navigate(NavRoute.Studio.create(null)) },
+                onOpenMarqueeProfile = { profileId ->
+                    navController.navigate(NavRoute.Marquee.create(profileId = profileId, openModal = false))
+                },
+                onCreateImageReel = { navController.navigate(NavRoute.ImageReelEditor.create(null)) }
+            )
         }
         composable(NavRoute.Character.route) { entry ->
             val account = user
@@ -529,9 +549,11 @@ fun AppNavigation(
                 val openModal = entry.arguments?.getBoolean("openModal") == true
                 val profilesState by marquee.profiles.collectAsState()
 
-                LaunchedEffect(targetProfileId, profilesState.loaded, profilesState.entries) {
-                    if (targetProfileId != null && profilesState.loaded && profilesState.entries.any { it.id == targetProfileId }) {
-                        marquee.selectProfile(targetProfileId)
+                LaunchedEffect(targetProfileId, profilesState.loaded) {
+                    if (targetProfileId != null && profilesState.loaded) {
+                        if (profilesState.selectedId != targetProfileId && profilesState.entries.any { it.id == targetProfileId }) {
+                            marquee.selectProfile(targetProfileId)
+                        }
                     } else if (targetProfileId == null) {
                         marquee.clearSelectedProfile()
                     }
@@ -695,7 +717,8 @@ private fun HomeRoute(
     onOpenDeviceTab: () -> Unit,
     quotaRefreshKey: Int = 0,
     firmwareUpdatesByDeviceId: Map<String, FirmwareUpdateNotice> = emptyMap(),
-    openReelsTrigger: Int = 0
+    openReelsTrigger: Int = 0,
+    openTextProfilesTrigger: Int = 0
 ) {
     val controlState by control.uiState.collectAsState()
     val connected = controlState.connectionState is ConnectionState.Connected
@@ -729,7 +752,8 @@ private fun HomeRoute(
         onTabSelected = onTabChange,
         quotaRefreshKey = quotaRefreshKey,
         firmwareUpdatesByDeviceId = firmwareUpdatesByDeviceId,
-        openReelsTrigger = openReelsTrigger
+        openReelsTrigger = openReelsTrigger,
+        openTextProfilesTrigger = openTextProfilesTrigger
     )
 }
 

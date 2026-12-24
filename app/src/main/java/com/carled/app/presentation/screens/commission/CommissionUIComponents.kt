@@ -18,8 +18,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -172,7 +176,7 @@ internal fun HelpBadgeButton(
 ) {
     Box(
         modifier = modifier
-            .size(18.dp)
+            .size(20.dp)
             .background(Color.White, CircleShape)
             .border(1.dp, Ink, CircleShape)
             .clickable(role = Role.Button, onClick = onClick),
@@ -181,8 +185,17 @@ internal fun HelpBadgeButton(
         Text(
             text = "?",
             color = Ink,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.ExtraBold
+            fontSize = 12.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.ExtraBold,
+            textAlign = TextAlign.Center,
+            style = TextStyle(
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                lineHeightStyle = LineHeightStyle(
+                    alignment = LineHeightStyle.Alignment.Center,
+                    trim = LineHeightStyle.Trim.Both
+                )
+            )
         )
     }
 }

@@ -2,7 +2,7 @@ package com.carled.app.presentation.screens.reel
 
 import com.carled.app.core.common.ledError
 import com.carled.app.data.local.ImageReel
-import com.carled.app.data.repository.BleDeviceRepositoryImpl
+import com.carled.app.data.local.ImageReelStore
 import com.carled.app.domain.model.TelemetryEvent
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.usecase.ble.BleUseCases
@@ -25,10 +25,12 @@ import kotlinx.coroutines.withTimeout
 object ImageReelProjector {
 
     suspend fun project(reel: ImageReel, bleUseCases: BleUseCases): Result<String> {
-        val connected = bleUseCases.getConnectionState().value as? ConnectionState.Connected
-            ?: return Result.failure(IllegalStateException("Vui lòng kết nối LED trước khi chiếu cuộn ảnh."))
+        if (bleUseCases.getConnectionState().value !is ConnectionState.Connected) {
+            return Result.failure(IllegalStateException("Vui lòng kết nối LED trước khi chiếu cuộn ảnh."))
+        }
 
-        if (reel.slides.isEmpty()) {
+        val slidesToProject = reel.slides.take(ImageReelStore.MAX_SLIDES_PER_REEL)
+        if (slidesToProject.isEmpty()) {
             return Result.failure(IllegalArgumentException("Cuộn ảnh chưa có ảnh nào."))
         }
 
@@ -39,10 +41,13 @@ object ImageReelProjector {
         val targetW = panelSize.width
         val targetH = panelSize.height
         val frameBytes = targetW * targetH * 2
-        val frameDelayMs = (reel.intervalSeconds.coerceIn(1, 30) * 1000).coerceIn(1, 65535)
+        val frameDelayMs = (reel.intervalSeconds.coerceIn(
+            ImageReelStore.MIN_INTERVAL_SECONDS,
+            ImageReelStore.MAX_INTERVAL_SECONDS
+        ) * 1000).coerceIn(1, 65535)
 
-        val payload = ByteArray(reel.slides.size * frameBytes)
-        reel.slides.forEachIndexed { index, slide ->
+        val payload = ByteArray(slidesToProject.size * frameBytes)
+        slidesToProject.forEachIndexed { index, slide ->
             val doc = slide.document
             val prepared = if (doc.width == targetW && doc.height == targetH) {
                 doc
@@ -59,22 +64,10 @@ object ImageReelProjector {
             prepared.rgb565().copyInto(payload, index * frameBytes)
         }
 
-        // Demo device simulates instant confirmation without waiting on physical BLE telemetry.
-        if (BleDeviceRepositoryImpl.isDemoMac(connected.deviceAddress)) {
-            bleUseCases.uploadProjection(
-                rgb565Data = payload,
-                width = targetW,
-                height = targetH,
-                frameCount = reel.slides.size,
-                frameDelayMs = frameDelayMs
-            )
-            return Result.success("Đang chiếu cuộn \"${reel.name}\" (${reel.slides.size} ảnh · ${reel.intervalSeconds}s/ảnh).")
-        }
-
         return try {
             coroutineScope {
                 val ack = async(start = CoroutineStart.UNDISPATCHED) {
-                    withTimeout(30_000L + reel.slides.size * 2_000L) {
+                    withTimeout(30_000L + slidesToProject.size * 2_000L) {
                         bleUseCases.getTelemetryEvent().first {
                             it is TelemetryEvent.UploadComplete || it is TelemetryEvent.UploadError
                         }
@@ -84,12 +77,12 @@ object ImageReelProjector {
                     rgb565Data = payload,
                     width = targetW,
                     height = targetH,
-                    frameCount = reel.slides.size,
+                    frameCount = slidesToProject.size,
                     frameDelayMs = frameDelayMs
                 )
                 when (val result = ack.await()) {
                     is TelemetryEvent.UploadComplete -> Result.success(
-                        "Đang chiếu cuộn \"${reel.name}\" (${reel.slides.size} ảnh · ${reel.intervalSeconds}s/ảnh)."
+                        "Đang chiếu cuộn \"${reel.name}\" (${slidesToProject.size} ảnh · ${reel.intervalSeconds}s/ảnh)."
                     )
                     is TelemetryEvent.UploadError -> Result.failure(
                         IllegalStateException(ledError(result.error))

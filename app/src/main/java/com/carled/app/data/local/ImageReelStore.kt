@@ -111,7 +111,7 @@ class ImageReelStore internal constructor(
                 id = reel.id,
                 name = reel.name,
                 intervalSeconds = reel.intervalSeconds.coerceIn(MIN_INTERVAL_SECONDS, MAX_INTERVAL_SECONDS),
-                slides = reel.slides.map { s ->
+                slides = reel.slides.take(MAX_SLIDES_PER_REEL).map { s ->
                     val rgb565Bytes = Base64.getDecoder().decode(s.rgb565)
                     ImageReelSlide(
                         id = s.id,
@@ -145,11 +145,11 @@ class ImageReelStore internal constructor(
 
     companion object {
         const val MAX_REELS = 5
-        const val MAX_SLIDES_PER_REEL = 10
+        const val MAX_SLIDES_PER_REEL = 3
         const val MIN_INTERVAL_SECONDS = 1
-        const val MAX_INTERVAL_SECONDS = 30
+        const val MAX_INTERVAL_SECONDS = 60
         const val DEFAULT_INTERVAL_SECONDS = 3
-        val PRESET_INTERVAL_SECONDS = listOf(1, 2, 3, 5)
+        val PRESET_INTERVAL_SECONDS = listOf(1, 2, 3)
 
         private const val PREFS_NAME = "mirage_image_reels"
         private val lock = Any()

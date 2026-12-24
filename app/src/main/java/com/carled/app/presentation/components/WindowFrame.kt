@@ -123,7 +123,7 @@ private fun WindowNameEditModal(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         WindowFrame(
-            title = "Đổi tên profile",
+            title = "Đổi tên mẫu chữ",
             onClose = onDismiss,
             modifier = Modifier
                 .fillMaxWidth(0.9f)
@@ -141,7 +141,7 @@ private fun WindowNameEditModal(
                     EditGlyph()
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "Đặt tên mới cho profile đang dùng.",
+                        text = "Đặt tên mới cho mẫu chữ đang dùng.",
                         color = MirageMuted,
                         fontSize = 12.sp
                     )
@@ -149,7 +149,7 @@ private fun WindowNameEditModal(
                 HardTextField(
                     value = nameInput,
                     onValueChange = { nameInput = it.take(40) },
-                    label = "Tên profile",
+                    label = "Tên mẫu chữ",
                     modifier = Modifier.fillMaxWidth().testTag("profileNameDialogField")
                 )
                 HardButton(
@@ -199,7 +199,7 @@ private fun WindowTitleBar(
             trailingAction()
         }
         if (onEdit != null) {
-            WindowButton(GreenLight, "Edit profile name", width = 48.dp, onClick = onEdit, repeatable = true) { EditGlyph() }
+            WindowButton(GreenLight, "Đổi tên mẫu chữ", width = 48.dp, onClick = onEdit, repeatable = true) { EditGlyph() }
         }
         if (onClose != null) {
             WindowButton(

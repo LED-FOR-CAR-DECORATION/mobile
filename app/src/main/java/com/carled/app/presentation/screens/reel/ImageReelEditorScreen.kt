@@ -32,6 +32,13 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -634,7 +641,19 @@ fun ImageReelEditorScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Compact slide duration row
+            // Compact slide duration row: 1s, 2s, 3s presets + custom seconds input
+            var customIntervalText by remember(state.reelId) {
+                mutableStateOf(
+                    if (state.intervalSeconds !in ImageReelStore.PRESET_INTERVAL_SECONDS) {
+                        state.intervalSeconds.toString()
+                    } else {
+                        ""
+                    }
+                )
+            }
+            val isCustomActive = customIntervalText.isNotEmpty() ||
+                state.intervalSeconds !in ImageReelStore.PRESET_INTERVAL_SECONDS
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -649,16 +668,19 @@ fun ImageReelEditorScreen(
                     fontWeight = FontWeight.Bold
                 )
                 ImageReelStore.PRESET_INTERVAL_SECONDS.forEach { sec ->
-                    val selected = state.intervalSeconds == sec
+                    val selected = !isCustomActive && state.intervalSeconds == sec
                     Box(
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(0.85f)
+                            .height(34.dp)
                             .flatSurface(
                                 color = if (selected) Green else Cream,
                                 borderWidth = if (selected) 2.dp else 1.5.dp
                             )
-                            .clickable { vm.setIntervalSeconds(sec) }
-                            .padding(vertical = 6.dp),
+                            .clickable {
+                                customIntervalText = ""
+                                vm.setIntervalSeconds(sec)
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -668,6 +690,68 @@ fun ImageReelEditorScreen(
                             fontWeight = FontWeight.ExtraBold
                         )
                     }
+                }
+                Row(
+                    modifier = Modifier
+                        .weight(1.35f)
+                        .height(34.dp)
+                        .flatSurface(
+                            color = if (isCustomActive) GreenLight else Color.White,
+                            borderWidth = if (isCustomActive) 2.dp else 1.5.dp
+                        )
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (customIntervalText.isEmpty()) {
+                            Text(
+                                text = "Nhập",
+                                color = MirageMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                        BasicTextField(
+                            value = customIntervalText,
+                            onValueChange = { raw ->
+                                val digits = raw.filter(Char::isDigit).trimStart('0').take(2)
+                                val parsed = digits.toIntOrNull()
+                                if (parsed != null && parsed > ImageReelStore.MAX_INTERVAL_SECONDS) {
+                                    customIntervalText = ImageReelStore.MAX_INTERVAL_SECONDS.toString()
+                                    vm.setIntervalSeconds(ImageReelStore.MAX_INTERVAL_SECONDS)
+                                } else {
+                                    customIntervalText = digits
+                                    if (parsed != null && parsed >= ImageReelStore.MIN_INTERVAL_SECONDS) {
+                                        vm.setIntervalSeconds(parsed)
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = Ink,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                textAlign = TextAlign.Center
+                            ),
+                            cursorBrush = SolidColor(Ink),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Done
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Text(
+                        text = "s",
+                        color = Ink,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
                 }
             }
 
@@ -698,7 +782,7 @@ fun ImageReelEditorScreen(
                     }
 
                     if (state.slides.isEmpty()) {
-                        EmptyRow("Chưa có ảnh nào. Nhấn \"+ Thêm ảnh\" để thêm (tối đa 10 ảnh).")
+                        EmptyRow("Chưa có ảnh nào. Nhấn \"+ Thêm ảnh\" để thêm (tối đa ${ImageReelStore.MAX_SLIDES_PER_REEL} ảnh).")
                     } else {
                         state.slides.forEachIndexed { index, slide ->
                             ReelSlideRow(

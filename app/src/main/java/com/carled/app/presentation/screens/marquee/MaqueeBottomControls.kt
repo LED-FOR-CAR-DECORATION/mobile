@@ -357,7 +357,7 @@ internal fun MarqueeBottomBar(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (isEditingProfile) "Lưu thay đổi profile" else "Lưu profile mới",
+                        text = if (isEditingProfile) "Lưu thay đổi" else "Lưu mẫu chữ",
                         color = if (saveActive) Ink else MirageMuted,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,

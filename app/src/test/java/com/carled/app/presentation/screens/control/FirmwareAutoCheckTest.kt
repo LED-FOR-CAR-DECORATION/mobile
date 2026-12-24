@@ -58,7 +58,7 @@ class FirmwareAutoCheckTest {
     )
 
     @Test
-    fun skipsDemoDeviceAndReadsBleVersionOnlyForConnectedDevice() = runBlocking {
+    fun skipsNonPositiveDeviceIdAndReadsBleVersionOnlyForConnectedDevice() = runBlocking {
         val dismissalStore = InMemoryDismissalStore()
         val queried = mutableListOf<Pair<Long, String?>>()
 
@@ -74,7 +74,7 @@ class FirmwareAutoCheckTest {
         )
 
         val devices = listOf(
-            ownedDevice(BleDeviceRepositoryImpl.DEMO_DEVICE_ID, "Demo", BleDeviceRepositoryImpl.DEMO_MAC_ADDRESS),
+            ownedDevice("-1", "Invalid", "00:00:00:00:00:00"),
             ownedDevice("10", "LED Trước", "AA:BB:CC:DD:EE:01"),
             ownedDevice("20", "LED Sau", "AA:BB:CC:DD:EE:02")
         )

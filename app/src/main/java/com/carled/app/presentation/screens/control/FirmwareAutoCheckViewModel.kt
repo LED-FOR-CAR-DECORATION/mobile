@@ -89,7 +89,7 @@ internal class FirmwareAutoCheckCoordinator(
     ): FirmwareAutoCheckUiState {
         val realDevices = devices.filter { device ->
             val idLong = device.id.toLongOrNull()
-            idLong != null && idLong > 0L && !BleDeviceRepositoryImpl.isDemoMac(device.macAddress)
+            idLong != null && idLong > 0L
         }
         if (realDevices.isEmpty()) {
             return FirmwareAutoCheckUiState(isChecking = false)
