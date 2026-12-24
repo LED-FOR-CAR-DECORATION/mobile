@@ -1,5 +1,6 @@
 package com.carled.app.data.ble
 
+import com.carled.app.core.common.userError
 import com.carled.app.domain.model.TelemetryEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -65,7 +66,12 @@ class LiveFrameSender(
                 else -> Unit
             }
         }
-        error("LED chưa xác nhận khung hình LIVE: ${lastError ?: "không rõ lỗi"}")
+        error(
+            userError(
+                "LED chưa nhận được hình vẽ LIVE. Kiểm tra kết nối rồi thử lại.",
+                "LED chưa xác nhận khung hình LIVE: ${lastError ?: "không rõ lỗi"}"
+            )
+        )
     }
 
     /** Android rejects a write while its queue is full; give it a moment and retry the same chunk. */

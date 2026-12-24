@@ -1,5 +1,6 @@
 package com.carled.app.presentation.screens.commission
 
+import com.carled.app.core.common.userText
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -58,7 +59,7 @@ internal fun commissionStatusLabel(status: String): String = when (status.upperc
     "CANCELLED" -> "Đã hủy"
     "EXPIRED" -> "Hết hạn"
     "REJECTED" -> "Bị từ chối"
-    else -> status
+    else -> userText("Chưa xác định", status)
 }
 
 internal fun previewStatusLabel(status: String): String = when (status.uppercase()) {
@@ -68,7 +69,7 @@ internal fun previewStatusLabel(status: String): String = when (status.uppercase
     "DELIVERED" -> "Đã gửi khách hàng"
     "ACCEPTED", "CUSTOMER_APPROVED", "APPROVED" -> "Đã chấp nhận"
     "REVISION_REQUESTED", "REJECTED" -> "Yêu cầu chỉnh sửa"
-    else -> status
+    else -> userText("Chưa xác định", status)
 }
 
 internal fun extraFeeStatusLabel(status: String): String = when (status.uppercase()) {
@@ -76,7 +77,7 @@ internal fun extraFeeStatusLabel(status: String): String = when (status.uppercas
     "CONFIRMED", "PAID" -> "Đã xác nhận"
     "CANCELLED" -> "Đã hủy"
     "EXPIRED" -> "Hết hạn"
-    else -> status
+    else -> userText("Chưa xác định", status)
 }
 
 /**

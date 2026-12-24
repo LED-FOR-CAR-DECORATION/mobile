@@ -1,8 +1,10 @@
 package com.carled.app.data.repository
 
+import com.carled.app.core.common.emptyResponse
+import com.carled.app.core.common.networkMessage
 import com.carled.app.core.common.Resource
 import com.carled.app.data.remote.ApiService
-import com.carled.app.data.remote.dto.ApiErrorResponse
+import com.carled.app.data.remote.toResourceError
 import com.carled.app.data.remote.dto.ProductDto
 import com.carled.app.domain.model.Product
 import com.carled.app.domain.repository.ProductRepository
@@ -19,13 +21,13 @@ class ProductRepositoryImpl(
             val response = apiService.getProducts()
             if (response.isSuccessful) {
                 val body = response.body()
-                    ?: return Resource.Error("Phản hồi từ máy chủ trống")
+                    ?: return Resource.Error(emptyResponse())
                 Resource.Success(body.map { it.toDomain() })
             } else {
-                Resource.Error(parseErrorBody(response, "Không thể tải danh sách sản phẩm"))
+                response.toResourceError(gson, "Không thể tải danh sách sản phẩm")
             }
         } catch (e: Exception) {
-            Resource.Error(e.localizedMessage ?: "Lỗi kết nối mạng", e)
+            Resource.Error(e.networkMessage(), e)
         }
     }
 
@@ -34,13 +36,13 @@ class ProductRepositoryImpl(
             val response = apiService.getProductById(id)
             if (response.isSuccessful) {
                 val body = response.body()
-                    ?: return Resource.Error("Phản hồi từ máy chủ trống")
+                    ?: return Resource.Error(emptyResponse())
                 Resource.Success(body.toDomain())
             } else {
-                Resource.Error(parseErrorBody(response, "Không tìm thấy sản phẩm"))
+                response.toResourceError(gson, "Không tìm thấy sản phẩm")
             }
         } catch (e: Exception) {
-            Resource.Error(e.localizedMessage ?: "Lỗi kết nối mạng", e)
+            Resource.Error(e.networkMessage(), e)
         }
     }
 
@@ -53,16 +55,4 @@ class ProductRepositoryImpl(
         stockQuantity = stockQuantity,
         category      = category
     )
-
-    private fun parseErrorBody(response: Response<*>, defaultMessage: String): String {
-        return try {
-            response.errorBody()
-                ?.string()
-                ?.takeIf { it.isNotBlank() }
-                ?.let { gson.fromJson(it, ApiErrorResponse::class.java).resolvedMessage() }
-                ?: defaultMessage
-        } catch (e: Exception) {
-            defaultMessage
-        }
-    }
 }

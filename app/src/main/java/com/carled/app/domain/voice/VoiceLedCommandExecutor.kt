@@ -1,5 +1,9 @@
 package com.carled.app.domain.voice
 
+import com.carled.app.core.common.ledError
+import com.carled.app.core.common.httpError
+import com.carled.app.core.common.userMessage
+import com.carled.app.core.common.userError
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.util.LruCache
@@ -278,7 +282,7 @@ class VoiceLedCommandExecutor(
             )
         } catch (e: Exception) {
             VoiceExecutionResult.Failure(
-                e.message ?: "Không thể thực thi lệnh giọng nói.",
+                e.userMessage("Không thể thực thi lệnh giọng nói. Hãy thử lại."),
                 resolvedTranscript = command.rawTranscript
             )
         }
@@ -490,7 +494,7 @@ class VoiceLedCommandExecutor(
                 )
             },
             onFailure = {
-                VoiceExecutionResult.Failure(it.message ?: "Không thể chiếu cuộn ảnh.", transcript)
+                VoiceExecutionResult.Failure(it.userMessage("Không thể chiếu cuộn ảnh."), transcript)
             }
         )
     }
@@ -517,7 +521,7 @@ class VoiceLedCommandExecutor(
                 )
             },
             onFailure = {
-                VoiceExecutionResult.Failure(it.message ?: "Không thể chiếu bản vẽ DIY.", transcript)
+                VoiceExecutionResult.Failure(it.userMessage("Không thể chiếu bản vẽ DIY."), transcript)
             }
         )
     }
@@ -683,11 +687,11 @@ class VoiceLedCommandExecutor(
                 if (attemptError == null) {
                     return@withLock null
                 }
-                lastError = attemptError
+                lastError = attemptError.message
 
                 // Stop immediately on phone-level blockers (Bluetooth off or missing BLUETOOTH_CONNECT permission).
-                if (isFatalBleBlocker(attemptError)) {
-                    return@withLock VoiceExecutionResult.Failure(attemptError)
+                if (attemptError.phoneBlocked) {
+                    return@withLock VoiceExecutionResult.Failure(attemptError.message)
                 }
 
                 // Short pause before next GATT connect attempt to avoid Android GATT 133 collisions.
@@ -697,7 +701,7 @@ class VoiceLedCommandExecutor(
             }
 
             val message = if (orderedMacs.size == 1) {
-                lastError ?: "Không kết nối được với bảng LED (${orderedMacs.first()}). Kiểm tra nguồn LED và Bluetooth."
+                lastError ?: ledUnreachable(orderedMacs.first())
             } else {
                 "Không kết nối được với thiết bị LED nào trong ${orderedMacs.size} thiết bị đã liên kết. Kiểm tra nguồn LED và Bluetooth."
             }
@@ -755,9 +759,9 @@ class VoiceLedCommandExecutor(
     /**
      * Connects to one specific MAC and waits for Connected / Error / timeout.
      * Always cleans up the GATT attempt on timeout so subsequent MAC attempts start cleanly.
-     * Returns null on success, or an error message on failure.
+     * Returns null on success, or the error on failure.
      */
-    private suspend fun connectSingleMac(mac: String, timeoutMs: Long): String? {
+    private suspend fun connectSingleMac(mac: String, timeoutMs: Long): ConnectionState.Error? {
         if (bleUseCases.getConnectionState().value is ConnectionState.Connected) {
             return null
         }
@@ -784,25 +788,23 @@ class VoiceLedCommandExecutor(
                 is ConnectionState.Connected -> null
                 is ConnectionState.Error -> {
                     bleUseCases.disconnectDevice()
-                    state.message
+                    state
                 }
                 else -> {
                     bleUseCases.disconnectDevice()
-                    "Không thể kết nối Bluetooth tới bảng LED ($mac)."
+                    ConnectionState.Error(ledUnreachable(mac))
                 }
             }
         } catch (_: TimeoutCancellationException) {
             bleUseCases.disconnectDevice()
-            "Không kết nối được với bảng LED ($mac). Kiểm tra nguồn LED và Bluetooth."
+            ConnectionState.Error(ledUnreachable(mac))
         }
     }
 
-    private fun isFatalBleBlocker(errorMessage: String): Boolean {
-        val lower = errorMessage.lowercase()
-        return lower.contains("bluetooth_connect") ||
-            lower.contains("chưa có quyền bluetooth") ||
-            lower.contains("bật bluetooth")
-    }
+    private fun ledUnreachable(mac: String): String = userError(
+        "Không kết nối được với bảng LED. Kiểm tra nguồn LED và Bluetooth.",
+        "Không kết nối được với bảng LED ($mac). Kiểm tra nguồn LED và Bluetooth."
+    )
 
     /**
      * Returns ALL linked/owned MAC addresses in priority order:
@@ -913,7 +915,7 @@ class VoiceLedCommandExecutor(
 
             val event = ack.await()
             if (event is TelemetryEvent.UploadError) {
-                VoiceExecutionResult.Failure("LED báo lỗi: ${event.error}", transcript)
+                VoiceExecutionResult.Failure(ledError(event.error), transcript)
             } else {
                 VoiceExecutionResult.Success(
                     title = "Đã chiếu $displayLabel",
@@ -984,7 +986,7 @@ class VoiceLedCommandExecutor(
                     detail = if (frameCount > 1) "Hoạt ảnh $frameCount khung hình · $width×$height" else "Ảnh tĩnh · $width×$height",
                     resolvedTranscript = transcript
                 )
-                is TelemetryEvent.UploadError -> VoiceExecutionResult.Failure("LED báo lỗi: ${event.error}", transcript)
+                is TelemetryEvent.UploadError -> VoiceExecutionResult.Failure(ledError(event.error), transcript)
                 else -> VoiceExecutionResult.Failure("Không nhận được xác nhận từ bảng LED.", transcript)
             }
         }
@@ -1026,7 +1028,7 @@ class VoiceLedCommandExecutor(
             try {
                 val request = Request.Builder().url(url).build()
                 httpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) error("Không tải được ảnh (HTTP ${response.code}).")
+                    if (!response.isSuccessful) error(httpError("Không tải được ảnh.", response.code))
                     response.body?.bytes() ?: error("Phản hồi ảnh trống.")
                 }
             } catch (e: IOException) {

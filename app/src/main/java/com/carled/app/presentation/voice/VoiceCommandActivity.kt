@@ -1,5 +1,8 @@
 package com.carled.app.presentation.voice
 
+import com.carled.app.core.common.userError
+import com.carled.app.core.common.userMessage
+import com.carled.app.core.common.userText
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -425,7 +428,7 @@ class VoiceCommandActivity : ComponentActivity() {
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
                     "Chưa cấp quyền Micro."
                 else ->
-                    "Không nhận diện được giọng nói (mã $error)."
+                    userError("Không nhận diện được giọng nói. Hãy thử lại.", "Không nhận diện được giọng nói (mã $error).")
             }
             vibrateError()
             uiState.update {
@@ -604,7 +607,10 @@ class VoiceCommandActivity : ComponentActivity() {
                         is VoiceExecutionProgress.Parsing -> "Đang phân tích..."
                         is VoiceExecutionProgress.ConnectingLed ->
                             if (progress.macHint.isNullOrBlank()) "Đang tìm & kết nối bảng LED gần nhất..."
-                            else "Đang kết nối bảng LED (${progress.macHint.takeLast(5)})..."
+                            else userText(
+                                "Đang kết nối bảng LED...",
+                                "Đang kết nối bảng LED (${progress.macHint.takeLast(5)})..."
+                            )
                         is VoiceExecutionProgress.LoadingTarget -> progress.label
                         is VoiceExecutionProgress.SendingToLed -> progress.label
                     }
@@ -657,7 +663,7 @@ class VoiceCommandActivity : ComponentActivity() {
                     it.copy(
                         phase = VoiceOverlayPhase.Error(
                             transcript = displayTranscript.takeIf { s -> s.isNotBlank() },
-                            message = e.message ?: "Đã xảy ra lỗi khi xử lý lệnh."
+                            message = e.userMessage("Đã xảy ra lỗi khi xử lý lệnh.")
                         )
                     )
                 }

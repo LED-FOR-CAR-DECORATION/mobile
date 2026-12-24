@@ -1,5 +1,6 @@
 package com.carled.app.presentation.screens.commission
 
+import com.carled.app.core.common.userText
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -122,7 +123,7 @@ internal fun CommissionTimeline(
                                 Modifier.fillMaxWidth().aspectRatio(ImagePreviewAspectRatio),
                                 onExpired = onImageExpired
                             )
-                            Text("v${preview.versionNumber} · ${previewStatusLabel(preview.status)}", color = Ink, fontWeight = FontWeight.Bold)
+                            Text("${userText("Bản ", "v")}${preview.versionNumber} · ${userText(previewStatusLabel(preview.status), preview.status)}", color = Ink, fontWeight = FontWeight.Bold)
                             preview.designerNote?.let { Text(it, color = Ink, style = MaterialTheme.typography.bodySmall) }
                             if (isLatest && preview.status == "STAFF_APPROVED" && commission.status == "PREVIEW_DELIVERED") {
                                 MirageButton(
@@ -353,7 +354,7 @@ private fun MessageBubble(
                     message.content?.let { Text(it, color = Ink) }
                     when {
                         cardStatus != null && cardStatus != "PENDING" ->
-                            Text("Trạng thái: ${extraFeeStatusLabel(cardStatus)}", color = Ink, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            Text("Trạng thái: ${userText(extraFeeStatusLabel(cardStatus), cardStatus)}", color = Ink, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                         !actionable ->
                             Text("Yêu cầu này không còn khả dụng.", color = Ink, style = MaterialTheme.typography.labelSmall)
                         else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -1,5 +1,8 @@
 package com.carled.app.presentation.screens.control
 
+import com.carled.app.core.common.TechnicalText
+import com.carled.app.core.common.userMessage
+import com.carled.app.core.common.userText
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -234,13 +237,13 @@ fun DeviceInfoScreen(
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(deviceName, color = Ink, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
                             modelName?.let { Text("Model: $it", color = MirageMuted, fontSize = 12.sp) }
-                            Text("Mac Address: ${macAddress ?: "—"}", color = MirageMuted, fontSize = 12.sp)
-                            Text("Serial number: ${serialNumber ?: "—"}", color = MirageMuted, fontSize = 12.sp)
-                            Text("Firmware ID: ${firmwareId ?: "—"}", color = MirageMuted, fontSize = 12.sp)
-                            Text("Bound at: ${boundAt ?: "—"}", color = MirageMuted, fontSize = 12.sp)
+                            Text("${userText("Địa chỉ Bluetooth", "Mac Address")}: ${macAddress ?: "—"}", color = MirageMuted, fontSize = 12.sp)
+                            Text("${userText("Số sê-ri", "Serial number")}: ${serialNumber ?: "—"}", color = MirageMuted, fontSize = 12.sp)
+                            if (TechnicalText.enabled) Text("Firmware ID: ${firmwareId ?: "—"}", color = MirageMuted, fontSize = 12.sp)
+                            Text("${userText("Ngày thêm", "Bound at")}: ${boundAt?.let(::dateLabel) ?: "—"}", color = MirageMuted, fontSize = 12.sp)
                             if (warrantyStatus != null) {
                                 Text(
-                                    "Bảo hành: $warrantyStatus" + (warrantyExpiresAt?.let { " · hết hạn $it" } ?: ""),
+                                    "Bảo hành: ${warrantyStatusLabel(warrantyStatus)}" + (warrantyExpiresAt?.let { " · hết hạn ${dateLabel(it)}" } ?: ""),
                                     color = MirageMuted, fontSize = 12.sp
                                 )
                             }
@@ -264,7 +267,7 @@ fun DeviceInfoScreen(
                 OutlinedTextField(
                     draftName, { draftName = it; renameError = null }, enabled = !renaming, singleLine = true,
                     label = { Text("Tên thiết bị") },
-                    supportingText = { Text("Tối đa 29 byte UTF-8 · Lưu trực tiếp trên LED") }
+                    supportingText = { Text(userText("Tối đa 29 ký tự (ít hơn nếu có dấu)", "Tối đa 29 byte UTF-8 · Lưu trực tiếp trên LED")) }
                 )
                 renameError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
@@ -288,7 +291,7 @@ fun DeviceInfoScreen(
                                 renameError = "LED chưa xác nhận. Kiểm tra kết nối và cập nhật firmware LED."
                             } else throw e
                         } catch (e: Exception) {
-                            renameError = e.message ?: "Không đổi được tên"
+                            renameError = e.userMessage("Không đổi được tên. Hãy thử lại.")
                         } finally {
                             renaming = false
                         }

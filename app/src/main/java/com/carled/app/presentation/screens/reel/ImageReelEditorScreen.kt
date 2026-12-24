@@ -1,5 +1,7 @@
 package com.carled.app.presentation.screens.reel
 
+import com.carled.app.core.common.httpError
+import com.carled.app.core.common.userMessage
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -262,7 +264,7 @@ class ImageReelEditorViewModel(
                     batch.map { character ->
                         val req = Request.Builder().url(character.previewGifUrl).get().build()
                         val bytes = httpClient.newCall(req).execute().use { resp ->
-                            check(resp.isSuccessful) { "Không tải được ảnh \"${character.characterName}\" (HTTP ${resp.code})." }
+                            check(resp.isSuccessful) { httpError("Không tải được ảnh \"${character.characterName}\".", resp.code) }
                             requireNotNull(resp.body?.bytes()) { "Ảnh rỗng." }
                         }
                         ImageReelSlide(
@@ -285,7 +287,7 @@ class ImageReelEditorViewModel(
                 _uiState.update {
                     it.copy(
                         isProcessingImage = false,
-                        error = e.message ?: "Không tải được ảnh từ Kho Web."
+                        error = e.userMessage("Không tải được ảnh từ Kho Web.")
                     )
                 }
             }
@@ -338,7 +340,7 @@ class ImageReelEditorViewModel(
                 _uiState.update {
                     it.copy(
                         isProcessingImage = false,
-                        error = e.message ?: "Không đọc được ảnh từ điện thoại."
+                        error = e.userMessage("Không đọc được ảnh từ điện thoại.")
                     )
                 }
             }
@@ -357,7 +359,7 @@ class ImageReelEditorViewModel(
                 val doc = withContext(Dispatchers.IO) {
                     val req = Request.Builder().url(character.previewGifUrl).get().build()
                     val bytes = httpClient.newCall(req).execute().use { resp ->
-                        check(resp.isSuccessful) { "Không tải được ảnh (HTTP ${resp.code})." }
+                        check(resp.isSuccessful) { httpError("Không tải được ảnh.", resp.code) }
                         requireNotNull(resp.body?.bytes()) { "Ảnh rỗng." }
                     }
                     rasterizeEncodedBytes(bytes)
@@ -376,7 +378,7 @@ class ImageReelEditorViewModel(
                 _uiState.update {
                     it.copy(
                         isProcessingImage = false,
-                        error = e.message ?: "Không tải được ảnh từ Kho Web."
+                        error = e.userMessage("Không tải được ảnh từ Kho Web.")
                     )
                 }
             }
@@ -422,7 +424,7 @@ class ImageReelEditorViewModel(
                 _uiState.update {
                     it.copy(
                         isProcessingImage = false,
-                        error = e.message ?: "Không đọc được ảnh từ điện thoại."
+                        error = e.userMessage("Không đọc được ảnh từ điện thoại.")
                     )
                 }
             }
@@ -460,7 +462,7 @@ class ImageReelEditorViewModel(
             )
             onSaved()
         } catch (e: Exception) {
-            _uiState.update { it.copy(error = e.message ?: "Không lưu được cuộn ảnh.") }
+            _uiState.update { it.copy(error = e.userMessage("Không lưu được cuộn ảnh.")) }
         }
     }
 
@@ -471,7 +473,7 @@ class ImageReelEditorViewModel(
             store.delete(state.reelId)
             onDeleted()
         } catch (e: Exception) {
-            _uiState.update { it.copy(error = e.message ?: "Không xóa được cuộn ảnh.") }
+            _uiState.update { it.copy(error = e.userMessage("Không xóa được cuộn ảnh.")) }
         }
     }
 

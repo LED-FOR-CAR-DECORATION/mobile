@@ -1,5 +1,6 @@
 package com.carled.app.data.ble
 
+import com.carled.app.core.common.userError
 import com.carled.app.domain.model.TelemetryEvent
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.SharedFlow
@@ -39,6 +40,11 @@ class ConfirmedCanvasSender(private val events: SharedFlow<TelemetryEvent>,
                 if(applied) break
                 delay(retryDelayMs)
             }
-            check(applied) { "LED chưa xác nhận nét vẽ. Cần firmware hỗ trợ LIVE mới (0x1A). ${lastError?.message ?: "Kiểm tra kết nối hoặc nạp firmware mới."}" }
+            check(applied) {
+                userError(
+                    "LED chưa xác nhận nét vẽ. Kiểm tra kết nối hoặc cập nhật firmware LED.",
+                    "LED chưa xác nhận nét vẽ. Cần firmware hỗ trợ LIVE mới (0x1A). ${lastError?.message ?: "Kiểm tra kết nối hoặc nạp firmware mới."}"
+                )
+            }
     }
 }

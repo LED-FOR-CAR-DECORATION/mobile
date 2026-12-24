@@ -1,5 +1,8 @@
 package com.carled.app.data.repository
 
+import com.carled.app.core.common.emptyResponse
+import com.carled.app.core.common.userError
+import com.carled.app.data.remote.serverErrorMessage
 import android.content.SharedPreferences
 import com.carled.app.data.local.UserPreferences
 import com.carled.app.data.remote.ApiService
@@ -50,7 +53,9 @@ class FirmwareRepository(
         body(api.checkFirmware(authorization(account), deviceId, version)).data
 
     suspend fun createSession(deviceId: Long, target: Long, nonce: String, account: String): FirmwareSession {
-        require(nonce.matches(Regex("[0-9a-f]{32}"))) { "Nonce thiết bị không hợp lệ. Hãy kiểm tra lại." }
+        require(nonce.matches(Regex("[0-9a-f]{32}"))) {
+            userError("Không thể bắt đầu cập nhật. Hãy thử lại.", "Nonce thiết bị không hợp lệ. Hãy kiểm tra lại.")
+        }
         return body(api.createFirmwareSession(authorization(account), deviceId, CreateOtaSessionRequest(target, nonce))).data
     }
 
@@ -75,14 +80,17 @@ class FirmwareRepository(
 
     private fun <T> body(response: Response<T>): T {
         check(response.isSuccessful) { errorMessage(response) }
-        return checkNotNull(response.body()) { "Máy chủ trả về dữ liệu trống." }
+        return checkNotNull(response.body()) { emptyResponse() }
     }
 
     private fun errorMessage(response: Response<*>): String {
         val error = runCatching {
             gson.fromJson(response.errorBody()?.string(), ApiErrorResponse::class.java)
         }.getOrNull()
-        return error?.resolvedMessage()?.takeIf { it.isNotBlank() }
-            ?: "Không thể cập nhật firmware (HTTP ${response.code()})."
+        return serverErrorMessage(
+            error, response.code(),
+            friendly = "Chưa cập nhật được LED.",
+            technical = "Không thể cập nhật firmware (HTTP ${response.code()})."
+        )
     }
 }

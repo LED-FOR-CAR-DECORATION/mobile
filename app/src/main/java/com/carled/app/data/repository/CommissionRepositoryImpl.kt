@@ -1,9 +1,11 @@
 package com.carled.app.data.repository
 
+import com.carled.app.core.common.emptyResponse
+import com.carled.app.core.common.userMessage
 import com.carled.app.core.common.Resource
 import com.carled.app.core.di.ServiceLocator
 import com.carled.app.data.remote.ApiService
-import com.carled.app.data.remote.dto.ApiErrorResponse
+import com.carled.app.data.remote.toResourceError
 import com.carled.app.data.remote.dto.ApiResponse
 import com.carled.app.domain.model.*
 import com.carled.app.domain.model.commission.ApproveDeliverableCardResponse
@@ -31,17 +33,17 @@ class CommissionRepositoryImpl(
         return try {
             val response = api.createCommission(authHeader, request)
             if (response.isSuccessful) {
-                val body = response.body()?.data ?: return Resource.Error("Phản hồi từ máy chủ trống")
+                val body = response.body()?.data ?: return Resource.Error(emptyResponse())
                 Resource.Success(body)
             } else {
-                Resource.Error(parseErrorBody(response, "Không thể gửi yêu cầu commission (lỗi ${response.code()})."))
+                response.toCommissionError("Không thể gửi yêu cầu commission.")
             }
         } catch (e: IOException) {
             Resource.Error("Không kết nối được tới máy chủ. Kiểm tra mạng và thử lại.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Resource.Error(e.message ?: "Không thể gửi yêu cầu commission.")
+            Resource.Error(e.userMessage("Không thể gửi yêu cầu commission."))
         }
     }
 
@@ -81,24 +83,21 @@ class CommissionRepositoryImpl(
     private suspend fun <T> safeCall(defaultError: String, block: suspend () -> Response<ApiResponse<T>>): Resource<T> = try {
         val response = block()
         if (response.isSuccessful) {
-            val body = response.body()?.data ?: return Resource.Error("Phản hồi từ máy chủ trống")
+            val body = response.body()?.data ?: return Resource.Error(emptyResponse())
             Resource.Success(body)
         } else {
-            Resource.Error(parseErrorBody(response, "$defaultError (lỗi ${response.code()})."))
+            response.toCommissionError(defaultError)
         }
     } catch (e: IOException) {
         Resource.Error("Không kết nối được tới máy chủ. Kiểm tra mạng và thử lại.")
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Resource.Error(e.message ?: defaultError)
+        Resource.Error(e.userMessage(defaultError))
     }
 
-    private fun parseErrorBody(response: Response<*>, defaultMessage: String): String = try {
-        response.errorBody()?.string()?.takeIf { it.isNotBlank() }
-            ?.let { gson.fromJson(it, ApiErrorResponse::class.java).resolvedMessage() }
-            ?: defaultMessage
-    } catch (e: CancellationException) { throw e } catch (e: Exception) { defaultMessage }
+    private fun Response<*>.toCommissionError(friendly: String): Resource.Error =
+        toResourceError(gson, friendly, technical = "${friendly.trimEnd('.')} (lỗi ${code()}).")
 
     override suspend fun approveDeliverable(id: Long): Resource<ApproveDeliverableCardResponse> {
         val authHeader = authHeaderProvider() ?: return Resource.Error("Bạn cần đăng nhập.")
@@ -114,15 +113,15 @@ class CommissionRepositoryImpl(
                     ServiceLocator.notifyCharacterLibraryChanged()
                     Resource.Success(body)
                 } else {
-                    Resource.Error("Phản hồi từ máy chủ trống")
+                    Resource.Error(emptyResponse())
                 }
             } else {
-                Resource.Error(parseErrorBody(response, "Không thể duyệt bản xem trước (lỗi ${response.code()})."))
+                response.toCommissionError("Không thể duyệt bản xem trước.")
             }
         } catch (e: IOException) {
             Resource.Error("Không kết nối được tới máy chủ. Kiểm tra mạng và thử lại.")
         } catch (e: CancellationException) { throw e
-        } catch (e: Exception) { Resource.Error(e.message ?: "Không thể duyệt bản xem trước.") }
+        } catch (e: Exception) { Resource.Error(e.userMessage("Không thể duyệt bản xem trước.")) }
     }
 
     override suspend fun confirmRevisionCard(id: Long, messageId: Long): Resource<ConfirmRevisionCardResponse> {
@@ -137,10 +136,10 @@ class CommissionRepositoryImpl(
         return try {
             val response = api.cancelRevisionCard(authHeader, id)
             if (response.isSuccessful) Resource.Success(Unit)
-            else Resource.Error(parseErrorBody(response, "Không thể huỷ yêu cầu sửa (lỗi ${response.code()})."))
+            else response.toCommissionError("Không thể huỷ yêu cầu sửa.")
         } catch (e: IOException) {
             Resource.Error("Không kết nối được tới máy chủ. Kiểm tra mạng và thử lại.")
         } catch (e: CancellationException) { throw e
-        } catch (e: Exception) { Resource.Error(e.message ?: "Không thể huỷ yêu cầu sửa.") }
+        } catch (e: Exception) { Resource.Error(e.userMessage("Không thể huỷ yêu cầu sửa.")) }
     }
 }

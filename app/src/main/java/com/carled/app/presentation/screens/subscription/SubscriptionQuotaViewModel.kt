@@ -1,5 +1,6 @@
 package com.carled.app.presentation.screens.subscription
 
+import com.carled.app.core.common.userMessage
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.carled.app.domain.model.ServerDiyDesignPlanProvider
@@ -56,7 +57,7 @@ class SubscriptionQuotaViewModel(
                 _uiState.update {
                     it.copy(
                         isChecking = false,
-                        error = if (it.requiresTrim) (e.message ?: "Không thể kiểm tra gói hiện tại.") else null
+                        error = if (it.requiresTrim) (e.userMessage("Không thể kiểm tra gói hiện tại.")) else null
                     )
                 }
             }
@@ -92,7 +93,7 @@ class SubscriptionQuotaViewModel(
                 _uiState.update {
                     it.copy(
                         isDeleting = false,
-                        error = e.message ?: "Không thể xóa các mục đã chọn."
+                        error = e.userMessage("Không thể xóa các mục đã chọn.")
                     )
                 }
             }

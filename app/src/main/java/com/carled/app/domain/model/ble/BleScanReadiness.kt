@@ -1,10 +1,17 @@
 package com.carled.app.domain.model.ble
 
-enum class BleScanBlocker(val message: String) {
+import com.carled.app.core.common.userText
+
+enum class BleScanBlocker(private val friendly: String, private val technical: String = friendly) {
     PERMISSION("Ứng dụng chưa có quyền quét Bluetooth."),
     UNSUPPORTED("Điện thoại không hỗ trợ Bluetooth."),
     BLUETOOTH_OFF("Bluetooth đang tắt. Bật Bluetooth để tìm thiết bị LED."),
-    LOCATION_OFF("Vị trí đang tắt. Android 6–11 cần bật dịch vụ Vị trí để nhận kết quả quét BLE.")
+    LOCATION_OFF(
+        "Vị trí đang tắt. Hãy bật Vị trí để tìm LED.",
+        "Vị trí đang tắt. Android 6–11 cần bật dịch vụ Vị trí để nhận kết quả quét BLE."
+    );
+
+    val message: String get() = userText(friendly, technical)
 }
 
 fun bleScanBlocker(sdk: Int, permissionGranted: Boolean, bluetoothSupported: Boolean,

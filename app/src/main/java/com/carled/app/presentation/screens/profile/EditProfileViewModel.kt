@@ -1,5 +1,6 @@
 package com.carled.app.presentation.screens.profile
 
+import com.carled.app.core.common.userError
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -106,7 +107,7 @@ class EditProfileViewModel(
                         _uiState.update {
                             it.copy(
                                 uploadingTarget = null,
-                                errorMessage = "Máy chủ trả về đường dẫn ảnh đại diện không hợp lệ."
+                                errorMessage = userError("Chưa cập nhật được ảnh đại diện. Hãy thử lại.", "Máy chủ trả về đường dẫn ảnh đại diện không hợp lệ.")
                             )
                         }
                         return@launch
@@ -183,7 +184,7 @@ class EditProfileViewModel(
                         _uiState.update {
                             it.copy(
                                 uploadingTarget = null,
-                                errorMessage = "Máy chủ trả về đường dẫn ảnh bìa không hợp lệ."
+                                errorMessage = userError("Chưa cập nhật được ảnh bìa. Hãy thử lại.", "Máy chủ trả về đường dẫn ảnh bìa không hợp lệ.")
                             )
                         }
                         return@launch

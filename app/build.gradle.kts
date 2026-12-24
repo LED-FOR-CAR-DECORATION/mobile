@@ -13,6 +13,18 @@ android {
     namespace = "com.carled.app"
     compileSdk = 37
 
+    signingConfigs {
+        getByName("debug") {
+            val teamKey = rootProject.file("team.keystore")
+            if (teamKey.exists()) {
+                storeFile = teamKey
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     defaultConfig {
         applicationId = "com.carled.app"
         minSdk = 26

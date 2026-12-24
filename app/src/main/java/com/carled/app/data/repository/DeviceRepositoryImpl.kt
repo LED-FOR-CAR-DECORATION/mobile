@@ -1,5 +1,8 @@
 package com.carled.app.data.repository
 
+import com.carled.app.core.common.httpError
+import com.carled.app.core.common.userMessage
+import com.carled.app.core.common.userError
 import com.carled.app.core.common.Resource
 import com.carled.app.data.local.UserPreferences
 import com.carled.app.data.remote.ApiService
@@ -44,7 +47,7 @@ class DeviceRepositoryImpl(
                     return Resource.Success(domainModels)
                 } else {
                     return loadFromCacheOrError(
-                        "Không thể tải danh sách thiết bị từ máy chủ (lỗi ${response.code()})."
+                        httpError("Không thể tải danh sách thiết bị từ máy chủ.", response.code())
                     )
                 }
             }
@@ -52,7 +55,7 @@ class DeviceRepositoryImpl(
         } catch (e: IOException) {
             loadFromCacheOrError("Không có kết nối mạng. Đang hiển thị dữ liệu lưu trữ cục bộ.")
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            loadFromCacheOrError(e.message ?: "Đã xảy ra lỗi khi tải danh sách thiết bị.")
+            loadFromCacheOrError(e.userMessage("Đã xảy ra lỗi khi tải danh sách thiết bị."))
         }
     }
 
@@ -64,7 +67,7 @@ class DeviceRepositoryImpl(
     // -------------------------------------------------------------------------
 
     override suspend fun getDeviceDetail(deviceId: Long): Resource<DeviceDetailDto> {
-        if (deviceId <= 0) return Resource.Error("ID thiết bị phải lớn hơn 0.")
+        if (deviceId <= 0) return Resource.Error(userError("Không tìm thấy thiết bị.", "ID thiết bị phải lớn hơn 0."))
 
         val authHeader = authHeaderProvider()
 
@@ -80,7 +83,7 @@ class DeviceRepositoryImpl(
                 } else {
                     return loadDetailFromCacheOrError(
                         deviceId,
-                        "Không thể tải thông tin chi tiết thiết bị (lỗi ${response.code()})."
+                        httpError("Không thể tải thông tin chi tiết thiết bị.", response.code())
                     )
                 }
             }
@@ -88,7 +91,7 @@ class DeviceRepositoryImpl(
         } catch (e: IOException) {
             loadDetailFromCacheOrError(deviceId, "Không có kết nối mạng. Đang hiển thị dữ liệu lưu trữ cục bộ.")
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            loadDetailFromCacheOrError(deviceId, e.message ?: "Đã xảy ra lỗi.")
+            loadDetailFromCacheOrError(deviceId, e.userMessage("Đã xảy ra lỗi."))
         }
         catch (e: Exception) {
             loadDetailFromCacheOrError(deviceId, "Không thể tải thông tin chi tiết thiết bị.")

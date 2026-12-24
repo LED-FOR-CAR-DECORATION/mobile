@@ -1,5 +1,8 @@
 package com.carled.app.presentation.screens.profile
 
+import com.carled.app.core.common.TechnicalText
+import com.carled.app.data.local.TechnicalTextStore
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -70,6 +73,7 @@ fun MirageProfileScreen(
     onOpenEditProfile: () -> Unit,
     onLogout: () -> Unit
 ) {
+    val context = LocalContext.current
     var confirmLogout by remember { mutableStateOf(false) }
     var subscriptionsState by remember(user?.id) {
         mutableStateOf<Resource<List<CustomerActiveSubscriptionResponse>>>(Resource.Loading)
@@ -113,6 +117,9 @@ fun MirageProfileScreen(
                 items = listOf(
                     HardMenuItem("Đổi mật khẩu") { onOpenAccountSecurity() },
                     HardMenuItem("Chỉnh sửa thông tin cá nhân") { onOpenEditProfile() },
+                    HardMenuItem("Hiện chi tiết kỹ thuật: ${if (TechnicalText.enabled) "Bật" else "Tắt"}") {
+                        TechnicalTextStore.setEnabled(context, !TechnicalText.enabled)
+                    },
                     HardMenuItem("Đăng xuất") { confirmLogout = true }
                 ),
                 modifier = Modifier.outerCardShadow()

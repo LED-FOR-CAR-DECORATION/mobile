@@ -80,7 +80,7 @@ class DiyLiveTest {
    d.telemetryEvent.tryEmit(TelemetryEvent.UploadComplete("ok",6))
   }
   compose.waitUntil(5000) { !vm.state.value.sending }
-  compose.runOnIdle { assertTrue(vm.state.value.feedback!!.contains("SPIFFS"));vm.down(8,8);vm.end() }
+  compose.runOnIdle { assertTrue(vm.state.value.feedback!!.contains("Đã lưu hình vào LED"));vm.down(8,8);vm.end() }
   settled(vm,d)
   compose.runOnIdle { assertEquals(1,d.uploads);assertNotEquals(0,d.board[65]);assertNotEquals(0,d.board[520]);vm.live(false) }
  }

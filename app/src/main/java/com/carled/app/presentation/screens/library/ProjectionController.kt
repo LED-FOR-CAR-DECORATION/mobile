@@ -1,5 +1,8 @@
 package com.carled.app.presentation.screens.library
 
+import com.carled.app.core.common.httpError
+import com.carled.app.core.common.ledError
+import com.carled.app.core.common.userMessage
 import android.graphics.BitmapFactory
 import com.carled.app.data.media.GifFrameDecoder
 import com.carled.app.domain.model.CustomerOwnedCharacterResponse
@@ -113,7 +116,7 @@ internal class ProjectionController(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                failPreparing(e.message ?: "Không tải được ảnh Character.")
+                failPreparing(e.userMessage("Không tải được ảnh Character."))
             }
         }
     }
@@ -133,7 +136,7 @@ internal class ProjectionController(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                failPreparing(e.message ?: "Không đọc được bản nháp.")
+                failPreparing(e.userMessage("Không đọc được bản nháp."))
             }
         }
     }
@@ -307,7 +310,7 @@ internal class ProjectionController(
             } catch (e: Exception) {
                 preparedDocuments = emptyList()
                 _state.update {
-                    it.copy(status = QuickProjectionStatus.Error("Không xử lý được khung hình: ${e.message}"))
+                    it.copy(status = QuickProjectionStatus.Error("Không xử lý được khung hình: ${e.userMessage("Hãy thử ảnh khác.")}"))
                 }
             }
         }
@@ -388,7 +391,7 @@ internal class ProjectionController(
                     throw e
                 }
             } catch (e: Exception) {
-                _state.update { it.copy(status = QuickProjectionStatus.Error(e.message ?: "Không thể chiếu lên LED.")) }
+                _state.update { it.copy(status = QuickProjectionStatus.Error(e.userMessage("Không thể chiếu lên LED."))) }
             }
         }
     }
@@ -427,7 +430,7 @@ internal class ProjectionController(
             when (val event = ack.await()) {
                 is TelemetryEvent.UploadComplete -> _state.update { it.copy(status = QuickProjectionStatus.Success) }
                 is TelemetryEvent.UploadError -> _state.update {
-                    it.copy(status = QuickProjectionStatus.Error("LED báo lỗi: ${event.error}"))
+                    it.copy(status = QuickProjectionStatus.Error(ledError(event.error)))
                 }
                 else -> Unit
             }
@@ -450,7 +453,7 @@ internal class ProjectionController(
             try {
                 val request = Request.Builder().url(url).build()
                 httpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) error("Không tải được ảnh (lỗi ${response.code}).")
+                    if (!response.isSuccessful) error(httpError("Không tải được ảnh.", response.code))
                     response.body?.bytes() ?: error("Phản hồi ảnh trống.")
                 }
             } catch (e: IOException) {

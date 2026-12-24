@@ -1,5 +1,6 @@
 package com.carled.app.presentation.screens.control
 
+import com.carled.app.core.common.userText
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -221,7 +222,12 @@ fun MirageControlScreen(
             onDismissRequest = { help = false },
             shape = RectangleShape,
             title = { Text("Kết nối Bluetooth") },
-            text = { Text("Bật nguồn LED và Bluetooth trên điện thoại. Android 12 trở lên cần quyền Thiết bị ở gần; Android cũ hơn cần quyền Vị trí để quét BLE. Đặt điện thoại gần LED rồi chọn Thêm thiết bị. Điều khiển BLE không cần Internet.") },
+            text = { Text(
+                userText(
+                    "Bật nguồn LED và Bluetooth trên điện thoại. Khi được hỏi, hãy cho phép ứng dụng tìm Thiết bị ở gần (máy cũ hơn sẽ hỏi quyền Vị trí). Đặt điện thoại gần LED rồi chọn Thêm thiết bị. Điều khiển LED không cần Internet.",
+                    "Bật nguồn LED và Bluetooth trên điện thoại. Android 12 trở lên cần quyền Thiết bị ở gần; Android cũ hơn cần quyền Vị trí để quét BLE. Đặt điện thoại gần LED rồi chọn Thêm thiết bị. Điều khiển BLE không cần Internet."
+                )
+            ) },
             confirmButton = {
                 TextButton(onClick = { help = false }, shape = RectangleShape) {
                     Text("Đã hiểu")

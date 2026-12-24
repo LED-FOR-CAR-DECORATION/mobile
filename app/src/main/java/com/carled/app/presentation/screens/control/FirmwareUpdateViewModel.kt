@@ -1,5 +1,8 @@
 package com.carled.app.presentation.screens.control
 
+import com.carled.app.core.common.ledUpdateError
+import com.carled.app.core.common.userMessage
+import com.carled.app.core.common.userError
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.carled.app.data.ble.FirmwareBleClient
@@ -90,7 +93,9 @@ class FirmwareUpdateViewModel(
         _state.update { it.copy(info = info, completed = false) }
         check(!info.busy) { "Thiết bị đang cập nhật. Hãy chờ rồi kiểm tra lại." }
         check(info.healthy) { "Thiết bị vừa khởi động. Hãy chờ 15 giây rồi thử lại." }
-        check(info.configured) { "Firmware thiết bị chưa được cấu hình máy chủ OTA và chứng chỉ HTTPS." }
+        check(info.configured) {
+            userError("LED này chưa hỗ trợ cập nhật qua ứng dụng. Vui lòng liên hệ hỗ trợ.", "Firmware thiết bị chưa được cấu hình máy chủ OTA và chứng chỉ HTTPS.")
+        }
         check(info.wifi) { "Hãy cấu hình Wi-Fi có Internet cho thiết bị." }
         val selected = checkNotNull(_state.value.check?.targetFirmware) { "Hãy kiểm tra bản cập nhật trước." }
         // Recheck on every tap. Deprecation may have changed the ACTIVE release.
@@ -100,7 +105,7 @@ class FirmwareUpdateViewModel(
         check(target.firmwareId == selected.firmwareId) { "Bản phát hành đã thay đổi. Hãy xem lại rồi cập nhật." }
         val session = repository.createSession(deviceId, target.firmwareId, info.nonce, account)
         check(session.firmware.firmwareId == target.firmwareId && session.firmware.version == target.version) {
-            "Phiên tải firmware không khớp bản phát hành."
+            userError("Không thể bắt đầu cập nhật. Hãy thử lại.", "Phiên tải firmware không khớp bản phát hành.")
         }
         check(Instant.parse(session.expiresAt).isAfter(Instant.now())) { "Phiên cập nhật đã hết hạn. Hãy thử lại." }
         val pending = PendingFirmware(target.firmwareId, target.version, mac, info.deviceId, UUID.randomUUID().toString())
@@ -150,7 +155,7 @@ class FirmwareUpdateViewModel(
                     deviceError?.let {
                         repository.savePending(deviceId, account, null)
                         _state.update { state -> state.copy(pending = false) }
-                        error("Thiết bị dừng cập nhật ($it). Hãy kiểm tra lại trước khi thử.")
+                        error(ledUpdateError(it))
                     }
                     if (!ble.isConnected(mac)) {
                         _state.update { it.copy(message = "Đang kết nối lại Bluetooth để xác minh…") }
@@ -197,10 +202,16 @@ class FirmwareUpdateViewModel(
 
     // ESP-IDF wifi_err_reason_t codes reported by the device's wifi_failed event.
     private fun wifiFailureMessage(ssid: String, reason: Int?): String = when (reason) {
-        201, 210, 211, 212 -> "Thiết bị không thấy mạng \"$ssid\". Kiểm tra tên Wi-Fi, và mạng phải phát băng tần 2.4 GHz (ESP32 không hỗ trợ 5 GHz)."
+        201, 210, 211, 212 -> userError(
+            "LED không thấy mạng \"$ssid\". Kiểm tra tên Wi-Fi. LED chỉ dùng được Wi-Fi 2.4 GHz.",
+            "Thiết bị không thấy mạng \"$ssid\". Kiểm tra tên Wi-Fi, và mạng phải phát băng tần 2.4 GHz (ESP32 không hỗ trợ 5 GHz)."
+        )
         2, 15, 202, 204 -> "Sai mật khẩu Wi-Fi \"$ssid\"."
         null -> "Thiết bị chưa vào được Wi-Fi \"$ssid\" sau 30 giây. Kiểm tra mật khẩu và dùng mạng 2.4 GHz."
-        else -> "Thiết bị không kết nối được Wi-Fi \"$ssid\" (mã lỗi $reason)."
+        else -> userError(
+            "LED chưa vào được Wi-Fi \"$ssid\". Kiểm tra mật khẩu rồi thử lại.",
+            "Thiết bị không kết nối được Wi-Fi \"$ssid\" (mã lỗi $reason)."
+        )
     }
 
     private fun runAction(block: suspend () -> Unit) {
@@ -216,7 +227,7 @@ class FirmwareUpdateViewModel(
             } catch (_: IOException) {
                 _state.update { it.copy(error = "Không kết nối được máy chủ. Kiểm tra Internet và thử lại.") }
             } catch (e: Exception) {
-                _state.update { it.copy(error = e.message ?: "Không thể cập nhật firmware.") }
+                _state.update { it.copy(error = e.userMessage("Chưa cập nhật được LED. Hãy thử lại sau.")) }
             } finally {
                 _state.update { it.copy(working = false) }
             }

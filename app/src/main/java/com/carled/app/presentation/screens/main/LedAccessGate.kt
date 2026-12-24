@@ -1,5 +1,6 @@
 package com.carled.app.presentation.screens.main
 
+import com.carled.app.core.common.userMessage
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.usecase.ble.BleUseCases
 import kotlinx.coroutines.CancellationException
@@ -103,7 +104,7 @@ class LedAccessGate(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = picking.copy(error = e.message ?: "Không kết nối được LED.")
+                _state.value = picking.copy(error = e.userMessage("Không kết nối được LED."))
             }
         }
     }
@@ -133,7 +134,7 @@ class LedAccessGate(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = LedGateState.Failed(feature, e.message ?: "Không đọc được phiên bản firmware của LED.")
+                _state.value = LedGateState.Failed(feature, e.userMessage("Không đọc được phiên bản firmware của LED."))
             }
         }
     }
