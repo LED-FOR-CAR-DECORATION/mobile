@@ -72,6 +72,9 @@ import com.carled.app.presentation.guide.guideTarget
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -84,6 +87,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -103,11 +107,8 @@ import com.carled.app.data.local.ImageReelStore
 import com.carled.app.domain.model.MarqueeLayout
 import com.carled.app.domain.model.TextProfile
 import com.carled.app.domain.model.User
-import com.carled.app.presentation.screens.marquee.CrispMatrixCanvas
-import com.carled.app.presentation.screens.upload.PixelDocument
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.domain.model.device.isValidDeviceName
-import com.carled.app.presentation.components.ChevronGlyph
 import com.carled.app.presentation.components.DeviceSection
 import com.carled.app.presentation.components.EmptyRow
 import com.carled.app.presentation.components.GuideRow
@@ -115,13 +116,11 @@ import com.carled.app.presentation.components.HardButton
 import com.carled.app.presentation.components.HardNavBar
 import com.carled.app.presentation.components.HardStyle
 import com.carled.app.presentation.components.MirageBackground
-import com.carled.app.presentation.components.MirageInk
 import com.carled.app.presentation.components.MirageMuted
 import com.carled.app.presentation.components.PixelPreview
 import com.carled.app.presentation.components.WindowFrame
 import com.carled.app.presentation.components.flatSurface
 import com.carled.app.presentation.components.hardSurface
-import com.carled.app.presentation.components.keycapSurface
 import com.carled.app.presentation.components.sectionSurface
 import com.carled.app.presentation.screens.commission.CommissionScreen
 import com.carled.app.presentation.screens.control.ControlViewModel
@@ -132,6 +131,7 @@ import com.carled.app.presentation.screens.control.OwnedDevicesViewModel
 import com.carled.app.presentation.screens.library.ContentLibraryScreen as LibraryContentLibraryScreen
 import com.carled.app.presentation.screens.library.ContentLibraryViewModel as LibraryContentLibraryViewModel
 import com.carled.app.presentation.screens.library.SavedDraftCell
+import com.carled.app.presentation.screens.marquee.CrispMatrixCanvas
 import com.carled.app.presentation.screens.marquee.MarqueeUiState
 import com.carled.app.presentation.screens.marquee.MarqueeViewModel
 import com.carled.app.presentation.screens.marquee.TextProfilesState
@@ -142,6 +142,7 @@ import com.carled.app.presentation.screens.profile.MirageEditProfileScreen
 import com.carled.app.presentation.screens.profile.MirageProfileScreen
 import com.carled.app.presentation.screens.reel.ImageReelProjector
 import com.carled.app.presentation.screens.scan.ScanViewModel
+import com.carled.app.presentation.screens.upload.PixelDocument
 import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.ErrorRed
 import com.carled.app.presentation.theme.Green
@@ -159,6 +160,24 @@ const val HOME_TAB_LIBRARY = 1
 const val HOME_TAB_CONTROL = 2
 const val HOME_TAB_COMMISSION = 3
 const val HOME_TAB_ACCOUNT = 4
+
+private fun Modifier.hardOffsetShadow(
+    offset: Dp = HardStyle.CardOffset,
+    shadowColor: Color = GreenDark
+): Modifier = this
+    .drawBehind {
+        val ox = offset.toPx()
+        val oy = offset.toPx()
+        drawRect(
+            color = shadowColor,
+            topLeft = Offset(ox, oy),
+            size = Size(
+                (size.width - ox).coerceAtLeast(0f),
+                (size.height - oy).coerceAtLeast(0f)
+            )
+        )
+    }
+    .padding(end = offset, bottom = offset)
 
 @Composable
 fun MirageHomeScreen(
@@ -276,7 +295,6 @@ fun MirageHomeScreen(
     val alias = device?.deviceName ?: "CarLED-Ambient"
     var draftName by remember { mutableStateOf(alias) }
 
-    // Direct BLE connect handler with runtime permission check for the slide-in device drawer
     val blePermissions = remember { bleScanPermissions() }
     var pendingPermissionMac by remember { mutableStateOf<String?>(null) }
     var connectingMac by remember { mutableStateOf<String?>(null) }
@@ -320,7 +338,6 @@ fun MirageHomeScreen(
         }
     }
 
-    // Track connection outcome & automatically resume pending LED-gated action upon connecting
     LaunchedEffect(connectionState) {
         when (val s = connectionState) {
             is ConnectionState.Connected -> {
@@ -346,7 +363,6 @@ fun MirageHomeScreen(
         }
     }
 
-    /** Gate for LED-required actions: if disconnected, shows "Vui lòng kết nối LED trước" + device list. */
     fun requireLedConnected(action: () -> Unit) {
         if (connectionState is ConnectionState.Connected) {
             action()
@@ -469,115 +485,135 @@ fun MirageHomeScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                // 1. Official Lumintra Logo (enlarged & high-contrast as first element on Home)
+                                // 1. Official Lumintra Logo
                                 HomeLogoHeader(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .weight(0.26f)
+                                        .weight(0.24f)
                                 )
 
-                                // 2. Thiết bị của tôi (no "->" arrow, click box directly for drawer or control)
-                                DeviceSection(
-                                    title = "Thiết bị của tôi",
-                                    showRedDot = firmwareUpdatesByDeviceId.isNotEmpty(),
-                                    badgeLabel = if (firmwareUpdatesByDeviceId.isNotEmpty()) "Firmware mới" else null
+                                // 2. Thiết bị của tôi (sharp corners + offset shadow)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .hardOffsetShadow()
                                 ) {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    DeviceSection(
+                                        title = "Thiết bị của tôi",
+                                        showRedDot = firmwareUpdatesByDeviceId.isNotEmpty(),
+                                        badgeLabel = if (firmwareUpdatesByDeviceId.isNotEmpty()) "Firmware mới" else null
                                     ) {
-                                        if (device == null) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .flatSurface(color = Cream, borderWidth = 2.5.dp)
-                                                    .clickable {
-                                                        deviceDrawerPrompt = null
-                                                        pendingLedAction = null
-                                                        showDeviceDrawer = true
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            if (device == null) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .flatSurface(
+                                                            color = Cream,
+                                                            borderWidth = 2.dp,
+                                                            cornerRadius = 0.dp
+                                                        )
+                                                        .clickable {
+                                                            deviceDrawerPrompt = null
+                                                            pendingLedAction = null
+                                                            showDeviceDrawer = true
+                                                        }
+                                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(38.dp)
+                                                            .flatSurface(
+                                                                color = GreenLight,
+                                                                borderWidth = 1.5.dp,
+                                                                cornerRadius = 0.dp
+                                                            ),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Devices,
+                                                            contentDescription = null,
+                                                            tint = Ink,
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
                                                     }
-                                                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(38.dp)
-                                                        .flatSurface(color = GreenLight, borderWidth = 2.dp),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Devices,
-                                                        contentDescription = null,
-                                                        tint = Ink,
-                                                        modifier = Modifier.size(20.dp)
-                                                    )
+                                                    Spacer(Modifier.width(10.dp))
+                                                    Column(Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = "Thiết bị đã kết nối",
+                                                            color = Ink,
+                                                            fontSize = 15.sp,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            maxLines = 1
+                                                        )
+                                                        Text(
+                                                            text = if (connectionState is ConnectionState.Connecting) {
+                                                                "Đang kết nối…"
+                                                            } else {
+                                                                "Chưa kết nối · Nhấn để kết nối LED"
+                                                            },
+                                                            color = MirageMuted,
+                                                            fontSize = 11.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
                                                 }
-                                                Spacer(Modifier.width(10.dp))
-                                                Column(Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = "Thiết bị đã kết nối",
-                                                        color = Ink,
-                                                        fontSize = 15.sp,
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        maxLines = 1
-                                                    )
-                                                    Text(
-                                                        text = if (connectionState is ConnectionState.Connecting) {
-                                                            "Đang kết nối…"
-                                                        } else {
-                                                            "Chưa kết nối · Nhấn để kết nối LED"
-                                                        },
-                                                        color = MirageMuted,
-                                                        fontSize = 11.sp,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
+                                            } else {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .flatSurface(
+                                                            color = Cream,
+                                                            borderWidth = 1.5.dp,
+                                                            cornerRadius = 0.dp
+                                                        )
+                                                        .clickable(onClick = openControl)
+                                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(38.dp)
+                                                            .flatSurface(
+                                                                color = GreenLight,
+                                                                borderWidth = 1.5.dp,
+                                                                cornerRadius = 0.dp
+                                                            ),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Devices,
+                                                            contentDescription = null,
+                                                            tint = Ink,
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
+                                                    }
+                                                    Spacer(Modifier.width(10.dp))
+                                                    Column(Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = device.deviceName,
+                                                            color = Ink,
+                                                            fontSize = 15.sp,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = "● Đã kết nối · ${if (ledState.isPowerOn) "Đang bật" else "Đang tắt"} · Nhấn để điều khiển",
+                                                            color = GreenDark,
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
                                                 }
                                             }
-                                        } else {
-                                            // Connected: tap the box itself to open Control (no button needed)
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .flatSurface(color = Cream, borderWidth = 1.5.dp)
-                                                    .clickable(onClick = openControl)
-                                                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(38.dp)
-                                                        .flatSurface(color = GreenLight, borderWidth = 1.5.dp),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Devices,
-                                                        contentDescription = null,
-                                                        tint = Ink,
-                                                        modifier = Modifier.size(20.dp)
-                                                    )
-                                                }
-                                                Spacer(Modifier.width(10.dp))
-                                                Column(Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = device.deviceName,
-                                                        color = Ink,
-                                                        fontSize = 15.sp,
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    Text(
-                                                        text = "● Đã kết nối · ${if (ledState.isPowerOn) "Đang bật" else "Đang tắt"} · Nhấn để điều khiển",
-                                                        color = GreenDark,
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                            }
-                                        }
 
                                         Row(
                                             modifier = Modifier
@@ -619,12 +655,19 @@ fun MirageHomeScreen(
                                     }
                                 }
 
-                                // 3. Các chức năng của thiết bị (free-standing grid on Cream canvas — no outer box)
+                                // 3. Các chức năng của thiết bị (boxed section with hard offset shadow & 0dp corners)
+                                val ledScreenBitmap = ImageBitmap.imageResource(R.drawable.ic_pixelperfect_ledscreen)
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .weight(0.74f)
-                                        .padding(top = 2.dp),
+                                        .weight(0.76f)
+                                        .hardOffsetShadow()
+                                        .sectionSurface(
+                                            color = Green,
+                                            borderWidth = 2.dp,
+                                            cornerRadius = 0.dp
+                                        )
+                                        .padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
@@ -633,7 +676,6 @@ fun MirageHomeScreen(
                                         fontSize = 17.sp,
                                         fontWeight = FontWeight.ExtraBold
                                     )
-                                    val ledScreenBitmap = ImageBitmap.imageResource(R.drawable.ic_pixelperfect_ledscreen)
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -860,7 +902,6 @@ fun MirageHomeScreen(
             }
         }
 
-        // Modal Danh sách ảnh đã vẽ + nút Tạo mới (when tapping "Thiết kế" on Home)
         if (showDesignDrafts) {
             DesignDraftsModal(
                 refreshKey = draftsRefreshKey + quotaRefreshKey,
@@ -876,7 +917,6 @@ fun MirageHomeScreen(
             )
         }
 
-        // Modal Danh sách cuộn ảnh + nút Tạo mới (copy style DesignDraftsModal)
         if (showImageReels) {
             ImageReelsModal(
                 refreshKey = draftsRefreshKey + quotaRefreshKey,
@@ -902,7 +942,6 @@ fun MirageHomeScreen(
             )
         }
 
-        // Slide-in Danh sách mẫu chữ (when tapping "Mẫu chữ" on Home)
         AnimatedVisibility(
             visible = showTextProfiles,
             enter = slideInHorizontally(animationSpec = tween(240)) { it },
@@ -934,7 +973,6 @@ fun MirageHomeScreen(
             )
         }
 
-        // Right-to-left slide-in panel for Connected Devices + Direct Connect + "Thêm thiết bị"
         AnimatedVisibility(
             visible = showDeviceDrawer,
             enter = fadeIn(animationSpec = tween(220)),
@@ -1052,7 +1090,6 @@ fun MirageHomeScreen(
 
 @Composable
 private fun HomeLogoHeader(modifier: Modifier = Modifier) {
-    // Frameless official Lumintra logo directly on Cream canvas for maximum clarity & size
     Box(
         modifier = modifier.padding(horizontal = 4.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center
@@ -1076,7 +1113,13 @@ private fun HomeDeviceQuickAction(
     Row(
         modifier = modifier
             .height(42.dp)
-            .keycapSurface(color = Cream, cornerRadius = 8.dp, bevelHeight = 2.5.dp)
+            .hardSurface(
+                color = Cream,
+                offset = HardStyle.SmallOffset,
+                borderWidth = HardStyle.Border,
+                shadowColor = GreenDark,
+                cornerRadius = 0.dp
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1104,7 +1147,13 @@ private fun HomeFeatureTile(
 ) {
     Column(
         modifier = modifier
-            .keycapSurface(color = Cream, cornerRadius = 8.dp, bevelHeight = 3.dp)
+            .hardSurface(
+                color = Cream,
+                offset = HardStyle.SmallOffset,
+                borderWidth = HardStyle.Border,
+                shadowColor = GreenDark,
+                cornerRadius = 0.dp
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1113,7 +1162,11 @@ private fun HomeFeatureTile(
         Box(
             modifier = Modifier
                 .size(40.dp)
-                .flatSurface(color = GreenLight, borderWidth = 1.5.dp, cornerRadius = 6.dp),
+                .flatSurface(
+                    color = GreenLight,
+                    borderWidth = 1.5.dp,
+                    cornerRadius = 0.dp
+                ),
             contentAlignment = Alignment.Center
         ) {
             icon()
@@ -2116,7 +2169,6 @@ internal fun TextProfilePreviewCard(
             }
         }
 
-        // Miniature LED Matrix screen preview showing the profile text directly as an icon
         TextProfileLedPreview(profile = profile)
     }
 }
