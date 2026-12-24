@@ -62,9 +62,10 @@ class FirmwareUpdateViewModel(
         }
     }
 
-    fun configureWifi(ssid: String, password: String) = runAction {
+    /** [replace] moves an LED that is already online to another network. */
+    fun configureWifi(ssid: String, password: String, replace: Boolean = false) = runAction {
         val currentInfo = ble.readInfo(mac)
-        if (currentInfo.wifi) {
+        if (currentInfo.wifi && !replace) {
             _state.update { it.copy(info = currentInfo, message = "Thiết bị đã kết nối Wi-Fi.") }
             return@runAction
         }
@@ -79,7 +80,8 @@ class FirmwareUpdateViewModel(
             _state.update { it.copy(info = currentInfo, message = "Đang chờ thiết bị kết nối Wi-Fi…") }
             val result = outcome.await()
             if (result !is TelemetryEvent.WifiConnected) {
-                _state.update { it.copy(message = null) }
+                // The LED already dropped the old network, so ask for Wi-Fi again.
+                _state.update { it.copy(message = null, info = currentInfo.copy(wifi = false)) }
                 error(wifiFailureMessage(ssid, (result as? TelemetryEvent.WifiFailed)?.reason))
             }
         } finally {

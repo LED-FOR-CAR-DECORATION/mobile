@@ -44,6 +44,7 @@ fun FirmwareUpdateSection(vm: FirmwareUpdateViewModel, connected: Boolean) {
     var confirm by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
     var permissionRequested by remember { mutableStateOf(false) }
+    var changeWifi by remember { mutableStateOf(false) }
     var bandError by remember { mutableStateOf<String?>(null) }
     val target = state.check?.targetFirmware
     val context = LocalContext.current
@@ -77,7 +78,7 @@ fun FirmwareUpdateSection(vm: FirmwareUpdateViewModel, connected: Boolean) {
     var manualSsid by remember { mutableStateOf(detectedSsid.orEmpty()) }
 
     LaunchedEffect(detectedSsid) {
-        if (!detectedSsid.isNullOrBlank() && manualSsid.isBlank()) {
+        if (!detectedSsid.isNullOrBlank()) {
             manualSsid = detectedSsid.orEmpty()
         }
     }
@@ -118,9 +119,29 @@ fun FirmwareUpdateSection(vm: FirmwareUpdateViewModel, connected: Boolean) {
         if (!connected && !state.pending) {
             Text("Kết nối Bluetooth để đọc phiên bản và bắt đầu cập nhật.", color = Ink)
         }
-        if (connected && !state.pending && state.info?.wifi == false) {
-            Text("Thiết bị cần Wi-Fi có Internet để tải firmware.", color = Ink)
-            if (detectedSsid != null) {
+        val ledOnline = state.info?.wifi == true
+        if (connected && !state.pending && ledOnline) {
+            HardButton(
+                text = if (changeWifi) "Giữ Wi-Fi hiện tại" else "Đổi Wi-Fi cho LED",
+                enabled = !state.working, onClick = { changeWifi = !changeWifi }, filled = false,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+            )
+        }
+        if (connected && !state.pending && (state.info?.wifi == false || (ledOnline && changeWifi))) {
+            if (ledOnline) {
+                Text("LED nhớ Wi-Fi riêng, không tự đổi theo điện thoại. Nhập mạng 2.4 GHz mới cho LED.", color = Ink)
+                OutlinedTextField(
+                    value = manualSsid,
+                    onValueChange = { manualSsid = it },
+                    label = { Text(userText("Tên Wi-Fi", "Tên Wi-Fi / SSID")) },
+                    enabled = !state.working,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else Text("Thiết bị cần Wi-Fi có Internet để tải firmware.", color = Ink)
+            if (ledOnline) {
+                // Name entered above.
+            } else if (detectedSsid != null) {
                 Text("Mạng Wi-Fi của điện thoại: $detectedSsid", color = Ink, style = MaterialTheme.typography.labelLarge)
                 Text(
                     "LED sẽ dùng chung mạng này — chỉ cần nhập mật khẩu. Android không cho phép ứng dụng đọc lại mật khẩu Wi-Fi đã lưu, nên bạn vẫn cần tự nhập.",
@@ -176,7 +197,9 @@ fun FirmwareUpdateSection(vm: FirmwareUpdateViewModel, connected: Boolean) {
                         )
                     } else {
                         bandError = null
-                        vm.configureWifi(ssid, password); password = ""
+                        vm.configureWifi(ssid, password, replace = ledOnline)
+                        password = ""
+                        changeWifi = false
                     }
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
