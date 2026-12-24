@@ -20,6 +20,12 @@ import com.carled.app.domain.model.LedMode
 import com.carled.app.domain.model.RgbColor
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.presentation.components.*
+import com.carled.app.presentation.guide.GuidePassthroughId
+import com.carled.app.presentation.guide.GuideScreenContext
+import com.carled.app.presentation.guide.GuideTargetId
+import com.carled.app.presentation.guide.LocalUserGuideController
+import com.carled.app.presentation.guide.guidePassthrough
+import com.carled.app.presentation.guide.guideTarget
 import com.carled.app.presentation.screens.canvas.ColorEditor
 import com.carled.app.presentation.screens.canvas.ColorSwatch
 import com.carled.app.presentation.screens.control.ControlViewModel
@@ -52,6 +58,17 @@ fun MirageEffectScreen(
     var picker by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) }
     var draftColor by remember { mutableIntStateOf(0xff89c89b.toInt()) }
+
+    val guideController = LocalUserGuideController.current
+    LaunchedEffect(guideController, picker, connected) {
+        guideController?.setActivityScreenContext(
+            when {
+                picker -> GuideScreenContext.NONE
+                !connected -> GuideScreenContext.EFFECT_NEED_CONNECT
+                else -> GuideScreenContext.EFFECT_SCREEN
+            }
+        )
+    }
 
     LaunchedEffect(ledState.currentMode) {
         if (ledState.currentMode in colorSupportedModes && ledState.currentMode != LedMode.STATIC_COLOR) {
@@ -138,12 +155,18 @@ fun MirageEffectScreen(
                         text = "Kết nối LED",
                         onClick = scanner,
                         shadowOffset = HardStyle.CardOffset,
-                        modifier = Modifier.fillMaxWidth().height(52.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .guideTarget(GuideTargetId.EFFECT_CONNECT_LED)
                     )
                 }
 
                 DeviceSection(title = "Chế độ hiển thị") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        modifier = Modifier.guideTarget(GuideTargetId.EFFECT_MODES),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         effectModes.chunked(2).forEach { row ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -199,6 +222,7 @@ fun MirageEffectScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .flatSurface(color = Cream)
+                                .guidePassthrough(GuidePassthroughId.FREE_INTERACTION_ZONE)
                                 .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {

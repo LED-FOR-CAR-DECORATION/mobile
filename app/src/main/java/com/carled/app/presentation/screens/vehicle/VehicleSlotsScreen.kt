@@ -92,6 +92,12 @@ import com.carled.app.presentation.components.PixelPreview
 import com.carled.app.presentation.components.WindowFrame
 import com.carled.app.presentation.components.flatSurface
 import com.carled.app.presentation.components.hardSurface
+import com.carled.app.presentation.guide.GuidePassthroughId
+import com.carled.app.presentation.guide.GuideScreenContext
+import com.carled.app.presentation.guide.GuideTargetId
+import com.carled.app.presentation.guide.LocalUserGuideController
+import com.carled.app.presentation.guide.guidePassthrough
+import com.carled.app.presentation.guide.guideTarget
 import com.carled.app.presentation.screens.library.ownedCharacterSourceLabel
 import com.carled.app.presentation.screens.main.PixelDraft
 import com.carled.app.presentation.screens.library.ownedCharacterSourceLabel
@@ -136,31 +142,41 @@ fun VehicleSlotsScreen(
 
     val hasAnyCustom = state.slots.any { it.isCustomConfigured }
 
+    val guideController = LocalUserGuideController.current
+    val isVehicleSurface = state.galleryPickerSlot == null && !confirmResetAll
+    LaunchedEffect(guideController, isVehicleSurface) {
+        guideController?.setActivityScreenContext(
+            if (isVehicleSurface) GuideScreenContext.VEHICLE_SLOTS_SCREEN else GuideScreenContext.NONE
+        )
+    }
+
     Scaffold(
         containerColor = MirageBackground,
         topBar = {
-            MirageBar(
-                title = "Ảnh tín hiệu xe",
-                back = onBack,
-                actions = {
-                    if (connected != null) {
-                        if (hasAnyCustom) {
+            Box(modifier = Modifier.guidePassthrough(GuidePassthroughId.WINDOW_CLOSE_BUTTON)) {
+                MirageBar(
+                    title = "Ảnh tín hiệu xe",
+                    back = onBack,
+                    actions = {
+                        if (connected != null) {
+                            if (hasAnyCustom) {
+                                IconButton(
+                                    onClick = { confirmResetAll = true },
+                                    enabled = state.busySlot == null && !state.isResettingAll
+                                ) {
+                                    Icon(Icons.Default.Restore, contentDescription = "Khôi phục tất cả", tint = ErrorRed)
+                                }
+                            }
                             IconButton(
-                                onClick = { confirmResetAll = true },
-                                enabled = state.busySlot == null && !state.isResettingAll
+                                onClick = vm::syncFromLed,
+                                enabled = !state.isSyncingFromLed && state.busySlot == null
                             ) {
-                                Icon(Icons.Default.Restore, contentDescription = "Khôi phục tất cả", tint = ErrorRed)
+                                Icon(Icons.Default.Refresh, contentDescription = "Đồng bộ LED", tint = Ink)
                             }
                         }
-                        IconButton(
-                            onClick = vm::syncFromLed,
-                            enabled = !state.isSyncingFromLed && state.busySlot == null
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Đồng bộ LED", tint = Ink)
-                        }
                     }
-                }
-            )
+                )
+            }
         }
     ) { innerPadding ->
         Column(
@@ -198,7 +214,7 @@ fun VehicleSlotsScreen(
             }
 
             // Responsive 4 equal-height cards filling the single phone viewport without scrolling
-            state.slots.forEach { row ->
+            state.slots.forEachIndexed { index, row ->
                 VehicleSlotCard(
                     row = row,
                     isConnected = connected != null,
@@ -209,6 +225,13 @@ fun VehicleSlotsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
+                        .then(
+                            if (index == 0) {
+                                Modifier.guideTarget(GuideTargetId.VEHICLE_FIRST_SLOT)
+                            } else {
+                                Modifier.guidePassthrough(GuidePassthroughId.FREE_INTERACTION_ZONE)
+                            }
+                        )
                 )
             }
         }

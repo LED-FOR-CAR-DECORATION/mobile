@@ -103,14 +103,14 @@ fun PhotoProjectionScreen(
     var showSourceDialog by remember { mutableStateOf(false) }
     val guideController = LocalUserGuideController.current
     val isGuideActive = guideController?.isActive == true
+    val isConnected = connection is ConnectionState.Connected
 
-    LaunchedEffect(guideController, showSourceDialog, state.previewDocument != null) {
-        if (showSourceDialog) {
-            guideController?.setActivityScreenContext(GuideScreenContext.NONE)
-        } else if (state.previewDocument == null) {
-            guideController?.setActivityScreenContext(GuideScreenContext.PHOTO_EMPTY)
-        } else {
-            guideController?.setActivityScreenContext(GuideScreenContext.PHOTO_READY_TO_PROJECT)
+    LaunchedEffect(guideController, showSourceDialog, isConnected, state.previewDocument != null) {
+        when {
+            showSourceDialog -> guideController?.setActivityScreenContext(GuideScreenContext.NONE)
+            !isConnected -> guideController?.setActivityScreenContext(GuideScreenContext.PHOTO_NEED_CONNECT)
+            state.previewDocument == null -> guideController?.setActivityScreenContext(GuideScreenContext.PHOTO_EMPTY)
+            else -> guideController?.setActivityScreenContext(GuideScreenContext.PHOTO_READY_TO_PROJECT)
         }
     }
 
@@ -133,7 +133,6 @@ fun PhotoProjectionScreen(
 
     BackHandler(state.isUploading) { }
     val editable = !state.isUploading && !state.isLoadingImage
-    val isConnected = connection is ConnectionState.Connected
     val canProject = isConnected &&
             state.previewDocument != null &&
             editable &&
@@ -393,6 +392,7 @@ fun PhotoProjectionScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
+                            .guideTarget(GuideTargetId.PHOTO_CONNECT_LED)
                     )
                 }
 
@@ -402,12 +402,9 @@ fun PhotoProjectionScreen(
                         if (canProject) {
                             vm.startUpload()
                             if (isGuideActive) guideController?.stop()
-                        } else if (!isConnected && isGuideActive) {
-                            guideController?.stop()
-                            onConnectDevice()
                         }
                     },
-                    enabled = canProject || (isGuideActive && state.previewDocument != null && editable && !state.isProcessing),
+                    enabled = canProject,
                     filled = true,
                     shadowOffset = HardStyle.CardOffset,
                     modifier = Modifier

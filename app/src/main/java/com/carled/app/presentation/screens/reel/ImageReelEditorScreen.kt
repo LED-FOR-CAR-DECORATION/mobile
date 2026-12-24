@@ -89,6 +89,12 @@ import com.carled.app.presentation.components.RemoteThumbnail
 import com.carled.app.presentation.components.WindowFrame
 import com.carled.app.presentation.components.flatSurface
 import com.carled.app.presentation.components.hardSurface
+import com.carled.app.presentation.guide.GuidePassthroughId
+import com.carled.app.presentation.guide.GuideScreenContext
+import com.carled.app.presentation.guide.GuideTargetId
+import com.carled.app.presentation.guide.LocalUserGuideController
+import com.carled.app.presentation.guide.guidePassthrough
+import com.carled.app.presentation.guide.guideTarget
 import com.carled.app.presentation.screens.library.SavedDraftCell
 import com.carled.app.presentation.screens.library.calculateTotalPages
 import com.carled.app.presentation.screens.library.ownedCharacterSourceLabel
@@ -533,6 +539,13 @@ fun ImageReelEditorScreen(
     var pickerTargetIndex by remember { mutableStateOf<Int?>(null) }
     var pendingPhoneTargetIndex by remember { mutableStateOf<Int?>(null) }
 
+    val guideController = LocalUserGuideController.current
+    LaunchedEffect(guideController, pickerTargetIndex) {
+        guideController?.setActivityScreenContext(
+            if (pickerTargetIndex == null) GuideScreenContext.REEL_EDITOR else GuideScreenContext.NONE
+        )
+    }
+
     val phonePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val target = pendingPhoneTargetIndex
         pendingPhoneTargetIndex = null
@@ -597,6 +610,7 @@ fun ImageReelEditorScreen(
                             modifier = Modifier
                                 .weight(1.3f)
                                 .height(46.dp)
+                                .guideTarget(GuideTargetId.REEL_SAVE_BUTTON)
                         )
                     }
                 }
@@ -620,7 +634,9 @@ fun ImageReelEditorScreen(
 
             // Compact slide duration row
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .guidePassthrough(GuidePassthroughId.FREE_INTERACTION_ZONE),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -705,6 +721,7 @@ fun ImageReelEditorScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(42.dp)
+                                .guideTarget(GuideTargetId.REEL_ADD_IMAGES)
                         )
                     }
                 }

@@ -22,6 +22,10 @@ import com.carled.app.domain.model.MarqueeLayout
 import com.carled.app.domain.model.TextProfile
 import com.carled.app.domain.model.ble.ConnectionState
 import com.carled.app.presentation.components.WindowFrame
+import com.carled.app.presentation.guide.GuideScreenContext
+import com.carled.app.presentation.guide.GuideTargetId
+import com.carled.app.presentation.guide.LocalUserGuideController
+import com.carled.app.presentation.guide.guideTarget
 import com.carled.app.presentation.screens.upload.PixelDocument
 import com.carled.app.presentation.theme.Cream
 import com.carled.app.presentation.theme.Green
@@ -250,35 +254,52 @@ fun MirageMarqueeScreen(
         vm.sendMarquee(targetWidth = selectedCanvas.width, targetHeight = selectedCanvas.height)
     }
 
+    val guideController = LocalUserGuideController.current
+    val isMarqueeSurface = !showMenuSheet &&
+        !showColorDialog &&
+        !choosing &&
+        !saving &&
+        deleting == null &&
+        !upgrade &&
+        pendingSwitchProfile == null
+
+    LaunchedEffect(guideController, isMarqueeSurface) {
+        guideController?.setActivityScreenContext(
+            if (isMarqueeSurface) GuideScreenContext.MARQUEE_EDITOR else GuideScreenContext.NONE
+        )
+    }
+
     Scaffold(
         containerColor = Ink,
         bottomBar = {
-            MarqueeBottomBar(
-                r = state.r,
-                g = state.g,
-                b = state.b,
-                scrollMode = state.scrollMode,
-                speed = state.speed,
-                blinkSpeed = state.blinkSpeed,
-                isSending = state.isSending,
-                enabled = enabled,
-                canSend = canSend,
-                staticModesFit = layout.fits,
-                sizeLabel = "${selectedCanvas.width}×${selectedCanvas.height}",
-                hasProfiles = vm.hasProfiles,
-                profileSettingsEnabled = profileSettingsEnabled,
-                isEditingProfile = isEditingProfile,
-                hasProfileChanges = hasProfileChanges,
-                canSaveProfile = canSaveProfile,
-                onSaveProfile = triggerSaveProfile,
-                onOpenColor = { showColorDialog = true },
-                onSelectMode = vm::updateScrollMode,
-                onSpeedChange = vm::updateSpeed,
-                onBlinkSpeedChange = vm::updateBlinkSpeed,
-                onSend = sendWithSelectedCanvas,
-                onOpenMenu = { showMenuSheet = true },
-                onSwitchProfile = { vm.clearProfileError(); choosing = true }
-            )
+            Box(modifier = Modifier.guideTarget(GuideTargetId.MARQUEE_BOTTOM_BAR)) {
+                MarqueeBottomBar(
+                    r = state.r,
+                    g = state.g,
+                    b = state.b,
+                    scrollMode = state.scrollMode,
+                    speed = state.speed,
+                    blinkSpeed = state.blinkSpeed,
+                    isSending = state.isSending,
+                    enabled = enabled,
+                    canSend = canSend,
+                    staticModesFit = layout.fits,
+                    sizeLabel = "${selectedCanvas.width}×${selectedCanvas.height}",
+                    hasProfiles = vm.hasProfiles,
+                    profileSettingsEnabled = profileSettingsEnabled,
+                    isEditingProfile = isEditingProfile,
+                    hasProfileChanges = hasProfileChanges,
+                    canSaveProfile = canSaveProfile,
+                    onSaveProfile = triggerSaveProfile,
+                    onOpenColor = { showColorDialog = true },
+                    onSelectMode = vm::updateScrollMode,
+                    onSpeedChange = vm::updateSpeed,
+                    onBlinkSpeedChange = vm::updateBlinkSpeed,
+                    onSend = sendWithSelectedCanvas,
+                    onOpenMenu = { showMenuSheet = true },
+                    onSwitchProfile = { vm.clearProfileError(); choosing = true }
+                )
+            }
         }
     ) { padding ->
         BoxWithConstraints(
@@ -321,16 +342,23 @@ fun MirageMarqueeScreen(
                         size = effectiveSize,
                         connected = connected
                     )
-                    MarqueeLetterSizeDropdown(
-                        size = effectiveSize,
-                        enabled = enabled,
-                        onSizeChange = vm::updateSize
-                    )
-                    MarqueeInputSection(
-                        text = state.text,
-                        enabled = enabled,
-                        onTextChange = vm::updateText
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .guideTarget(GuideTargetId.MARQUEE_INPUT_AREA),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        MarqueeLetterSizeDropdown(
+                            size = effectiveSize,
+                            enabled = enabled,
+                            onSizeChange = vm::updateSize
+                        )
+                        MarqueeInputSection(
+                            text = state.text,
+                            enabled = enabled,
+                            onTextChange = vm::updateText
+                        )
+                    }
                     if (state.isSending) {
                         LinearProgressIndicator(
                             modifier = Modifier.fillMaxWidth(),

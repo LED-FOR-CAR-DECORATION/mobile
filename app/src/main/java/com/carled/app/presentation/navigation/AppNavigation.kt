@@ -330,12 +330,21 @@ fun AppNavigation(
     val guideController = remember { UserGuideController() }
     val activeNavRoute = currentBackStackEntry?.destination?.route
 
-    // Khi rời khỏi màn hình Trang chủ / Chiếu ảnh (vd: sang Quét QR thêm thiết bị),
+    // Khi rời khỏi các màn hình có hướng dẫn (vd: sang Quét QR thêm thiết bị),
     // bỏ lớp phủ tối để người dùng thao tác tự do, nhưng vẫn giữ chế độ Hướng dẫn đang bật.
     LaunchedEffect(activeNavRoute) {
-        if (activeNavRoute != NavRoute.Main.route && activeNavRoute != NavRoute.Photo.route) {
+        val guidedRoutes = setOf(
+            NavRoute.Main.route,
+            NavRoute.Photo.route,
+            NavRoute.Studio.route,
+            NavRoute.Marquee.route,
+            NavRoute.Effect.route,
+            NavRoute.ImageReelEditor.route,
+            NavRoute.VehicleSlots.route
+        )
+        if (activeNavRoute !in guidedRoutes) {
             guideController.setActivityScreenContext(GuideScreenContext.NONE)
-            guideController.setSourceDialogScreenContext(null)
+            guideController.setDialogScreenContext(null)
         }
     }
 

@@ -23,6 +23,14 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.carled.app.presentation.screens.upload.PixelDocument
 import com.carled.app.presentation.components.MirageMuted
+import com.carled.app.presentation.guide.GuideOverlayHost
+import com.carled.app.presentation.guide.GuidePassthroughId
+import com.carled.app.presentation.guide.GuideScreenContext
+import com.carled.app.presentation.guide.GuideTargetId
+import com.carled.app.presentation.guide.LocalUserGuideController
+import com.carled.app.presentation.guide.UserGuideHostContainer
+import com.carled.app.presentation.guide.guidePassthrough
+import com.carled.app.presentation.guide.guideTarget
 import com.carled.app.presentation.screens.canvas.Model.StudioState
 import com.carled.app.presentation.screens.canvas.Model.StudioViewModel
 import com.carled.app.presentation.theme.Cream
@@ -31,69 +39,104 @@ import com.carled.app.presentation.theme.Ink
 
 @Composable
 fun CreateCanvasDialog(onDismiss: () -> Unit, onCreate: (Int, Int) -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
-            Modifier
-                .padding(24.dp)
-                .widthIn(max = 380.dp)
-                .background(Cream)
-                .border(2.dp, Ink)
+    val guideController = LocalUserGuideController.current
+    LaunchedEffect(guideController) {
+        guideController?.setDialogScreenContext(GuideScreenContext.STUDIO_RESOLUTION_DIALOG)
+    }
+    DisposableEffect(guideController) {
+        onDispose { guideController?.setDialogScreenContext(null) }
+    }
+    val isDialogGuideActive = guideController?.activeSpecFor(GuideOverlayHost.RESOLUTION_DIALOG) != null
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        UserGuideHostContainer(
+            controller = guideController,
+            host = GuideOverlayHost.RESOLUTION_DIALOG,
+            modifier = Modifier.fillMaxSize()
         ) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(40.dp)
-                    .background(Cream)
-                    .border(2.dp, Ink),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            if (!isDialogGuideActive) {
                 Box(
-                    Modifier
-                        .padding(start = 10.dp)
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(Green)
-                        .border(1.5.dp, Ink, CircleShape)
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(onClick = onDismiss)
                 )
-                Spacer(Modifier.weight(1f))
-                Box(
-                    Modifier
-                        .fillMaxHeight()
-                        .width(48.dp)
-                        .background(Green)
-                        .border(1.5.dp, Ink)
-                        .clickable(onClick = onDismiss),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("X", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                }
             }
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                PixelDocument.sizes.forEach { (w, h) ->
-                    Row(
+            Column(
+                Modifier
+                    .align(Alignment.Center)
+                    .padding(24.dp)
+                    .widthIn(max = 380.dp)
+                    .background(Cream)
+                    .border(2.dp, Ink)
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(40.dp)
+                        .background(Cream)
+                        .border(2.dp, Ink),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
                         Modifier
-                            .fillMaxWidth()
+                            .padding(start = 10.dp)
+                            .size(16.dp)
+                            .clip(CircleShape)
                             .background(Green)
-                            .border(2.dp, Ink)
-                            .clickable { onCreate(w, h) }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                            .border(1.5.dp, Ink, CircleShape)
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .width(48.dp)
+                            .background(Green)
+                            .border(1.5.dp, Ink)
+                            .clickable(onClick = onDismiss)
+                            .guidePassthrough(GuidePassthroughId.WINDOW_CLOSE_BUTTON, host = GuideOverlayHost.RESOLUTION_DIALOG),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
+                        Text("X", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Column(
+                    Modifier
+                        .padding(16.dp)
+                        .guideTarget(GuideTargetId.STUDIO_RESOLUTION_PICKER, host = GuideOverlayHost.RESOLUTION_DIALOG),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    PixelDocument.sizes.forEach { (w, h) ->
+                        Row(
                             Modifier
-                                .width(58.dp)
-                                .aspectRatio(w.toFloat() / h)
-                                .background(Cream)
+                                .fillMaxWidth()
+                                .background(Green)
                                 .border(2.dp, Ink)
-                        )
-                        Spacer(Modifier.width(16.dp))
-                        Text(
-                            text = "${w}×${h}",
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Ink
-                        )
+                                .clickable { onCreate(w, h) }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Box(
+                                Modifier
+                                    .width(58.dp)
+                                    .aspectRatio(w.toFloat() / h)
+                                    .background(Cream)
+                                    .border(2.dp, Ink)
+                            )
+                            Spacer(Modifier.width(16.dp))
+                            Text(
+                                text = "${w}×${h}",
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Ink
+                            )
+                        }
                     }
                 }
             }
